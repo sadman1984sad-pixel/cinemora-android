@@ -85,24 +85,24 @@ private fun readVariantUrls(line: String): List<String> {
     val keys = listOf("archiveVariants", "variants", "sources")
     val urls = mutableListOf<String>()
     keys.forEach { key ->
-        val marker = Regex("""\\b$key\\s*=\\s*""", RegexOption.IGNORE_CASE).find(line) ?: return@forEach
+        val marker = Regex("""\b$key\s*=\s*""", RegexOption.IGNORE_CASE).find(line) ?: return@forEach
         val start = marker.range.last + 1
         val first = line.getOrNull(start)
         val end = when (first) {
             '[' -> line.indexOf(']', start).takeIf { it >= 0 } ?: line.length
             '"' -> {
                 var i = start + 1
-                while (i < line.length && (line[i] != '"' || line[i - 1] == '\\\\')) i++
+                while (i < line.length && (line[i] != '"' || line[i - 1] == '\\')) i++
                 (i + 1).coerceAtMost(line.length)
             }
-            '\\'' -> {
-                val i = line.indexOf('\\'', start + 1)
+            '\'' -> {
+                val i = line.indexOf('\'', start + 1)
                 if (i >= 0) i + 1 else line.length
             }
             else -> line.indexOfFirstFrom(start) { it.isWhitespace() }.let { if (it < 0) line.length else it }
         }
         val value = line.substring(start, end)
-        Regex("""https?://[^\\s"'\\] ,|]+""", RegexOption.IGNORE_CASE)
+        Regex("""https?://[^\s"'\],|]+""", RegexOption.IGNORE_CASE)
             .findAll(value).forEach { urls += it.value.trimEnd('.', ';') }
     }
     return urls.distinct()
@@ -221,7 +221,7 @@ private fun parseM3u(text: String, source: String, defaultType: String): List<Ca
             }
             val year = readAttribute(metadata, "x-year")
                 ?: readAttribute(metadata, "year")
-                ?: Regex("""\\b(?:19|20)\\d{2}\\b""").find(title)?.value
+                ?: Regex("""\b(?:19|20)\d{2}\b""").find(title)?.value
             entries += CatalogEntry(
                 title = title,
                 category = classifyCategory(group,
@@ -239,7 +239,7 @@ private fun parseM3u(text: String, source: String, defaultType: String): List<Ca
     }
 
     text.lineSequence().forEach { raw ->
-        val line = raw.trim().removePrefix("\\uFEFF").trim()
+        val line = raw.trim().removePrefix("\uFEFF").trim()
         when {
             line.startsWith("#EXTINF", true) -> {
                 finishEntry()
@@ -290,7 +290,7 @@ fun CinemoraRoot() {
                 }
             }
             val successful = results.filter { it.second.isSuccess }
-            val merged = successful.flatMap { it.second.getOrDefault(emptyList()) }.distinctBy { it.streamUrl }
+            val merged = successful.flatMap { it.second.getOrDefault(emptyList()) }.distinctBy { it.streamUrls.firstOrNull() ?: it.title }
             if (merged.isNotEmpty()) catalog = merged
             val failed = results.size - successful.size
             catalogError = when {
