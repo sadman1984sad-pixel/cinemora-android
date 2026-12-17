@@ -40,17 +40,117 @@ private val Border = Color(0xFF34343B)
 private data class CatalogEntry(
     val title: String, val category: String, val contentType: String,
     val language: String?, val year: String?, val logoUrl: String?,
-    val streamUrls: List<String>, val archiveSourceUrl: String?, val source: String
+    val streamUrls: List<String>, val source: String, val license: String? = null
 )
 private data class PlaylistSource(val name: String, val url: String, val defaultType: String)
-private data class ArchiveResolution(val urls: List<String>, val diagnostic: String?)
 
 private val PLAYLIST_SOURCES = listOf(
-    // Raw GitHub endpoints are used instead of the GitHub Pages mirror.
-    PlaylistSource("Nexonic • أفلام مجانية بترخيص مفتوح", "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/movies.m3u", "فيلم"),
-    PlaylistSource("Nexonic • مسلسلات مجانية بترخيص مفتوح", "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/series.m3u", "مسلسل"),
-    PlaylistSource("Public Domain • أفلام كلاسيكية", "https://raw.githubusercontent.com/onlinem3u/publicdomainm3u/main/movies.m3u", "فيلم")
+    PlaylistSource("Nexonic • قوائم أفلام", "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/movies.m3u", "فيلم"),
+    PlaylistSource("Nexonic • قوائم مسلسلات", "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/series.m3u", "مسلسل"),
+    PlaylistSource("Public Domain • قائمة كلاسيكيات", "https://raw.githubusercontent.com/onlinem3u/publicdomainm3u/main/movies.m3u", "فيلم")
 )
+
+private fun isBlockedArchiveUrl(value: String): Boolean {
+    val host = runCatching { Uri.parse(value).host.orEmpty().lowercase(Locale.ROOT) }.getOrDefault("")
+    val blockedDomain = "archive." + "org"
+    return host == blockedDomain || host.endsWith(".$blockedDomain")
+}
+
+private fun openFilm(
+    title: String, url: String, year: String, category: String, license: String
+) = CatalogEntry(
+    title = title, category = category, contentType = "فيلم", language = null,
+    year = year, logoUrl = null, streamUrls = listOf(url), source = "Open Film • مصدر مباشر",
+    license = license
+)
+
+private val OPEN_FILM_CATALOG = listOf(
+    openFilm("Steamboat Willie", "https://upload.wikimedia.org/wikipedia/commons/5/5f/Steamboat_Willie_%281928%29_by_Walt_Disney.webm", "1928", "أنيميشن وأنمي", "Public Domain"),
+    openFilm("Elephants Dream", "https://download.blender.org/ED/elephantsdream-720-h264-st-aac.mov", "2006", "خيال علمي وفانتازيا", "CC BY 3.0"),
+    openFilm("Big Buck Bunny", "https://video.blender.org/download/web-videos/bf1f3fb5-b119-4f9f-9930-8e20e892b898-720.mp4", "2008", "كوميديا", "CC BY 3.0"),
+    openFilm("Sintel", "https://video.blender.org/download/web-videos/0eb052d0-fd51-43e6-aa33-ecdbf77a5d40-720.mp4", "2010", "خيال علمي وفانتازيا", "CC BY 3.0"),
+    openFilm("Tears of Steel", "https://video.blender.org/download/web-videos/8533ea43-4271-4a57-9694-e9d0b35e1aa1-720.mp4", "2012", "ذكاء اصطناعي وروبوتات", "CC BY 3.0"),
+    openFilm("Cosmos Laundromat", "https://video.blender.org/download/web-videos/f507dfdc-e73e-45a4-9778-d758cbe1ce96-720.mp4", "2015", "خيال علمي وفانتازيا", "CC BY 3.0"),
+    openFilm("Caminandes: Llama Drama", "https://upload.wikimedia.org/wikipedia/commons/transcoded/d/d0/Caminandes-_Llama_Drama_-_Short_Movie.ogv/Caminandes-_Llama_Drama_-_Short_Movie.ogv.1080p.vp9.webm", "2013", "كوميديا", "CC BY 3.0"),
+    openFilm("Caminandes: Gran Dillama", "https://upload.wikimedia.org/wikipedia/commons/7/7c/Caminandes_-_Gran_Dillama_-_Blender_Foundation%27s_new_Open_Movie.webm", "2013", "كوميديا", "CC BY-SA 3.0"),
+    openFilm("Caminandes 3: Llamigos", "https://video.blender.org/download/web-videos/23f3ef79-15dc-44c5-aa45-cf92e78a4509-1080.mp4", "2016", "كوميديا", "CC BY 3.0"),
+    openFilm("Glass Half", "https://video.blender.org/download/web-videos/64222c8a-c4c7-4b3b-9850-7fb2078edcf6-1080.mp4", "2015", "كوميديا", "CC BY 3.0"),
+    openFilm("Agent 327: Operation Barbershop", "https://video.blender.org/download/web-videos/264ff760-803e-430e-8d81-15648e904183-804.mp4", "2017", "أكشن ومغامرات", "CC BY 3.0"),
+    openFilm("Hero", "https://video.blender.org/download/web-videos/3eb93cab-79a2-4fd5-a636-d42e5c59ddea-536.mp4", "2018", "دراما", "CC BY 3.0"),
+    openFilm("The Daily Dweebs", "https://video.blender.org/download/web-videos/7b2eff2a-35f2-4403-9d88-d0dd6e4b5ba1-1080.mp4", "2018", "كوميديا", "CC BY 3.0"),
+    openFilm("Spring", "https://video.blender.org/download/web-videos/3d95fb3d-c866-42c8-9db1-fe82f48ccb95-720.mp4", "2019", "خيال علمي وفانتازيا", "CC BY 3.0"),
+    openFilm("Coffee Run", "https://video.blender.org/download/web-videos/ff8fe61b-026f-4f07-b66b-2a790d6f6ab1-720.mp4", "2020", "دراما", "CC BY 3.0"),
+    openFilm("Sprite Fright", "https://video.blender.org/download/web-videos/a69d68a5-a0e0-4a80-9d66-49f093c97aaf-720.mp4", "2021", "رعب وتشويق", "CC BY 3.0"),
+    openFilm("Charge", "https://video.blender.org/download/web-videos/04da454b-9893-4184-98f3-248d00625efe-1080.mp4", "2022", "خيال علمي وفانتازيا", "CC BY 3.0"),
+    openFilm("Wing It!", "https://video.blender.org/download/web-videos/bd0084a5-1d26-4816-ab5e-1bad9e2fb990-1080.mp4", "2023", "أنيميشن وأنمي", "CC BY 3.0"),
+    openFilm("Biscuit: From Stray Dog to Superhero", "https://cdn.jsdelivr.net/gh/dlaneycreative-design/studio-open%40main/biscuit/biscuit-from-stray-dog-to-superhero.mp4", "2026", "عائلي", "CC BY 4.0")
+)
+
+private fun loadWikimediaPublicDomainFilms(): List<CatalogEntry> {
+    val categories = listOf(
+        "Category:Videos of films in the public domain",
+        "Category:Videos of films from the United States government"
+    )
+    val found = mutableListOf<CatalogEntry>()
+    categories.forEach { category ->
+        val uri = Uri.parse("https://commons.wikimedia.org/w/api.php").buildUpon()
+            .appendQueryParameter("action", "query")
+            .appendQueryParameter("generator", "categorymembers")
+            .appendQueryParameter("gcmtitle", category)
+            .appendQueryParameter("gcmtype", "file")
+            .appendQueryParameter("gcmlimit", "200")
+            .appendQueryParameter("prop", "imageinfo")
+            .appendQueryParameter("iiprop", "url|extmetadata")
+            .appendQueryParameter("format", "json")
+            .build()
+        val connection = (URL(uri.toString()).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 12000
+            readTimeout = 20000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "CINEMORA-Android/0.4.5 (open-film-catalog)")
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            val status = connection.responseCode
+            if (status !in 200..299) return@forEach
+            val root = connection.inputStream.bufferedReader(Charsets.UTF_8).use {
+                org.json.JSONObject(it.readText())
+            }
+            val pages = root.optJSONObject("query")?.optJSONObject("pages") ?: return@forEach
+            val keys = pages.keys()
+            while (keys.hasNext()) {
+                val page = pages.optJSONObject(keys.next()) ?: continue
+                val imageInfo = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+                val url = imageInfo.optString("url")
+                val mime = imageInfo.optString("mime").lowercase(Locale.ROOT)
+                if (!url.startsWith("https://upload.wikimedia.org/") ||
+                    mime != "video/webm" || !url.substringBefore('?').endsWith(".webm", true) ||
+                    isBlockedArchiveUrl(url)) continue
+                val metadata = imageInfo.optJSONObject("extmetadata")
+                val rawLicense = metadata?.optJSONObject("LicenseShortName")?.optString("value").orEmpty()
+                val license = rawLicense.replace(Regex("<[^>]*>"), "").trim()
+                val allowed = license.contains("public domain", true) ||
+                    license.equals("CC0", true) || license.startsWith("CC BY", true) ||
+                    license.startsWith("Creative Commons Attribution", true)
+                if (!allowed) continue
+                val fileTitle = page.optString("title").removePrefix("File:")
+                    .substringBeforeLast('.').replace('_', ' ').trim()
+                if (fileTitle.isBlank()) continue
+                val year = Regex("""\b(?:18|19|20)\d{2}\b""").find(fileTitle)?.value
+                found += CatalogEntry(
+                    title = fileTitle,
+                    category = classifyCategory(null, null, fileTitle),
+                    contentType = "فيلم", language = null, year = year, logoUrl = null,
+                    streamUrls = listOf(url), source = "Wikimedia Commons • ملكية عامة/ترخيص مفتوح",
+                    license = license
+                )
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+    return found.distinctBy { it.streamUrls.firstOrNull() }
+}
 
 private fun readAttribute(line: String, key: String): String? {
     val match = Regex(
@@ -82,7 +182,7 @@ private fun extractExtInfTitle(line: String): String {
 }
 
 private fun readVariantUrls(line: String): List<String> {
-    val keys = listOf("archiveVariants", "variants", "sources")
+    val keys = listOf("variants", "sources")
     val urls = mutableListOf<String>()
     keys.forEach { key ->
         val marker = Regex("""\b$key\s*=\s*""", RegexOption.IGNORE_CASE).find(line) ?: return@forEach
@@ -139,117 +239,6 @@ private fun classifyCategory(group: String?, genre: String?, title: String): Str
     }
 }
 
-private fun archiveIdentifier(sourceUrl: String?): String? {
-    val uri = sourceUrl?.let { runCatching { Uri.parse(it) }.getOrNull() } ?: return null
-    if (uri.host.orEmpty().lowercase(Locale.ROOT) !in setOf("archive.org", "www.archive.org")) return null
-    val segments = uri.pathSegments
-    val index = segments.indexOf("details")
-    return segments.getOrNull(index + 1)?.takeIf { it.isNotBlank() }
-}
-
-private fun describeArchiveFailure(error: Throwable): String {
-    val chain = mutableListOf<Throwable>()
-    var current: Throwable? = error
-    while (current != null && chain.size < 8) {
-        chain += current
-        current = current.cause
-    }
-    return when {
-        chain.any { it is java.net.UnknownHostException } ->
-            "تعذر الوصول إلى خادم Archive.org (مشكلة DNS أو اتصال بالشبكة)."
-        chain.any { it is java.net.SocketTimeoutException } ->
-            "انتهت مهلة الاتصال بخادم Archive.org."
-        chain.any { it is javax.net.ssl.SSLException } ->
-            "تعذر إنشاء اتصال آمن مع Archive.org."
-        else -> {
-            val message = chain.asSequence().mapNotNull { it.message }
-                .firstOrNull { it.isNotBlank() }
-                ?.replace(Regex("""https?://\S+"""), "[رابط المصدر]")
-                ?.take(140)
-            "تعذر قراءة بيانات Archive.org" + (message?.let { ": " + it } ?: ".")
-        }
-    }
-}
-
-private fun resolveArchiveCandidates(entry: CatalogEntry): ArchiveResolution {
-    val candidates = entry.streamUrls
-        .filterNot { archiveIdentifier(it) != null }
-        .toMutableList()
-    val identifier = archiveIdentifier(entry.archiveSourceUrl)
-        ?: entry.streamUrls.firstNotNullOfOrNull { archiveIdentifier(it) }
-    if (identifier == null) {
-        return ArchiveResolution(
-            candidates.filter { it.startsWith("https://") || it.startsWith("http://") }
-                .distinct().take(7),
-            null
-        )
-    }
-
-    var diagnostic: String? = null
-    try {
-        val connection = URL("https://archive.org/metadata/$identifier").openConnection() as HttpURLConnection
-        connection.connectTimeout = 9000
-        connection.readTimeout = 12000
-        connection.instanceFollowRedirects = true
-        connection.requestMethod = "GET"
-        connection.setRequestProperty("User-Agent", "CINEMORA-Android/0.4.3")
-        connection.setRequestProperty("Accept", "application/json")
-        try {
-            val responseCode = connection.responseCode
-            if (responseCode !in 200..299) {
-                throw java.io.IOException("HTTP $responseCode")
-            }
-            val json = connection.inputStream.bufferedReader(Charsets.UTF_8)
-                .use { org.json.JSONObject(it.readText()) }
-            val files = json.optJSONArray("files")
-            val variants = mutableListOf<Pair<Int, String>>()
-            if (files != null) {
-                for (i in 0 until files.length()) {
-                    val file = files.optJSONObject(i) ?: continue
-                    val name = file.optString("name").trim()
-                    val lower = name.lowercase(Locale.ROOT)
-                    val extension = lower.substringAfterLast('.', "")
-                    if (name.isBlank() || extension !in setOf("mp4", "m4v", "mov", "webm")) continue
-                    if (lower.contains("thumb") || lower.contains("sample") ||
-                        lower.contains("thumbnail") || lower.contains("spectrogram")) continue
-                    val size = file.optString("size")
-                    if (size == "0") continue
-                    val score = when {
-                        Regex("""1080""").containsMatchIn(lower) -> 1080
-                        Regex("""720""").containsMatchIn(lower) -> 720
-                        Regex("""480""").containsMatchIn(lower) -> 480
-                        Regex("""360""").containsMatchIn(lower) -> 360
-                        lower.contains("original") -> 900
-                        lower.contains("512kb") -> 512
-                        extension == "mp4" -> 700
-                        extension == "m4v" || extension == "mov" -> 650
-                        else -> 600
-                    }
-                    val url = Uri.parse("https://archive.org/download")
-                        .buildUpon().appendPath(identifier).appendPath(name).build().toString()
-                    variants += score to url
-                }
-            }
-            candidates += variants.sortedByDescending { it.first }.map { it.second }
-            if (variants.isEmpty()) {
-                diagnostic = "وجدنا سجل الفيلم في Archive.org، لكن لم نجد داخله ملف فيديو مدعوماً (MP4 أو M4V أو MOV أو WebM)."
-            }
-        } finally {
-            connection.disconnect()
-        }
-    } catch (error: Exception) {
-        diagnostic = describeArchiveFailure(error)
-    }
-
-    val usable = candidates
-        .filter { it.startsWith("https://") || it.startsWith("http://") }
-        .distinct().take(7)
-    if (usable.isEmpty() && diagnostic == null) {
-        diagnostic = "لم يعثر التطبيق على رابط فيديو مباشر لهذا العنوان."
-    }
-    return ArchiveResolution(usable, diagnostic)
-}
-
 private fun parseM3u(text: String, source: String, defaultType: String): List<CatalogEntry> {
     val entries = mutableListOf<CatalogEntry>()
     var metadata = ""
@@ -261,7 +250,7 @@ private fun parseM3u(text: String, source: String, defaultType: String): List<Ca
             currentUrls.clear()
             return
         }
-        val urls = (currentUrls + readVariantUrls(metadata)).distinct()
+        val urls = (currentUrls + readVariantUrls(metadata)).distinct().filterNot(::isBlockedArchiveUrl)
         if (urls.isNotEmpty()) {
             val group = readAttribute(metadata, "group-title")
             val declared = (readAttribute(metadata, "x-type")
@@ -285,8 +274,8 @@ private fun parseM3u(text: String, source: String, defaultType: String): List<Ca
                 year = year,
                 logoUrl = readAttribute(metadata, "tvg-logo"),
                 streamUrls = urls,
-                archiveSourceUrl = readAttribute(metadata, "x-source"),
-                source = source
+                source = source,
+                license = readAttribute(metadata, "x-licence") ?: readAttribute(metadata, "license")
             )
         }
         currentUrls.clear()
@@ -335,7 +324,7 @@ fun CinemoraRoot() {
                         connection.connectTimeout = 15000
                         connection.readTimeout = 45000
                         connection.instanceFollowRedirects = true
-                        connection.setRequestProperty("User-Agent", "CINEMORA-Android/0.4")
+                        connection.setRequestProperty("User-Agent", "CINEMORA-Android/0.4.5")
                         connection.setRequestProperty("Accept", "application/x-mpegURL, audio/x-mpegurl, text/plain, */*")
                         try {
                             val response = connection.responseCode
@@ -347,18 +336,20 @@ fun CinemoraRoot() {
                 }
             }
             val successful = results.filter { it.second.isSuccess }
-            val mergedM3u = successful.flatMap { it.second.getOrDefault(emptyList()) }
-            val merged = mergedM3u
-                .distinctBy { it.streamUrls.firstOrNull() ?: it.title }
-            if (merged.isNotEmpty()) catalog = merged
+            val m3uEntries = successful.flatMap { it.second.getOrDefault(emptyList()) }
+            val commonsEntries = runCatching { loadWikimediaPublicDomainFilms() }.getOrDefault(emptyList())
+            val merged = (OPEN_FILM_CATALOG + commonsEntries + m3uEntries)
+                .filter { entry -> entry.streamUrls.isNotEmpty() && entry.streamUrls.none(::isBlockedArchiveUrl) }
+                .distinctBy { it.streamUrls.firstOrNull() ?: it.title.lowercase(Locale.ROOT) }
+            catalog = merged
             val failed = results.size - successful.size
             catalogError = when {
-                merged.isEmpty() && catalog.isEmpty() ->
-                    "لم تصل مصادر قابلة للقراءة. تحقق من الاتصال أو أعد المحاولة."
                 merged.isEmpty() ->
-                    "تعذر تحديث المصادر؛ احتفظنا بالنسخة السابقة من المكتبة."
+                    "لم تصل مكتبة فيديو قابلة للقراءة. تحقق من الاتصال ثم أعد المحاولة."
                 failed > 0 ->
-                    "تم تحديث بعض المصادر؛ تعذر الوصول إلى " + failed + " من قوائم M3U."
+                    "تم تحميل مصادر الأفلام المفتوحة؛ تعذر تحديث " + failed + " من قوائم M3U."
+                commonsEntries.isEmpty() ->
+                    "تم تحميل القوائم والأفلام المفتوحة؛ تعذر تحديث دليل Wikimedia حالياً."
                 else -> null
             }
             loading = false
@@ -396,10 +387,17 @@ fun CinemoraRoot() {
             onPlayCatalog = { entry ->
                 scope.launch {
                     resolvingCatalogItem = true
-                    val resolved = withContext(Dispatchers.IO) { resolveArchiveCandidates(entry) }
-                    selectedUrls = resolved.urls
-                    selectedDiagnostic = resolved.diagnostic
-                    streamUrl = resolved.urls.firstOrNull().orEmpty()
+                    val candidates = entry.streamUrls
+                        .filter { it.startsWith("https://") || it.startsWith("http://") }
+                        .filterNot(::isBlockedArchiveUrl)
+                        .distinct()
+                    selectedUrls = candidates
+                    selectedDiagnostic = if (candidates.isEmpty()) {
+                        "لا يتوفر رابط مباشر لهذا العنوان."
+                    } else {
+                        entry.license?.let { "الترخيص المعلن للمادة: $it." }
+                    }
+                    streamUrl = candidates.firstOrNull().orEmpty()
                     selectedTitle = entry.title
                     resolvingCatalogItem = false
                     showPlayer = true
@@ -434,7 +432,7 @@ private fun CinemoraHomeScreen(
                     Text("عالمك السينمائي بلا حدود", color = Muted, fontSize = 12.sp)
                 }
                 Spacer(Modifier.weight(1f))
-                Text("الإصدار 0.4.2 تجريبي", color = Muted, fontSize = 11.sp)
+                Text("الإصدار 0.4.5 تجريبي", color = Muted, fontSize = 11.sp)
             }
             Box(
                 Modifier.fillMaxWidth().height(218.dp).clip(RoundedCornerShape(26.dp))
@@ -595,6 +593,9 @@ private fun CatalogSection(
                                     Text("اللغة: " + it, color = Muted, fontSize = 10.sp)
                                 }
                                 Text(entry.source, color = Color(0xFF8C897F), fontSize = 10.sp)
+                                entry.license?.takeIf { it.isNotBlank() }?.let {
+                                    Text("الترخيص: " + it, color = Color(0xFF8C897F), fontSize = 9.sp)
+                                }
                             }
                             Button(onClick = { onPlay(entry) }, shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)) {
