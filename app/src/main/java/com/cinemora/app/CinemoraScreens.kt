@@ -43,6 +43,7 @@ private data class CatalogEntry(
     val streamUrls: List<String>, val archiveSourceUrl: String?, val source: String
 )
 private data class PlaylistSource(val name: String, val url: String, val defaultType: String)
+private data class ArchiveResolution(val urls: List<String>, val diagnostic: String?)
 
 private val PLAYLIST_SOURCES = listOf(
     PlaylistSource("Nexonic • أفلام", "https://nexonic-technologies.github.io/nexonic-iptv/playlists/vod/movies.m3u", "فيلم"),
@@ -146,54 +147,107 @@ private fun archiveIdentifier(sourceUrl: String?): String? {
     return segments.getOrNull(index + 1)?.takeIf { it.isNotBlank() }
 }
 
-private fun resolveArchiveCandidates(entry: CatalogEntry): List<String> {
-    val candidates = entry.streamUrls.toMutableList()
-    val identifier = archiveIdentifier(entry.archiveSourceUrl)
-    if (identifier != null) {
-        runCatching {
-            val connection = URL("https://archive.org/metadata/$identifier").openConnection() as HttpURLConnection
-            connection.connectTimeout = 8000
-            connection.readTimeout = 10000
-            connection.instanceFollowRedirects = true
-            connection.setRequestProperty("User-Agent", "CINEMORA-Android/0.4.2")
-            try {
-                if (connection.responseCode in 200..299) {
-                    val json = connection.inputStream.bufferedReader(Charsets.UTF_8).use { org.json.JSONObject(it.readText()) }
-                    val files = json.optJSONArray("files")
-                    val variants = mutableListOf<Pair<Int, String>>()
-                    if (files != null) {
-                        for (i in 0 until files.length()) {
-                            val file = files.optJSONObject(i) ?: continue
-                            val name = file.optString("name")
-                            val lower = name.lowercase(Locale.ROOT)
-                            if (!lower.endsWith(".mp4") || name.isBlank() ||
-                                lower.contains("thumb") || lower.contains("sample") ||
-                                lower.contains("thumbnail") || lower.contains("spectrogram")) continue
-                            val size = file.optString("size")
-                            if (size == "0") continue
-                            val score = when {
-                                Regex("""1080""").containsMatchIn(lower) -> 1080
-                                Regex("""720""").containsMatchIn(lower) -> 720
-                                Regex("""480""").containsMatchIn(lower) -> 480
-                                Regex("""360""").containsMatchIn(lower) -> 360
-                                lower.contains("original") -> 900
-                                lower.contains("512kb") -> 512
-                                else -> 500
-                            }
-                            val url = Uri.parse("https://archive.org/download")
-                                .buildUpon().appendPath(identifier).appendPath(name).build().toString()
-                            variants += score to url
-                        }
-                    }
-                    candidates += variants.sortedByDescending { it.first }.map { it.second }
-                }
-            } finally {
-                connection.disconnect()
-            }
+private fun describeArchiveFailure(error: Throwable): String {
+    val chain = mutableListOf<Throwable>()
+    var current: Throwable? = error
+    while (current != null && chain.size < 8) {
+        chain += current
+        current = current.cause
+    }
+    return when {
+        chain.any { it is java.net.UnknownHostException } ->
+            "تعذر الوصول إلى خادم Archive.org (مشكلة DNS أو اتصال بالشبكة)."
+        chain.any { it is java.net.SocketTimeoutException } ->
+            "انتهت مهلة الاتصال بخادم Archive.org."
+        chain.any { it is javax.net.ssl.SSLException } ->
+            "تعذر إنشاء اتصال آمن مع Archive.org."
+        else -> {
+            val message = chain.asSequence().mapNotNull { it.message }
+                .firstOrNull { it.isNotBlank() }
+                ?.replace(Regex("""https?://\\S+"""), "[رابط المصدر]")
+                ?.take(140)
+            "تعذر قراءة بيانات Archive.org" + (message?.let { ": " + it } ?: ".")
         }
     }
-    return candidates.filter { it.startsWith("https://") || it.startsWith("http://") }
+}
+
+private fun resolveArchiveCandidates(entry: CatalogEntry): ArchiveResolution {
+    val candidates = entry.streamUrls
+        .filterNot { archiveIdentifier(it) != null }
+        .toMutableList()
+    val identifier = archiveIdentifier(entry.archiveSourceUrl)
+        ?: entry.streamUrls.firstNotNullOfOrNull { archiveIdentifier(it) }
+    if (identifier == null) {
+        return ArchiveResolution(
+            candidates.filter { it.startsWith("https://") || it.startsWith("http://") }
+                .distinct().take(7),
+            null
+        )
+    }
+
+    var diagnostic: String? = null
+    try {
+        val connection = URL("https://archive.org/metadata/$identifier").openConnection() as HttpURLConnection
+        connection.connectTimeout = 9000
+        connection.readTimeout = 12000
+        connection.instanceFollowRedirects = true
+        connection.requestMethod = "GET"
+        connection.setRequestProperty("User-Agent", "CINEMORA-Android/0.4.3")
+        connection.setRequestProperty("Accept", "application/json")
+        try {
+            val responseCode = connection.responseCode
+            if (responseCode !in 200..299) {
+                throw java.io.IOException("HTTP $responseCode")
+            }
+            val json = connection.inputStream.bufferedReader(Charsets.UTF_8)
+                .use { org.json.JSONObject(it.readText()) }
+            val files = json.optJSONArray("files")
+            val variants = mutableListOf<Pair<Int, String>>()
+            if (files != null) {
+                for (i in 0 until files.length()) {
+                    val file = files.optJSONObject(i) ?: continue
+                    val name = file.optString("name").trim()
+                    val lower = name.lowercase(Locale.ROOT)
+                    val extension = lower.substringAfterLast('.', "")
+                    if (name.isBlank() || extension !in setOf("mp4", "m4v", "mov", "webm")) continue
+                    if (lower.contains("thumb") || lower.contains("sample") ||
+                        lower.contains("thumbnail") || lower.contains("spectrogram")) continue
+                    val size = file.optString("size")
+                    if (size == "0") continue
+                    val score = when {
+                        Regex("""1080""").containsMatchIn(lower) -> 1080
+                        Regex("""720""").containsMatchIn(lower) -> 720
+                        Regex("""480""").containsMatchIn(lower) -> 480
+                        Regex("""360""").containsMatchIn(lower) -> 360
+                        lower.contains("original") -> 900
+                        lower.contains("512kb") -> 512
+                        extension == "mp4" -> 700
+                        extension == "m4v" || extension == "mov" -> 650
+                        else -> 600
+                    }
+                    val url = Uri.parse("https://archive.org/download")
+                        .buildUpon().appendPath(identifier).appendPath(name).build().toString()
+                    variants += score to url
+                }
+            }
+            candidates += variants.sortedByDescending { it.first }.map { it.second }
+            if (variants.isEmpty()) {
+                diagnostic = "وجدنا سجل الفيلم في Archive.org، لكن لم نجد داخله ملف فيديو مدعوماً (MP4 أو M4V أو MOV أو WebM)."
+            }
+        } finally {
+            connection.disconnect()
+        }
+    } catch (error: Exception) {
+        diagnostic = describeArchiveFailure(error)
+    }
+
+    val usable = candidates
+        .filter { it.startsWith("https://") || it.startsWith("http://") }
         .distinct().take(7)
+    if (usable.isEmpty() && diagnostic == null) {
+        diagnostic = "لم يعثر التطبيق على رابط فيديو مباشر لهذا العنوان."
+    }
+    return ArchiveResolution(usable, diagnostic)
 }
 
 private fun parseM3u(text: String, source: String, defaultType: String): List<CatalogEntry> {
@@ -259,6 +313,7 @@ fun CinemoraRoot() {
     var streamUrl by rememberSaveable { mutableStateOf("") }
     var selectedTitle by rememberSaveable { mutableStateOf("مصدر مباشر") }
     var selectedUrls by remember { mutableStateOf(emptyList<String>()) }
+    var selectedDiagnostic by rememberSaveable { mutableStateOf<String?>(null) }
     var resolvingCatalogItem by remember { mutableStateOf(false) }
     var showPlayer by rememberSaveable { mutableStateOf(false) }
     var validationMessage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -304,7 +359,11 @@ fun CinemoraRoot() {
     }
 
     if (showPlayer) {
-        CinemoraPlayerScreen(selectedUrls.ifEmpty { listOf(streamUrl.trim()) }, selectedTitle) { showPlayer = false }
+        CinemoraPlayerScreen(
+            selectedUrls.ifEmpty { listOf(streamUrl.trim()) },
+            selectedTitle,
+            selectedDiagnostic
+        ) { showPlayer = false }
     } else {
         CinemoraHomeScreen(
             streamUrl = streamUrl,
@@ -317,6 +376,7 @@ fun CinemoraRoot() {
                 } else {
                     selectedTitle = "مصدر مباشر"
                     selectedUrls = listOf(streamUrl.trim())
+                    selectedDiagnostic = null
                     validationMessage = null
                     showPlayer = true
                 }
@@ -330,8 +390,9 @@ fun CinemoraRoot() {
                 scope.launch {
                     resolvingCatalogItem = true
                     val resolved = withContext(Dispatchers.IO) { resolveArchiveCandidates(entry) }
-                    selectedUrls = resolved
-                    streamUrl = resolved.firstOrNull().orEmpty()
+                    selectedUrls = resolved.urls
+                    selectedDiagnostic = resolved.diagnostic
+                    streamUrl = resolved.urls.firstOrNull().orEmpty()
                     selectedTitle = entry.title
                     resolvingCatalogItem = false
                     showPlayer = true
