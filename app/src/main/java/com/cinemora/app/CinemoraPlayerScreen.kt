@@ -46,7 +46,7 @@ private fun describePlaybackFailure(error: PlaybackException): String {
             "فشل الاتصال الآمن بخادم الفيديو."
         else -> causes.asSequence().mapNotNull { it.message }
             .firstOrNull { it.isNotBlank() }
-            ?.replace(Regex("""https?://\\S+"""), "[رابط المصدر]")
+            ?.replace(Regex("""https?://\S+"""), "[رابط المصدر]")
             ?.take(120)
             ?: "لم يقدّم الخادم بيانات فيديو قابلة للتشغيل."
     }
