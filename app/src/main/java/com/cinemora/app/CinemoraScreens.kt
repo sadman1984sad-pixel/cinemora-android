@@ -40,7 +40,7 @@ private val Border = Color(0xFF34343B)
 private data class CatalogEntry(
     val title: String, val category: String, val contentType: String,
     val language: String?, val year: String?, val logoUrl: String?,
-    val streamUrl: String, val source: String
+    val streamUrls: List<String>, val archiveSourceUrl: String?, val source: String
 )
 private data class PlaylistSource(val name: String, val url: String, val defaultType: String)
 
@@ -81,6 +81,38 @@ private fun extractExtInfTitle(line: String): String {
         .trim()
 }
 
+private fun readVariantUrls(line: String): List<String> {
+    val keys = listOf("archiveVariants", "variants", "sources")
+    val urls = mutableListOf<String>()
+    keys.forEach { key ->
+        val marker = Regex("""\\b$key\\s*=\\s*""", RegexOption.IGNORE_CASE).find(line) ?: return@forEach
+        val start = marker.range.last + 1
+        val first = line.getOrNull(start)
+        val end = when (first) {
+            '[' -> line.indexOf(']', start).takeIf { it >= 0 } ?: line.length
+            '"' -> {
+                var i = start + 1
+                while (i < line.length && (line[i] != '"' || line[i - 1] == '\\\\')) i++
+                (i + 1).coerceAtMost(line.length)
+            }
+            '\\'' -> {
+                val i = line.indexOf('\\'', start + 1)
+                if (i >= 0) i + 1 else line.length
+            }
+            else -> line.indexOfFirstFrom(start) { it.isWhitespace() }.let { if (it < 0) line.length else it }
+        }
+        val value = line.substring(start, end)
+        Regex("""https?://[^\\s"'\\] ,|]+""", RegexOption.IGNORE_CASE)
+            .findAll(value).forEach { urls += it.value.trimEnd('.', ';') }
+    }
+    return urls.distinct()
+}
+
+private fun String.indexOfFirstFrom(start: Int, predicate: (Char) -> Boolean): Int {
+    for (index in start until length) if (predicate(this[index])) return index
+    return -1
+}
+
 private fun includes(value: String, vararg words: String): Boolean =
     words.any { value.contains(it, ignoreCase = true) }
 
@@ -106,49 +138,119 @@ private fun classifyCategory(group: String?, genre: String?, title: String): Str
     }
 }
 
+private fun archiveIdentifier(sourceUrl: String?): String? {
+    val uri = sourceUrl?.let { runCatching { Uri.parse(it) }.getOrNull() } ?: return null
+    if (uri.host.orEmpty().lowercase(Locale.ROOT) !in setOf("archive.org", "www.archive.org")) return null
+    val segments = uri.pathSegments
+    val index = segments.indexOf("details")
+    return segments.getOrNull(index + 1)?.takeIf { it.isNotBlank() }
+}
+
+private fun resolveArchiveCandidates(entry: CatalogEntry): List<String> {
+    val candidates = entry.streamUrls.toMutableList()
+    val identifier = archiveIdentifier(entry.archiveSourceUrl)
+    if (identifier != null) {
+        runCatching {
+            val connection = URL("https://archive.org/metadata/$identifier").openConnection() as HttpURLConnection
+            connection.connectTimeout = 8000
+            connection.readTimeout = 10000
+            connection.instanceFollowRedirects = true
+            connection.setRequestProperty("User-Agent", "CINEMORA-Android/0.4.2")
+            try {
+                if (connection.responseCode in 200..299) {
+                    val json = connection.inputStream.bufferedReader(Charsets.UTF_8).use { org.json.JSONObject(it.readText()) }
+                    val files = json.optJSONArray("files")
+                    val variants = mutableListOf<Pair<Int, String>>()
+                    if (files != null) {
+                        for (i in 0 until files.length()) {
+                            val file = files.optJSONObject(i) ?: continue
+                            val name = file.optString("name")
+                            val lower = name.lowercase(Locale.ROOT)
+                            if (!lower.endsWith(".mp4") || name.isBlank() ||
+                                lower.contains("thumb") || lower.contains("sample") ||
+                                lower.contains("thumbnail") || lower.contains("spectrogram")) continue
+                            val size = file.optString("size")
+                            if (size == "0") continue
+                            val score = when {
+                                Regex("""1080""").containsMatchIn(lower) -> 1080
+                                Regex("""720""").containsMatchIn(lower) -> 720
+                                Regex("""480""").containsMatchIn(lower) -> 480
+                                Regex("""360""").containsMatchIn(lower) -> 360
+                                lower.contains("original") -> 900
+                                lower.contains("512kb") -> 512
+                                else -> 500
+                            }
+                            val url = Uri.parse("https://archive.org/download")
+                                .buildUpon().appendPath(identifier).appendPath(name).build().toString()
+                            variants += score to url
+                        }
+                    }
+                    candidates += variants.sortedByDescending { it.first }.map { it.second }
+                }
+            } finally {
+                connection.disconnect()
+            }
+        }
+    }
+    return candidates.filter { it.startsWith("https://") || it.startsWith("http://") }
+        .distinct().take(7)
+}
+
 private fun parseM3u(text: String, source: String, defaultType: String): List<CatalogEntry> {
     val entries = mutableListOf<CatalogEntry>()
     var metadata = ""
     var title = ""
+    val currentUrls = mutableListOf<String>()
+
+    fun finishEntry() {
+        if (title.isBlank()) {
+            currentUrls.clear()
+            return
+        }
+        val urls = (currentUrls + readVariantUrls(metadata)).distinct()
+        if (urls.isNotEmpty()) {
+            val group = readAttribute(metadata, "group-title")
+            val declared = (readAttribute(metadata, "x-type")
+                ?: readAttribute(metadata, "tvg-type")).orEmpty()
+            val type = when {
+                declared.equals("series", true) || declared.equals("tvshow", true) -> "مسلسل"
+                declared.equals("movie", true) || declared.equals("film", true) -> "فيلم"
+                group.orEmpty().contains("series", true) || group.orEmpty().contains("مسلسلات", true) -> "مسلسل"
+                group.orEmpty().contains("movie", true) || group.orEmpty().contains("أفلام", true) -> "فيلم"
+                else -> defaultType
+            }
+            val year = readAttribute(metadata, "x-year")
+                ?: readAttribute(metadata, "year")
+                ?: Regex("""\\b(?:19|20)\\d{2}\\b""").find(title)?.value
+            entries += CatalogEntry(
+                title = title,
+                category = classifyCategory(group,
+                    readAttribute(metadata, "genre") ?: readAttribute(metadata, "tvg-genre"), title),
+                contentType = type,
+                language = readAttribute(metadata, "tvg-language"),
+                year = year,
+                logoUrl = readAttribute(metadata, "tvg-logo"),
+                streamUrls = urls,
+                archiveSourceUrl = readAttribute(metadata, "x-source"),
+                source = source
+            )
+        }
+        currentUrls.clear()
+    }
+
     text.lineSequence().forEach { raw ->
-        val line = raw.trim().removePrefix("\uFEFF").trim()
+        val line = raw.trim().removePrefix("\\uFEFF").trim()
         when {
             line.startsWith("#EXTINF", true) -> {
+                finishEntry()
                 metadata = line
                 title = extractExtInfTitle(line)
             }
-            line.startsWith("http://", true) || line.startsWith("https://", true) -> {
-                if (title.isNotBlank()) {
-                    val group = readAttribute(metadata, "group-title")
-                    val declared = (readAttribute(metadata, "x-type")
-                        ?: readAttribute(metadata, "tvg-type")).orEmpty()
-                    val type = when {
-                        declared.equals("series", true) || declared.equals("tvshow", true) -> "مسلسل"
-                        declared.equals("movie", true) || declared.equals("film", true) -> "فيلم"
-                        group.orEmpty().contains("series", true) || group.orEmpty().contains("مسلسلات", true) -> "مسلسل"
-                        group.orEmpty().contains("movie", true) || group.orEmpty().contains("أفلام", true) -> "فيلم"
-                        else -> defaultType
-                    }
-                    val year = readAttribute(metadata, "x-year")
-                        ?: readAttribute(metadata, "year")
-                        ?: Regex("""\b(?:19|20)\d{2}\b""").find(title)?.value
-                    entries += CatalogEntry(
-                        title = title,
-                        category = classifyCategory(group,
-                            readAttribute(metadata, "genre") ?: readAttribute(metadata, "tvg-genre"), title),
-                        contentType = type,
-                        language = readAttribute(metadata, "tvg-language"),
-                        year = year,
-                        logoUrl = readAttribute(metadata, "tvg-logo"),
-                        streamUrl = line,
-                        source = source
-                    )
-                }
-                metadata = ""
-                title = ""
-            }
+            (line.startsWith("http://", true) || line.startsWith("https://", true)) && title.isNotBlank() ->
+                currentUrls += line
         }
     }
+    finishEntry()
     return entries
 }
 
@@ -156,6 +258,8 @@ private fun parseM3u(text: String, source: String, defaultType: String): List<Ca
 fun CinemoraRoot() {
     var streamUrl by rememberSaveable { mutableStateOf("") }
     var selectedTitle by rememberSaveable { mutableStateOf("مصدر مباشر") }
+    var selectedUrls by remember { mutableStateOf(emptyList<String>()) }
+    var resolvingCatalogItem by remember { mutableStateOf(false) }
     var showPlayer by rememberSaveable { mutableStateOf(false) }
     var validationMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var catalog by remember { mutableStateOf(emptyList<CatalogEntry>()) }
@@ -200,7 +304,7 @@ fun CinemoraRoot() {
     }
 
     if (showPlayer) {
-        CinemoraPlayerScreen(streamUrl.trim(), selectedTitle) { showPlayer = false }
+        CinemoraPlayerScreen(selectedUrls.ifEmpty { listOf(streamUrl.trim()) }, selectedTitle) { showPlayer = false }
     } else {
         CinemoraHomeScreen(
             streamUrl = streamUrl,
@@ -212,6 +316,7 @@ fun CinemoraRoot() {
                     validationMessage = "أدخل رابطاً كاملاً يبدأ بـ https:// أو http://"
                 } else {
                     selectedTitle = "مصدر مباشر"
+                    selectedUrls = listOf(streamUrl.trim())
                     validationMessage = null
                     showPlayer = true
                 }
@@ -219,11 +324,18 @@ fun CinemoraRoot() {
             catalogItems = catalog,
             catalogLoading = loading,
             catalogError = catalogError,
+            catalogResolving = resolvingCatalogItem,
             onLoadCatalog = loadCatalog,
             onPlayCatalog = { entry ->
-                streamUrl = entry.streamUrl
-                selectedTitle = entry.title
-                showPlayer = true
+                scope.launch {
+                    resolvingCatalogItem = true
+                    val resolved = withContext(Dispatchers.IO) { resolveArchiveCandidates(entry) }
+                    selectedUrls = resolved
+                    streamUrl = resolved.firstOrNull().orEmpty()
+                    selectedTitle = entry.title
+                    resolvingCatalogItem = false
+                    showPlayer = true
+                }
             }
         )
     }
@@ -238,6 +350,7 @@ private fun CinemoraHomeScreen(
     catalogItems: List<CatalogEntry>,
     catalogLoading: Boolean,
     catalogError: String?,
+    catalogResolving: Boolean,
     onLoadCatalog: () -> Unit,
     onPlayCatalog: (CatalogEntry) -> Unit
 ) {
@@ -271,7 +384,7 @@ private fun CinemoraHomeScreen(
                     }
                 }
             }
-            CatalogSection(catalogItems, catalogLoading, catalogError, onLoadCatalog, onPlayCatalog)
+            CatalogSection(catalogItems, catalogLoading, catalogError, catalogResolving, onLoadCatalog, onPlayCatalog)
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("اختبر المشغّل برابط تملكه", color = Ivory, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -317,7 +430,7 @@ private fun CinemoraHomeScreen(
 
 @Composable
 private fun CatalogSection(
-    items: List<CatalogEntry>, isLoading: Boolean, error: String?,
+    items: List<CatalogEntry>, isLoading: Boolean, error: String?, isResolving: Boolean,
     onLoad: () -> Unit, onPlay: (CatalogEntry) -> Unit
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -356,6 +469,7 @@ private fun CatalogSection(
             Text(if (isLoading) "جارٍ تحديث القوائم…" else if (items.isEmpty()) "تحميل مكتبة الأفلام والمسلسلات" else "تحديث المكتبة")
         }
         if (error != null) Text(error, color = Color(0xFFFFA19A), fontSize = 12.sp, lineHeight = 18.sp)
+        if (isResolving) Text("جارٍ جمع روابط التشغيل البديلة من بيانات المصدر…", color = Gold, fontSize = 12.sp)
         if (items.isEmpty()) {
             Text("حمّل القوائم لعرض الأفلام والمسلسلات المتاحة.", color = Muted, fontSize = 12.sp)
         } else {
