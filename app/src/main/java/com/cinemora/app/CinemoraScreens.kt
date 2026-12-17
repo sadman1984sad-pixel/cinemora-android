@@ -46,10 +46,9 @@ private data class PlaylistSource(val name: String, val url: String, val default
 private data class ArchiveResolution(val urls: List<String>, val diagnostic: String?)
 
 private val PLAYLIST_SOURCES = listOf(
-    PlaylistSource("Nexonic • أفلام", "https://nexonic-technologies.github.io/nexonic-iptv/playlists/vod/movies.m3u", "فيلم"),
-    PlaylistSource("Nexonic • مسلسلات", "https://nexonic-technologies.github.io/nexonic-iptv/playlists/vod/series.m3u", "مسلسل"),
-    PlaylistSource("Legal Free IPTV • أفلام", "https://biskyt.github.io/legalFreeIPTVplaylist/movies.m3u", "فيلم"),
-    PlaylistSource("Legal Free IPTV • مسلسلات", "https://biskyt.github.io/legalFreeIPTVplaylist/series.m3u", "مسلسل"),
+    // Raw GitHub endpoints are used instead of the GitHub Pages mirror.
+    PlaylistSource("Nexonic • أفلام مجانية بترخيص مفتوح", "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/movies.m3u", "فيلم"),
+    PlaylistSource("Nexonic • مسلسلات مجانية بترخيص مفتوح", "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/series.m3u", "مسلسل"),
     PlaylistSource("Public Domain • أفلام كلاسيكية", "https://raw.githubusercontent.com/onlinem3u/publicdomainm3u/main/movies.m3u", "فيلم")
 )
 
@@ -123,14 +122,15 @@ private fun classifyCategory(group: String?, genre: String?, title: String): Str
     )
     val value = listOf(genre.orEmpty(), cleanedGroup, title).joinToString(" ").lowercase(Locale.ROOT)
     return when {
+        includes(value, "artificial intelligence", "artificial-intelligence", "robot", "robots", "android", "cyborg", "machine intelligence", "ذكاء اصطناعي", "روبوت", "روبوتات", "أندرويد") -> "ذكاء اصطناعي وروبوتات"
+        includes(value, "horror", "thriller", "رعب", "إثارة", "تشويق") -> "رعب وتشويق"
+        includes(value, "action", "martial arts", "war", "western", "أكشن", "قتال", "حروب", "مغامرات") -> "أكشن ومغامرات"
+        includes(value, "science fiction", "sci-fi", "scifi", "fantasy", "خيال علمي", "فانتازيا") -> "خيال علمي وفانتازيا"
         includes(value, "documentary", "documentaries", "وثائقي", "وثائقية") -> "وثائقي"
         includes(value, "animation", "animated", "anime", "cartoon", "أنمي", "كرتون", "رسوم متحركة") -> "أنيميشن وأنمي"
-        includes(value, "science fiction", "sci-fi", "scifi", "fantasy", "خيال علمي", "فانتازيا") -> "خيال علمي وفانتازيا"
-        includes(value, "horror", "thriller", "رعب", "إثارة", "تشويق") -> "رعب وتشويق"
         includes(value, "crime", "mystery", "detective", "جريمة", "غموض", "تحقيق") -> "جريمة وغموض"
         includes(value, "comedy", "كوميدي", "كوميديا") -> "كوميديا"
         includes(value, "romance", "romantic", "رومانسي", "رومانسية") -> "رومانسي"
-        includes(value, "action", "adventure", "أكشن", "مغامرات") -> "أكشن ومغامرات"
         includes(value, "drama", "دراما") -> "دراما"
         includes(value, "family", "kids", "children", "عائلي", "أطفال") -> "عائلي"
         cleanedGroup.isNotBlank() && !includes(cleanedGroup, "movie", "film", "series", "مسلسل", "فيلم") ->
