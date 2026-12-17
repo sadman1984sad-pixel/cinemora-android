@@ -36,7 +36,7 @@
 - Android Gradle Plugin 9.6.0 / Gradle 9.9.3
 - Jetpack Compose BOM 2026.12.00
 - AndroidX Media3 1.11.1
-- Minimum SDK 24 / Compile & Target SDK 37
+- Minimum SDK 24 / Compile & Target SDK 36
 
 ## قواعد المشروع
 
