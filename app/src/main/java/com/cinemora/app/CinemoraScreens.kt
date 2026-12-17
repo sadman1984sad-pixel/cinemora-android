@@ -129,6 +129,7 @@ private fun loadWikimediaPublicDomainFilms(): List<CatalogEntry> {
                 val metadata = imageInfo.optJSONObject("extmetadata")
                 val rawLicense = metadata?.optJSONObject("LicenseShortName")?.optString("value").orEmpty()
                 val license = rawLicense.replace(Regex("<[^>]*>"), "").trim()
+                    .ifBlank { if (category.contains("public domain", true)) "Public Domain" else "" }
                 val allowed = license.contains("public domain", true) ||
                     license.equals("CC0", true) || license.startsWith("CC BY", true) ||
                     license.startsWith("Creative Commons Attribution", true)
@@ -145,6 +146,8 @@ private fun loadWikimediaPublicDomainFilms(): List<CatalogEntry> {
                     license = license
                 )
             }
+        } catch (_: Exception) {
+            // A temporarily unavailable Commons category must not hide results from the other source.
         } finally {
             connection.disconnect()
         }
@@ -396,9 +399,7 @@ fun CinemoraRoot() {
                     selectedUrls = candidates
                     selectedDiagnostic = if (candidates.isEmpty()) {
                         "لا يتوفر رابط مباشر لهذا العنوان."
-                    } else {
-                        entry.license?.let { "الترخيص المعلن للمادة: $it." }
-                    }
+                    } else null
                     streamUrl = candidates.firstOrNull().orEmpty()
                     selectedTitle = entry.title
                     resolvingCatalogItem = false
