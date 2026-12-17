@@ -52,9 +52,34 @@ private val PLAYLIST_SOURCES = listOf(
     PlaylistSource("Public Domain • أفلام كلاسيكية", "https://raw.githubusercontent.com/onlinem3u/publicdomainm3u/main/movies.m3u", "فيلم")
 )
 
-private fun readAttribute(line: String, key: String): String? =
-    Regex("""(?:^|\s)$key="([^"]*)"""", RegexOption.IGNORE_CASE)
-        .find(line)?.groupValues?.getOrNull(1)
+private fun readAttribute(line: String, key: String): String? {
+    val match = Regex(
+        """(?:^|\s)$key\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s,]*))""",
+        RegexOption.IGNORE_CASE
+    ).find(line) ?: return null
+    return match.groupValues.drop(1).firstOrNull { it.isNotEmpty() }
+}
+
+private fun firstCommaOutsideQuotes(value: String): Int {
+    var inQuotes = false
+    for (index in value.indices) {
+        if (value[index] == '"' && (index == 0 || value[index - 1] != '\\')) {
+            inQuotes = !inQuotes
+        } else if (value[index] == ',' && !inQuotes) {
+            return index
+        }
+    }
+    return -1
+}
+
+private fun extractExtInfTitle(line: String): String {
+    val delimiter = firstCommaOutsideQuotes(line)
+    val displayTitle = if (delimiter >= 0) line.substring(delimiter + 1).trim() else ""
+    return displayTitle.ifBlank { readAttribute(line, "tvg-name").orEmpty() }
+        .trim()
+        .removeSurrounding("\"")
+        .trim()
+}
 
 private fun includes(value: String, vararg words: String): Boolean =
     words.any { value.contains(it, ignoreCase = true) }
@@ -90,13 +115,13 @@ private fun parseM3u(text: String, source: String, defaultType: String): List<Ca
         when {
             line.startsWith("#EXTINF", true) -> {
                 metadata = line
-                title = line.substringAfter(',', "").trim()
-                    .ifBlank { readAttribute(line, "tvg-name").orEmpty() }
+                title = extractExtInfTitle(line)
             }
             line.startsWith("http://", true) || line.startsWith("https://", true) -> {
                 if (title.isNotBlank()) {
                     val group = readAttribute(metadata, "group-title")
-                    val declared = readAttribute(metadata, "tvg-type").orEmpty()
+                    val declared = (readAttribute(metadata, "x-type")
+                        ?: readAttribute(metadata, "tvg-type")).orEmpty()
                     val type = when {
                         declared.equals("series", true) || declared.equals("tvshow", true) -> "مسلسل"
                         declared.equals("movie", true) || declared.equals("film", true) -> "فيلم"
@@ -104,7 +129,8 @@ private fun parseM3u(text: String, source: String, defaultType: String): List<Ca
                         group.orEmpty().contains("movie", true) || group.orEmpty().contains("أفلام", true) -> "فيلم"
                         else -> defaultType
                     }
-                    val year = readAttribute(metadata, "year")
+                    val year = readAttribute(metadata, "x-year")
+                        ?: readAttribute(metadata, "year")
                         ?: Regex("""\b(?:19|20)\d{2}\b""").find(title)?.value
                     entries += CatalogEntry(
                         title = title,
