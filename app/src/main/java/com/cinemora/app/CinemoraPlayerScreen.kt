@@ -32,7 +32,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(UnstableApi::class)
 @Composable
-fun CinemoraPlayerScreen(url: String, title: String, onBack: () -> Unit) {
+fun CinemoraPlayerScreen(urls: List<String>, title: String, onBack: () -> Unit) {
     val context = LocalContext.current
     val player = remember(context) {
         val httpFactory = DefaultHttpDataSource.Factory()
@@ -88,34 +88,61 @@ fun CinemoraPlayerScreen(url: String, title: String, onBack: () -> Unit) {
         onDispose { player.removeListener(listener); player.release() }
     }
 
-    LaunchedEffect(url) {
-        errorMessage = null
-        hasRenderedFirstFrame = false
-        isBuffering = true
-        statusMessage = "جارٍ الاتصال بالمصدر…"
-        val uri = Uri.parse(url)
-        val path = uri.lastPathSegment.orEmpty().lowercase()
-        val mediaItem = MediaItem.Builder().setUri(uri).apply {
-            when {
-                path.endsWith(".m3u8") -> setMimeType(MimeTypes.APPLICATION_M3U8)
-                path.endsWith(".mpd") -> setMimeType(MimeTypes.APPLICATION_MPD)
-                path.endsWith(".mp4") -> setMimeType(MimeTypes.VIDEO_MP4)
-            }
-        }.build()
-        player.setMediaItem(mediaItem)
-        player.prepare()
-        player.playWhenReady = true
+    LaunchedEffect(urls) {
+        val candidates = urls.filter { it.startsWith("https://") || it.startsWith("http://") }.distinct()
+        var lastFailure = "لم يرد المصدر ببيانات فيديو قابلة للعرض."
+        if (candidates.isEmpty()) {
+            errorMessage = "لا يوجد رابط تشغيل صالح لهذا العنوان."
+            isBuffering = false
+        } else {
+            candidates.forEachIndexed { index, candidate ->
+                errorMessage = null
+                hasRenderedFirstFrame = false
+                isBuffering = true
+                statusMessage = "محاولة رابط التشغيل " + (index + 1) + " من " + candidates.size + "…"
+                val uri = Uri.parse(candidate)
+                val path = uri.lastPathSegment.orEmpty().lowercase()
+                val mediaItem = MediaItem.Builder().setUri(uri).apply {
+                    when {
+                        path.endsWith(".m3u8") -> setMimeType(MimeTypes.APPLICATION_M3U8)
+                        path.endsWith(".mpd") -> setMimeType(MimeTypes.APPLICATION_MPD)
+                        path.endsWith(".mp4") -> setMimeType(MimeTypes.VIDEO_MP4)
+                    }
+                }.build()
+                player.setMediaItem(mediaItem)
+                player.prepare()
+                player.playWhenReady = true
 
-        val firstFrame = withTimeoutOrNull(30000L) {
-            snapshotFlow { hasRenderedFirstFrame }.first { it }
-        }
-        if (firstFrame != true && errorMessage == null) {
-            errorMessage = if (player.playbackState == Player.STATE_READY) {
-                "اتصل المشغّل بالمصدر، لكن لم تصل أول صورة خلال 30 ثانية. قد يكون الرابط صوتياً فقط أو لا يرسل فيديو قابلاً للعرض."
-            } else {
-                "لم تصل بيانات فيديو قابلة للتشغيل خلال 30 ثانية. قد يكون الرابط متوقفاً أو يمنع التشغيل المباشر."
+                val outcome = withTimeoutOrNull(20000L) {
+                    snapshotFlow { hasRenderedFirstFrame to errorMessage }
+                        .first { it.first || it.second != null }
+                }
+                if (outcome?.first == true) {
+                    val startPosition = player.currentPosition
+                    kotlinx.coroutines.delay(2200L)
+                    val progressed = player.currentPosition > startPosition + 250L
+                    if (progressed || player.playbackState == Player.STATE_ENDED) {
+                        errorMessage = null
+                        isBuffering = false
+                        statusMessage = "ظهرت الصورة وتقدم وقت الفيديو داخل CINEMORA."
+                        return@LaunchedEffect
+                    }
+                    lastFailure = "ظهرت صورة أولية لكن وقت الفيديو لم يتقدم."
+                } else {
+                    lastFailure = outcome?.second
+                        ?: "لم تصل الصورة الأولى خلال 20 ثانية."
+                }
+
+                player.stop()
+                hasRenderedFirstFrame = false
+                if (index < candidates.lastIndex) {
+                    errorMessage = null
+                    isBuffering = true
+                    statusMessage = "تعذّر الرابط الحالي؛ نجرب رابطاً بديلاً…"
+                }
             }
-            statusMessage = "تعذّر بدء عرض الصورة."
+            errorMessage = "فشلت تجربة " + candidates.size + " روابط تشغيل. " + lastFailure
+            statusMessage = "لم يبدأ عرض الفيديو."
             isBuffering = false
             player.stop()
         }
