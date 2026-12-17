@@ -47,21 +47,35 @@ fun CinemoraPlayerScreen(url: String, title: String, onBack: () -> Unit) {
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var statusMessage by remember { mutableStateOf("يتم تجهيز المصدر داخل مشغل سينيمورا.") }
     var isBuffering by remember { mutableStateOf(false) }
+    var hasRenderedFirstFrame by remember { mutableStateOf(false) }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
-                isBuffering = state == Player.STATE_BUFFERING
+                isBuffering = state == Player.STATE_BUFFERING ||
+                    (state == Player.STATE_READY && !hasRenderedFirstFrame)
                 statusMessage = when (state) {
                     Player.STATE_IDLE -> "المشغل في وضع الانتظار."
                     Player.STATE_BUFFERING -> "جارٍ الاتصال بالمصدر وتحميل الفيديو…"
-                    Player.STATE_READY -> "تم الاتصال بالمصدر وأصبح الفيديو جاهزاً."
+                    Player.STATE_READY -> if (hasRenderedFirstFrame) {
+                        "الفيديو جاهز ويجري عرضه."
+                    } else {
+                        "وصلت بيانات المصدر؛ ننتظر ظهور الصورة الأولى…"
+                    }
                     Player.STATE_ENDED -> "انتهى تشغيل الفيديو."
                     else -> "حالة المشغل غير معروفة."
                 }
             }
+            override fun onRenderedFirstFrame() {
+                hasRenderedFirstFrame = true
+                isBuffering = false
+                errorMessage = null
+                statusMessage = "ظهرت الصورة الأولى؛ الفيديو يعمل داخل CINEMORA."
+            }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) statusMessage = "الفيديو قيد التشغيل داخل CINEMORA."
+                if (isPlaying && hasRenderedFirstFrame) {
+                    statusMessage = "الفيديو قيد التشغيل داخل CINEMORA."
+                }
             }
             override fun onPlayerError(error: PlaybackException) {
                 val detail = error.cause?.message?.takeIf { it.isNotBlank() } ?: error.errorCodeName
@@ -76,6 +90,7 @@ fun CinemoraPlayerScreen(url: String, title: String, onBack: () -> Unit) {
 
     LaunchedEffect(url) {
         errorMessage = null
+        hasRenderedFirstFrame = false
         isBuffering = true
         statusMessage = "جارٍ الاتصال بالمصدر…"
         val uri = Uri.parse(url)
@@ -91,17 +106,16 @@ fun CinemoraPlayerScreen(url: String, title: String, onBack: () -> Unit) {
         player.prepare()
         player.playWhenReady = true
 
-        val ready = withTimeoutOrNull(25000L) {
-            snapshotFlow { player.playbackState }
-                .first { it == Player.STATE_READY || it == Player.STATE_ENDED }
+        val firstFrame = withTimeoutOrNull(30000L) {
+            snapshotFlow { hasRenderedFirstFrame }.first { it }
         }
-        if (ready == null &&
-            player.playbackState != Player.STATE_READY &&
-            player.playbackState != Player.STATE_ENDED &&
-            errorMessage == null
-        ) {
-            errorMessage = "انتهت مهلة الاتصال بعد 25 ثانية دون وصول بيانات فيديو. قد يكون الرابط متوقفاً أو يمنع التشغيل المباشر."
-            statusMessage = "فشل الاتصال بالمصدر."
+        if (firstFrame != true && errorMessage == null) {
+            errorMessage = if (player.playbackState == Player.STATE_READY) {
+                "اتصل المشغّل بالمصدر، لكن لم تصل أول صورة خلال 30 ثانية. قد يكون الرابط صوتياً فقط أو لا يرسل فيديو قابلاً للعرض."
+            } else {
+                "لم تصل بيانات فيديو قابلة للتشغيل خلال 30 ثانية. قد يكون الرابط متوقفاً أو يمنع التشغيل المباشر."
+            }
+            statusMessage = "تعذّر بدء عرض الصورة."
             isBuffering = false
             player.stop()
         }
