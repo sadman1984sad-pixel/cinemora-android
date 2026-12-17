@@ -164,7 +164,7 @@ private fun describeArchiveFailure(error: Throwable): String {
         else -> {
             val message = chain.asSequence().mapNotNull { it.message }
                 .firstOrNull { it.isNotBlank() }
-                ?.replace(Regex("""https?://\\S+"""), "[رابط المصدر]")
+                ?.replace(Regex("""https?://\S+"""), "[رابط المصدر]")
                 ?.take(140)
             "تعذر قراءة بيانات Archive.org" + (message?.let { ": " + it } ?: ".")
         }
