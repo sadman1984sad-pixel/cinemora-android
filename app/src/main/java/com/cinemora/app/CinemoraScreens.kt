@@ -371,6 +371,8 @@ fun CinemoraRoot() {
                 val scheme = runCatching { Uri.parse(streamUrl.trim()).scheme }.getOrNull()
                 if (streamUrl.isBlank() || scheme !in setOf("http", "https")) {
                     validationMessage = "أدخل رابطاً كاملاً يبدأ بـ https:// أو http://"
+                } else if (isBlockedArchiveUrl(streamUrl.trim())) {
+                    validationMessage = "هذا المصدر غير مدعوم داخل CINEMORA. استخدم رابط فيديو مباشراً من مصدر آخر."
                 } else {
                     selectedTitle = "مصدر مباشر"
                     selectedUrls = listOf(streamUrl.trim())
