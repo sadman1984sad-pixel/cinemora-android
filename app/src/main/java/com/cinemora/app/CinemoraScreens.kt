@@ -177,8 +177,9 @@ fun CinemoraRoot() {
         CinemoraPlayerScreen(streamUrl.trim(), selectedTitle) { showPlayer = false }
     } else {
         CinemoraHomeScreen(
-            streamUrl, { streamUrl = it; validationMessage = null },
-            validationMessage,
+            streamUrl = streamUrl,
+            onStreamUrlChange = { streamUrl = it; validationMessage = null },
+            validationMessage = validationMessage,
             onPlay = {
                 val scheme = runCatching { Uri.parse(streamUrl.trim()).scheme }.getOrNull()
                 if (streamUrl.isBlank() || scheme !in setOf("http", "https")) {
@@ -189,7 +190,10 @@ fun CinemoraRoot() {
                     showPlayer = true
                 }
             },
-            catalog, loading, catalogError, loadCatalog,
+            catalogItems = catalog,
+            catalogLoading = loading,
+            catalogError = catalogError,
+            onLoadCatalog = loadCatalog,
             onPlayCatalog = { entry ->
                 streamUrl = entry.streamUrl
                 selectedTitle = entry.title
