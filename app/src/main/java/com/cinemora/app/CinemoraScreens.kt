@@ -366,7 +366,7 @@ private fun CinemoraHomeScreen(
                     Text("عالمك السينمائي بلا حدود", color = Muted, fontSize = 12.sp)
                 }
                 Spacer(Modifier.weight(1f))
-                Text("الإصدار 0.4 تجريبي", color = Muted, fontSize = 11.sp)
+                Text("الإصدار 0.4.2 تجريبي", color = Muted, fontSize = 11.sp)
             }
             Box(
                 Modifier.fillMaxWidth().height(218.dp).clip(RoundedCornerShape(26.dp))
