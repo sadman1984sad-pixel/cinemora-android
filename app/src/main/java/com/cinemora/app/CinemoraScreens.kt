@@ -63,38 +63,86 @@ private val Border = Color(0xFF34343B)
 private data class CatalogEntry(
     val title: String,
     val category: String,
+    val contentType: String,
+    val language: String?,
+    val year: String?,
     val logoUrl: String?,
-    val streamUrl: String
+    val streamUrl: String,
+    val source: String
 )
 
-private const val PUBLIC_DOMAIN_MOVIES_M3U =
-    "https://raw.githubusercontent.com/onlinem3u/publicdomainm3u/main/movies.m3u"
+private data class PlaylistSource(
+    val name: String,
+    val url: String
+)
 
-private fun parseM3u(text: String): List<CatalogEntry> {
+private val PLAYLIST_SOURCES = listOf(
+    PlaylistSource(
+        "Nexonic • أفلام",
+        "https://nexonic-technologies.github.io/nexonic-iptv/playlists/vod/movies.m3u"
+    ),
+    PlaylistSource(
+        "Nexonic • مسلسلات",
+        "https://nexonic-technologies.github.io/nexonic-iptv/playlists/vod/series.m3u"
+    ),
+    PlaylistSource(
+        "Legal Free IPTV • أفلام",
+        "https://biskyt.github.io/legalFreeIPTVplaylist/movies.m3u"
+    ),
+    PlaylistSource(
+        "Legal Free IPTV • مسلسلات",
+        "https://biskyt.github.io/legalFreeIPTVplaylist/series.m3u"
+    ),
+    PlaylistSource(
+        "Public Domain • أفلام كلاسيكية",
+        "https://raw.githubusercontent.com/onlinem3u/publicdomainm3u/main/movies.m3u"
+    )
+)
+
+private fun parseM3u(text: String, source: String, defaultType: String): List<CatalogEntry> {
     val entries = mutableListOf<CatalogEntry>()
+    var metadata = ""
     var title = ""
-    var category = "غير مصنف"
-    var logoUrl: String? = null
-    val groupPattern = Regex("""group-title="([^"]+)"""")
-    val logoPattern = Regex("""tvg-logo="([^"]+)"""")
+
+    fun attr(line: String, key: String): String? =
+        Regex("""$key="([^"]*)"""", RegexOption.IGNORE_CASE)
+            .find(line)?.groupValues?.getOrNull(1)
 
     text.lineSequence().forEach { rawLine ->
         val line = rawLine.trim()
         when {
             line.startsWith("#EXTINF", ignoreCase = true) -> {
+                metadata = line
                 title = line.substringAfterLast(',', "").trim()
-                category = groupPattern.find(line)?.groupValues?.getOrNull(1) ?: "غير مصنف"
-                logoUrl = logoPattern.find(line)?.groupValues?.getOrNull(1)
             }
             line.startsWith("http://") || line.startsWith("https://") -> {
-                if (title.isNotBlank()) entries += CatalogEntry(title, category, logoUrl, line)
+                if (title.isNotBlank()) {
+                    val group = attr(metadata, "group-title") ?: "غير مصنف"
+                    val declaredType = attr(metadata, "tvg-type")
+                    val contentType = when {
+                        declaredType.equals("series", true) -> "مسلسل"
+                        declaredType.equals("movie", true) -> "فيلم"
+                        group.startsWith("Series", true) -> "مسلسل"
+                        group.startsWith("Movies", true) -> "فيلم"
+                        else -> defaultType
+                    }
+                    entries += CatalogEntry(
+                        title = title,
+                        category = group.removePrefix("Movies:").removePrefix("Series:").trim(),
+                        contentType = contentType,
+                        language = attr(metadata, "tvg-language"),
+                        year = attr(metadata, "year"),
+                        logoUrl = attr(metadata, "tvg-logo"),
+                        streamUrl = line,
+                        source = source
+                    )
+                }
+                metadata = ""
                 title = ""
-                category = "غير مصنف"
-                logoUrl = null
             }
         }
     }
-    return entries.distinctBy { it.streamUrl }
+    return entries
 }
 
 @Composable
@@ -113,22 +161,33 @@ fun CinemoraRoot() {
         scope.launch {
             catalogLoading = true
             catalogError = null
-            val result = runCatching {
-                withContext(Dispatchers.IO) {
-                    URL(PUBLIC_DOMAIN_MOVIES_M3U).openConnection().apply {
-                        connectTimeout = 12000
-                        readTimeout = 20000
-                        setRequestProperty("User-Agent", "CINEMORA-Android/0.2")
-                    }.getInputStream().bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val result = withContext(Dispatchers.IO) {
+                PLAYLIST_SOURCES.map { source ->
+                    val parsed = runCatching {
+                        val body = URL(source.url).openConnection().apply {
+                            connectTimeout = 12000
+                            readTimeout = 30000
+                            setRequestProperty("User-Agent", "CINEMORA-Android/0.3")
+                        }.getInputStream().bufferedReader(Charsets.UTF_8).use { it.readText() }
+                        parseM3u(
+                            body,
+                            source.name,
+                            if (source.name.contains("مسلسلات")) "مسلسل" else "فيلم"
+                        )
+                    }
+                    source.name to parsed
                 }
             }
-            result.onSuccess { playlist ->
-                catalogItems = parseM3u(playlist)
-                if (catalogItems.isEmpty()) {
-                    catalogError = "وصلنا إلى المصدر لكن لم نعثر على عناوين قابلة للقراءة."
-                }
-            }.onFailure { error ->
-                catalogError = error.message ?: "تعذّر جلب قائمة الأفلام. أعد المحاولة."
+            val successful = result.filter { it.second.isSuccess }
+            val merged = successful.flatMap { it.second.getOrDefault(emptyList()) }
+                .distinctBy { it.streamUrl }
+            catalogItems = merged
+            val failedCount = result.size - successful.size
+            if (merged.isEmpty()) {
+                catalogError = "لم نتمكن من جلب أي قائمة. تحقق من الإنترنت ثم أعد المحاولة."
+            } else if (failedCount > 0) {
+                catalogError = "تم تحميل " + successful.size + " من " + result.size +
+                    " مصادر؛ بعض القوائم لم تستجب."
             }
             catalogLoading = false
         }
@@ -217,7 +276,7 @@ private fun CinemoraHomeScreen(
                 }
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
-                    text = "الإصدار 0.2 تجريبي",
+                    text = "الإصدار 0.3 تجريبي",
                     color = Muted,
                     fontSize = 11.sp
                 )
@@ -422,10 +481,14 @@ private fun CatalogSection(
 
         if (items.isNotEmpty()) {
             Text(
-                "وصلت " + items.size + " مادة من المصدر — أول 12 عنواناً للاختبار",
+                "تم جمع " + items.size + " مادة من عدة قوائم — أول 20 عنواناً للعرض",
                 color = Gold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
             )
-            items.take(12).forEach { entry ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FormatPill("أفلام " + items.count { it.contentType == "فيلم" })
+                FormatPill("مسلسلات " + items.count { it.contentType == "مسلسل" })
+            }
+            items.take(20).forEach { entry ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(15.dp),
@@ -441,7 +504,13 @@ private fun CatalogSection(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(entry.title, color = Ivory, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            Text(entry.category, color = Muted, fontSize = 11.sp)
+                            Text(
+                                entry.contentType + " • " + entry.category +
+                                    (entry.year?.let { " • " + it } ?: ""),
+                                color = Muted,
+                                fontSize = 11.sp
+                            )
+                            Text(entry.source, color = Color(0xFF8C897F), fontSize = 10.sp)
                         }
                         Button(
                             onClick = { onPlay(entry.streamUrl) },
