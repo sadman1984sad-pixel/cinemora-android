@@ -36,7 +36,7 @@ fun CinemoraPlayerScreen(urls: List<String>, title: String, onBack: () -> Unit) 
     val context = LocalContext.current
     val player = remember(context) {
         val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("CINEMORA-Android/0.4")
+            .setUserAgent("CINEMORA-Android/0.4.2")
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15000)
             .setReadTimeoutMs(20000)
