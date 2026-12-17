@@ -111,7 +111,7 @@ private fun parseM3u(text: String, source: String, defaultType: String): List<Ca
     var metadata = ""
     var title = ""
     text.lineSequence().forEach { raw ->
-        val line = raw.trim()
+        val line = raw.trim().removePrefix("\uFEFF").trim()
         when {
             line.startsWith("#EXTINF", true) -> {
                 metadata = line
