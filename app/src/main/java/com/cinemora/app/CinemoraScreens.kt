@@ -309,99 +309,6 @@ private fun parseM3u(text: String, source: String, defaultType: String): List<Ca
 }
 
 
-private fun collectLocVideoUrls(value: org.json.JSONObject, output: MutableList<String>) {
-    val mime = value.optString("mimetype").lowercase(Locale.ROOT)
-    val rightsRestricted = value.optBoolean("rights_restricted", false) ||
-        value.optBoolean("download_restricted", false)
-    if (!rightsRestricted && (mime.startsWith("video/") || mime.contains("mpegurl"))) {
-        listOf("video_stream", "video", "download", "url").forEach { key ->
-            val candidate = value.optString(key).takeIf { it.startsWith("https://") }
-            if (candidate != null) output += candidate
-        }
-    }
-    val keys = value.keys()
-    while (keys.hasNext()) {
-        val key = keys.next()
-        when (val child = value.opt(key)) {
-            is org.json.JSONObject -> collectLocVideoUrls(child, output)
-            is org.json.JSONArray -> collectLocVideoUrls(child, output)
-        }
-    }
-}
-
-private fun collectLocVideoUrls(value: org.json.JSONArray, output: MutableList<String>) {
-    for (index in 0 until value.length()) {
-        when (val child = value.opt(index)) {
-            is org.json.JSONObject -> collectLocVideoUrls(child, output)
-            is org.json.JSONArray -> collectLocVideoUrls(child, output)
-        }
-    }
-}
-
-private fun loadLibraryOfCongressFilms(): List<CatalogEntry> {
-    val searchUrl = URL(
-        "https://www.loc.gov/film-and-videos/?fo=json&c=20&fa=digitized:true"
-    )
-    val searchConnection = searchUrl.openConnection() as HttpURLConnection
-    searchConnection.connectTimeout = 10000
-    searchConnection.readTimeout = 15000
-    searchConnection.setRequestProperty("User-Agent", "CINEMORA-Android/0.4.3")
-    searchConnection.setRequestProperty("Accept", "application/json")
-    val searchJson = try {
-        if (searchConnection.responseCode !in 200..299) {
-            throw java.io.IOException("Library of Congress search HTTP " + searchConnection.responseCode)
-        }
-        searchConnection.inputStream.bufferedReader(Charsets.UTF_8)
-            .use { org.json.JSONObject(it.readText()) }
-    } finally {
-        searchConnection.disconnect()
-    }
-
-    val results = searchJson.optJSONArray("results") ?: return emptyList()
-    val entries = mutableListOf<CatalogEntry>()
-    for (index in 0 until minOf(results.length(), 20)) {
-        val result = results.optJSONObject(index) ?: continue
-        val itemId = result.optString("id").trim()
-        val title = result.optString("title").trim()
-        if (itemId.isBlank() || title.isBlank()) continue
-        val itemPath = runCatching { Uri.parse(itemId).path.orEmpty() }.getOrDefault("")
-        if (!itemPath.startsWith("/item/")) continue
-        val itemUrl = URL("https://www.loc.gov" + itemPath.trimEnd('/') + "/?fo=json&at=item,resources")
-        val connection = itemUrl.openConnection() as HttpURLConnection
-        connection.connectTimeout = 9000
-        connection.readTimeout = 12000
-        connection.setRequestProperty("User-Agent", "CINEMORA-Android/0.4.3")
-        connection.setRequestProperty("Accept", "application/json")
-        try {
-            if (connection.responseCode !in 200..299) continue
-            val detail = connection.inputStream.bufferedReader(Charsets.UTF_8)
-                .use { org.json.JSONObject(it.readText()) }
-            val item = detail.optJSONObject("item")
-            if (item?.optBoolean("access_restricted", false) == true) continue
-            val urls = mutableListOf<String>()
-            val resources = detail.optJSONArray("resources")
-            if (resources != null) collectLocVideoUrls(resources, urls)
-            val usable = urls.distinct().take(4)
-            if (usable.isEmpty()) continue
-            val year = Regex("""\\b(?:18|19|20)\\d{2}\\b""")
-                .find(title + " " + item?.optString("date").orEmpty())?.value
-            entries += CatalogEntry(
-                title = title,
-                category = classifyCategory("", "", title),
-                contentType = "فيلم",
-                language = null,
-                year = year,
-                logoUrl = null,
-                streamUrls = usable,
-                archiveSourceUrl = null,
-                source = "مكتبة الكونغرس • مصدر رسمي"
-            )
-        } finally {
-            connection.disconnect()
-        }
-    }
-    return entries
-}
 
 @Composable
 fun CinemoraRoot() {
@@ -441,10 +348,7 @@ fun CinemoraRoot() {
             }
             val successful = results.filter { it.second.isSuccess }
             val mergedM3u = successful.flatMap { it.second.getOrDefault(emptyList()) }
-            val locResult = withContext(Dispatchers.IO) {
-                runCatching { loadLibraryOfCongressFilms() }
-            }
-            val merged = (mergedM3u + locResult.getOrDefault(emptyList()))
+            val merged = mergedM3u
                 .distinctBy { it.streamUrls.firstOrNull() ?: it.title }
             if (merged.isNotEmpty()) catalog = merged
             val failed = results.size - successful.size
@@ -453,8 +357,6 @@ fun CinemoraRoot() {
                     "لم تصل مصادر قابلة للقراءة. تحقق من الاتصال أو أعد المحاولة."
                 merged.isEmpty() ->
                     "تعذر تحديث المصادر؛ احتفظنا بالنسخة السابقة من المكتبة."
-                locResult.isFailure ->
-                    "تعذر الاتصال بمكتبة الكونغرس حالياً؛ عُرضت نتائج المصادر الأخرى."
                 failed > 0 ->
                     "تم تحديث بعض المصادر؛ تعذر الوصول إلى " + failed + " من قوائم M3U."
                 else -> null
