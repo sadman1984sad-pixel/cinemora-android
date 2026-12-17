@@ -1,0 +1,18 @@
+# Gradle
+.gradle/
+**/build/
+
+# Android Studio
+.idea/
+*.iml
+local.properties
+captures/
+
+# Local signing material — never commit secrets
+*.jks
+*.keystore
+key.properties
+
+# OS
+.DS_Store
+Thumbs.db
