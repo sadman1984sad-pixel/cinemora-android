@@ -30,13 +30,41 @@ import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
+private fun describePlaybackFailure(error: PlaybackException): String {
+    val causes = mutableListOf<Throwable>()
+    var current: Throwable? = error
+    while (current != null && causes.size < 8) {
+        causes += current
+        current = current.cause
+    }
+    val detail = when {
+        causes.any { it is java.net.UnknownHostException } ->
+            "تعذر العثور على خادم الفيديو (DNS)."
+        causes.any { it is java.net.SocketTimeoutException } ->
+            "انتهت مهلة الاتصال بخادم الفيديو."
+        causes.any { it is javax.net.ssl.SSLException } ->
+            "فشل الاتصال الآمن بخادم الفيديو."
+        else -> causes.asSequence().mapNotNull { it.message }
+            .firstOrNull { it.isNotBlank() }
+            ?.replace(Regex("""https?://\\S+"""), "[رابط المصدر]")
+            ?.take(120)
+            ?: "لم يقدّم الخادم بيانات فيديو قابلة للتشغيل."
+    }
+    return error.errorCodeName + ": " + detail
+}
+
 @OptIn(UnstableApi::class)
 @Composable
-fun CinemoraPlayerScreen(urls: List<String>, title: String, onBack: () -> Unit) {
+fun CinemoraPlayerScreen(
+    urls: List<String>,
+    title: String,
+    sourceDiagnostic: String?,
+    onBack: () -> Unit
+) {
     val context = LocalContext.current
     val player = remember(context) {
         val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("CINEMORA-Android/0.4.2")
+            .setUserAgent("CINEMORA-Android/0.4.3")
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15000)
             .setReadTimeoutMs(20000)
@@ -78,8 +106,7 @@ fun CinemoraPlayerScreen(urls: List<String>, title: String, onBack: () -> Unit) 
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
-                val detail = error.cause?.message?.takeIf { it.isNotBlank() } ?: error.errorCodeName
-                errorMessage = "تعذّر تشغيل هذا الرابط (" + error.errorCodeName + "). " + detail
+                errorMessage = "تعذّر تشغيل هذا الرابط. " + describePlaybackFailure(error)
                 statusMessage = "توقف التشغيل بسبب خطأ في المصدر أو صيغة الفيديو."
                 isBuffering = false
             }
@@ -88,11 +115,12 @@ fun CinemoraPlayerScreen(urls: List<String>, title: String, onBack: () -> Unit) 
         onDispose { player.removeListener(listener); player.release() }
     }
 
-    LaunchedEffect(urls) {
+    LaunchedEffect(urls, sourceDiagnostic) {
         val candidates = urls.filter { it.startsWith("https://") || it.startsWith("http://") }.distinct()
         var lastFailure = "لم يرد المصدر ببيانات فيديو قابلة للعرض."
         if (candidates.isEmpty()) {
-            errorMessage = "لا يوجد رابط تشغيل صالح لهذا العنوان."
+            errorMessage = "لا يوجد رابط تشغيل صالح لهذا العنوان." +
+                (sourceDiagnostic?.let { " " + it } ?: "")
             isBuffering = false
         } else {
             candidates.forEachIndexed { index, candidate ->
@@ -141,7 +169,8 @@ fun CinemoraPlayerScreen(urls: List<String>, title: String, onBack: () -> Unit) 
                     statusMessage = "تعذّر الرابط الحالي؛ نجرب رابطاً بديلاً…"
                 }
             }
-            errorMessage = "فشلت تجربة " + candidates.size + " روابط تشغيل. " + lastFailure
+            errorMessage = "فشلت تجربة " + candidates.size + " روابط تشغيل. " + lastFailure +
+                (sourceDiagnostic?.let { " تشخيص المصدر: " + it } ?: "")
             statusMessage = "لم يبدأ عرض الفيديو."
             isBuffering = false
             player.stop()
