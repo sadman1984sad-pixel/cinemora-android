@@ -1,7 +1,11 @@
 package com.cinemora.app
 
+import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -20,10 +24,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -31,6 +37,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.flow.first
+import java.util.Locale
 import kotlinx.coroutines.withTimeoutOrNull
 
 private fun describePlaybackFailure(error: PlaybackException): String {
@@ -54,6 +61,45 @@ private fun describePlaybackFailure(error: PlaybackException): String {
             ?: "لم يقدّم الخادم بيانات فيديو قابلة للتشغيل."
     }
     return error.errorCodeName + ": " + detail
+}
+
+private fun subtitleLanguageName(language: String?): String {
+    val code = language?.lowercase(Locale.ROOT).orEmpty()
+    return when {
+        code.startsWith("ar") -> "العربية"
+        code.startsWith("en") -> "English"
+        code.isBlank() || code == "und" -> "لغة غير محددة"
+        else -> code
+    }
+}
+
+private fun attachExternalSubtitle(
+    player: ExoPlayer,
+    uri: Uri,
+    mimeType: String,
+    language: String
+): Boolean {
+    val currentItem = player.currentMediaItem ?: return false
+    val subtitle = MediaItem.SubtitleConfiguration.Builder(uri)
+        .setMimeType(mimeType)
+        .setLanguage(language)
+        .setLabel(subtitleLanguageName(language))
+        .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+        .build()
+    val updatedItem = currentItem.buildUpon()
+        .setSubtitleConfigurations(listOf(subtitle))
+        .build()
+    val position = player.currentPosition
+    val shouldResume = player.playWhenReady
+    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+        .setPreferredTextLanguage(language)
+        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+        .build()
+    player.setMediaItem(updatedItem, position)
+    player.prepare()
+    player.playWhenReady = shouldResume
+    return true
 }
 
 @OptIn(UnstableApi::class)
@@ -84,6 +130,60 @@ fun CinemoraPlayerScreen(
     var preferredSourceIndex by remember { mutableStateOf(0) }
     var currentSourceIndex by remember { mutableStateOf(0) }
     var expandedVideo by remember { mutableStateOf(false) }
+    var showSubtitleDialog by remember { mutableStateOf(false) }
+    var showSubtitleLanguageDialog by remember { mutableStateOf(false) }
+    var pendingSubtitleUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingSubtitleMime by remember { mutableStateOf<String?>(null) }
+    var subtitleNotice by remember { mutableStateOf("اختر مساراً مضمناً أو أرفق ملف SRT/VTT من هاتفك.") }
+    var tracksVersion by remember { mutableStateOf(0) }
+    var preferredSubtitleLanguage by remember(context) {
+        mutableStateOf(
+            context.getSharedPreferences("cinemora_player_settings", android.content.Context.MODE_PRIVATE)
+                .getString("subtitle_language", "ar") ?: "ar"
+        )
+    }
+
+    val subtitleFilePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            val contentType = context.contentResolver.getType(uri)?.lowercase(Locale.ROOT).orEmpty()
+            val displayName = runCatching {
+                context.contentResolver.query(
+                    uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0).orEmpty() else ""
+                }.orEmpty()
+            }.getOrDefault("")
+            val extension = (displayName.ifBlank { uri.lastPathSegment.orEmpty() })
+                .substringAfterLast('.', "").lowercase(Locale.ROOT)
+            val subtitleMime = when {
+                contentType == "text/vtt" || extension == "vtt" -> MimeTypes.TEXT_VTT
+                contentType.contains("subrip") || extension == "srt" ||
+                    contentType == "text/plain" -> MimeTypes.APPLICATION_SUBRIP
+                else -> null
+            }
+            if (subtitleMime == null) {
+                subtitleNotice = "صيغة الملف غير مدعومة. اختر ملفاً بامتداد SRT أو VTT."
+            } else {
+                pendingSubtitleUri = uri
+                pendingSubtitleMime = subtitleMime
+                showSubtitleLanguageDialog = true
+            }
+        }
+    }
+
+    LaunchedEffect(player, preferredSubtitleLanguage) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setPreferredTextLanguage(preferredSubtitleLanguage)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .build()
+    }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -117,6 +217,9 @@ fun CinemoraPlayerScreen(
                 errorMessage = "تعذّر تشغيل هذا الرابط. " + describePlaybackFailure(error)
                 statusMessage = "توقف التشغيل بسبب خطأ في المصدر أو صيغة الفيديو."
                 isBuffering = false
+            }
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                tracksVersion++
             }
         }
         player.addListener(listener)
@@ -194,6 +297,128 @@ fun CinemoraPlayerScreen(
     }
 
     BackHandler(enabled = expandedVideo) { expandedVideo = false }
+
+    if (showSubtitleDialog) {
+        val refreshTracks = tracksVersion
+        val textGroups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+        AlertDialog(
+            onDismissRequest = { showSubtitleDialog = false },
+            title = { Text("الترجمة والشرح CC", color = Color(0xFFD8B77A)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    if (textGroups.isEmpty()) {
+                        Text("لا توجد مسارات ترجمة مضمّنة في هذا الفيديو حالياً.", color = Color(0xFFE4E0D8))
+                    } else {
+                        textGroups.forEach { group ->
+                            for (trackIndex in 0 until group.length) {
+                                val format = group.getTrackFormat(trackIndex)
+                                val language = format.language
+                                val label = format.label?.takeIf { it.isNotBlank() }
+                                    ?: subtitleLanguageName(language)
+                                val selected = group.isTrackSelected(trackIndex)
+                                TextButton(
+                                    onClick = {
+                                        val override = TrackSelectionOverride(group.mediaTrackGroup, listOf(trackIndex))
+                                        player.trackSelectionParameters =
+                                            player.trackSelectionParameters.buildUpon()
+                                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                                .addOverride(override)
+                                                .build()
+                                        language?.takeIf { it.isNotBlank() }?.let {
+                                            preferredSubtitleLanguage = it
+                                            context.getSharedPreferences("cinemora_player_settings", android.content.Context.MODE_PRIVATE)
+                                                .edit().putString("subtitle_language", it).apply()
+                                        }
+                                        subtitleNotice = "تم اختيار: " + label
+                                        showSubtitleDialog = false
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text((if (selected) "✓ " else "") + label + " • " + subtitleLanguageName(language),
+                                        color = if (selected) Color(0xFFD8B77A) else Color(0xFFE4E0D8))
+                                }
+                            }
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            player.trackSelectionParameters =
+                                player.trackSelectionParameters.buildUpon()
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                    .build()
+                            subtitleNotice = "تم إيقاف الترجمة."
+                            showSubtitleDialog = false
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("إيقاف الترجمة", color = Color(0xFFFFB7A8)) }
+                    Text(subtitleNotice, color = Color(0xFFAAA7A0), fontSize = 10.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSubtitleDialog = false }) { Text("إغلاق") } },
+            containerColor = Color(0xFF171920),
+            titleContentColor = Color(0xFFF3F0E9),
+            textContentColor = Color(0xFFE4E0D8)
+        )
+    }
+
+    if (showSubtitleLanguageDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showSubtitleLanguageDialog = false
+                pendingSubtitleUri = null
+                pendingSubtitleMime = null
+            },
+            title = { Text("لغة ملف الترجمة", color = Color(0xFFD8B77A)) },
+            text = { Text("اختر لغة ملف الترجمة المرفق. سيُربط بالفيديو الحالي فقط.", color = Color(0xFFE4E0D8)) },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = {
+                        val uri = pendingSubtitleUri
+                        val mime = pendingSubtitleMime
+                        if (uri != null && mime != null) {
+                            val attached = attachExternalSubtitle(player, uri, mime, "ar")
+                            subtitleNotice = if (attached) "أُرفق ملف الترجمة العربية. يجري تجهيز الفيديو." else "شغّل الفيديو أولاً ثم أرفق ملف الترجمة."
+                            if (attached) {
+                                preferredSubtitleLanguage = "ar"
+                                context.getSharedPreferences("cinemora_player_settings", android.content.Context.MODE_PRIVATE)
+                                    .edit().putString("subtitle_language", "ar").apply()
+                            }
+                        }
+                        pendingSubtitleUri = null
+                        pendingSubtitleMime = null
+                        showSubtitleLanguageDialog = false
+                    }) { Text("العربية") }
+                    TextButton(onClick = {
+                        val uri = pendingSubtitleUri
+                        val mime = pendingSubtitleMime
+                        if (uri != null && mime != null) {
+                            val attached = attachExternalSubtitle(player, uri, mime, "en")
+                            subtitleNotice = if (attached) "تم إرفاق ترجمة English ويجري تجهيز الفيديو." else "شغّل الفيديو أولاً ثم أرفق ملف الترجمة."
+                            if (attached) {
+                                preferredSubtitleLanguage = "en"
+                                context.getSharedPreferences("cinemora_player_settings", android.content.Context.MODE_PRIVATE)
+                                    .edit().putString("subtitle_language", "en").apply()
+                            }
+                        }
+                        pendingSubtitleUri = null
+                        pendingSubtitleMime = null
+                        showSubtitleLanguageDialog = false
+                    }) { Text("English") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showSubtitleLanguageDialog = false
+                    pendingSubtitleUri = null
+                    pendingSubtitleMime = null
+                }) { Text("إلغاء") }
+            },
+            containerColor = Color(0xFF171920),
+            titleContentColor = Color(0xFFF3F0E9)
+        )
+    }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         if (expandedVideo) {
@@ -425,6 +650,25 @@ fun CinemoraPlayerScreen(
                         lineHeight = 18.sp
                     )
                 }
+
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { showSubtitleDialog = true },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFD8B77A))
+                    ) { Text("الترجمة CC") }
+                    OutlinedButton(
+                        onClick = { subtitleFilePicker.launch(arrayOf("*/*")) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFD8B77A))
+                    ) { Text("إرفاق SRT / VTT") }
+                }
+                Text(subtitleNotice, color = Color(0xFFAAA7A0), fontSize = 10.sp, lineHeight = 15.sp)
 
                 Row(
                     Modifier.fillMaxWidth(),
