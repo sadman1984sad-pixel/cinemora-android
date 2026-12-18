@@ -67,11 +67,14 @@ private fun statusColor(status: String?): Color = when (status) {
 
 private fun isExplicitAdultMetadata(title: String, metadata: String): Boolean {
     val value = (title + " " + metadata).lowercase(Locale.ROOT)
-    return includes(
+    val explicitWords = includes(
         value,
-        "pornography", "pornographic", "hardcore", "xxx", "explicit sex",
+        "pornography", "pornographic", "explicit sex",
         "إباحي", "إباحية", "جنس صريح", "محتوى جنسي صريح"
     )
+    val blockedLabel = Regex("""(?i)(?:^|[\\s|,;])(?:hardcore|xxx)(?:$|[\\s|,;])""")
+        .containsMatchIn(value)
+    return explicitWords || blockedLabel
 }
 
 private val PLAYLIST_SOURCES = listOf(
@@ -308,6 +311,9 @@ private fun classifyCategory(group: String?, genre: String?, title: String): Str
         includes(value, "action", "martial arts", "war", "western", "أكشن", "قتال", "حروب", "مغامرات") -> "أكشن ومغامرات"
         includes(value, "science fiction", "sci-fi", "scifi", "fantasy", "خيال علمي", "فانتازيا") -> "خيال علمي وفانتازيا"
         includes(value, "documentary", "documentaries", "وثائقي", "وثائقية") -> "وثائقي"
+        includes(value, "silent film", "silent films", "silent", "أفلام صامتة", "صامت") -> "أفلام صامتة"
+        includes(value, "science and space", "science", "space", "علوم", "فضاء") -> "علوم وفضاء"
+        includes(value, "history and newsreels", "history", "historic", "newsreel", "تاريخ", "أخبار") -> "تاريخ وأحداث"
         includes(value, "animation", "animated", "anime", "cartoon", "أنمي", "كرتون", "رسوم متحركة") -> "أنيميشن وأنمي"
         includes(value, "crime", "mystery", "detective", "جريمة", "غموض", "تحقيق") -> "جريمة وغموض"
         includes(value, "comedy", "كوميدي", "كوميديا") -> "كوميديا"
@@ -912,6 +918,8 @@ private fun CatalogSection(
                 }
             }
             Text("حالة التشغيل", color = Ivory, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text("«يعمل» تعني أن مشغل هذا الهاتف عرض الصورة وتقدم الزمن في آخر اختبار؛ وقد يتغير توفر الرابط لاحقاً.",
+            color = Muted, fontSize = 10.sp, lineHeight = 16.sp)
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
