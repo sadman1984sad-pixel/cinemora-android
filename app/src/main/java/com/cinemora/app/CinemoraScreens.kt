@@ -1164,7 +1164,7 @@ fun CinemoraRoot() {
             val m3uEntries = successful.flatMap { it.second.getOrDefault(emptyList()) }
             val imdaRatings = withContext(Dispatchers.IO) { loadImdaM18Ratings(context) }
             val freshEntries = enrichWithImdaM18(
-                OPEN_FILM_CATALOG + loadResult.commonsItems + m3uEntries,
+                OPEN_FILM_CATALOG + VINTAGE_MATURE_CATALOG + loadResult.commonsItems + m3uEntries,
                 imdaRatings
             )
             val verifiedMatureEntries = enrichWithImdaM18(
