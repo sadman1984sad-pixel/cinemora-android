@@ -72,6 +72,10 @@ private fun catalogKey(entry: CatalogEntry): String =
     entry.title.trim().lowercase(Locale.ROOT) + "|" +
         (entry.streamUrls.firstOrNull().orEmpty())
 
+private fun deletionKey(entry: CatalogEntry): String =
+    entry.contentType.trim().lowercase(Locale.ROOT) + "|" +
+        entry.title.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+
 private fun statusText(status: String?): String = when (status) {
     "working" -> "يعمل"
     "broken" -> "لا يعمل"
@@ -574,7 +578,7 @@ fun CinemoraRoot() {
                         !isExplicitAdultMetadata(entry.title, entry.category)
                 }
                 .distinctBy { it.streamUrls.firstOrNull() ?: entryKeyFallback(it) }
-                .filterNot { catalogKey(it) in deletedCatalogKeys }
+                .filterNot { deletionKey(it) in deletedCatalogKeys }
 
             val previousKeys = newItemsPrefs
                 .getStringSet("last_catalog_keys", emptySet()).orEmpty()
@@ -726,15 +730,16 @@ fun CinemoraRoot() {
                 newItemsPrefs.edit().remove("keys").apply()
             },
             onDeleteCatalogItem = { entry ->
-                val key = catalogKey(entry)
+                val playbackKey = catalogKey(entry)
+                val key = deletionKey(entry)
                 deletedCatalogKeys = deletedCatalogKeys + key
                 deletedPrefs.edit().putStringSet("keys", deletedCatalogKeys.toMutableSet()).apply()
                 catalog = catalog.filterNot { catalogKey(it) == key }
                 newCatalogItems = newCatalogItems.filterNot { catalogKey(it) == key }
                 channelCatalog = channelCatalog.filterNot { catalogKey(it) == key }
                 adultCatalog = adultCatalog.filterNot { catalogKey(it) == key }
-                playbackStatuses.remove(key)
-                statusPrefs.edit().remove(key).apply()
+                playbackStatuses.remove(playbackKey)
+                statusPrefs.edit().remove(playbackKey).apply()
             },
             onExportM3u = { entries ->
                 pendingExport = buildM3uExport(entries)
@@ -948,7 +953,7 @@ private fun CatalogSection(
     var page by rememberSaveable { mutableIntStateOf(0) }
     var playlistUrl by rememberSaveable { mutableStateOf("") }
     var playlistMessage by rememberSaveable { mutableStateOf<String?>(null) }
-    var showPrivateSection by rememberSaveable { mutableStateOf(false) }
+    var showPrivateSection by remember { mutableStateOf(false) }
     var showPrivateGate by rememberSaveable { mutableStateOf(false) }
     var enteredPrivatePin by rememberSaveable { mutableStateOf("") }
     var privatePinError by rememberSaveable { mutableStateOf<String?>(null) }
