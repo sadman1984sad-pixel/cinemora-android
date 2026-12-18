@@ -50,6 +50,21 @@ private data class CatalogEntry(
     val author: String? = null
 )
 private data class PlaylistSource(val name: String, val url: String, val defaultType: String)
+private data class FullCatalogLoad(
+    val regularResults: List<Pair<String, Result<List<CatalogEntry>>>>,
+    val channelResults: List<Pair<String, Result<List<CatalogEntry>>>>,
+    val adultResults: List<Pair<String, Result<List<CatalogEntry>>>>,
+    val commonsItems: List<CatalogEntry>,
+    val diagnostic: String?
+)
+
+private val CHANNEL_PLAYLIST_SOURCES = listOf(
+    PlaylistSource(
+        "IPTV-org • القنوات العامة",
+        "https://iptv-org.github.io/iptv/index.m3u",
+        "قناة"
+    )
+)
 
 private fun catalogKey(entry: CatalogEntry): String =
     entry.title.trim().lowercase(Locale.ROOT) + "|" +
@@ -332,7 +347,12 @@ private fun classifyCategory(group: String?, genre: String?, title: String): Str
     }
 }
 
-private fun parseM3u(text: String, source: String, defaultType: String): List<CatalogEntry> {
+private fun parseM3u(
+    text: String,
+    source: String,
+    defaultType: String,
+    includeExplicit: Boolean = false
+): List<CatalogEntry> {
     val entries = mutableListOf<CatalogEntry>()
     var metadata = ""
     var title = ""
@@ -344,7 +364,7 @@ private fun parseM3u(text: String, source: String, defaultType: String): List<Ca
             return
         }
         val urls = (currentUrls + readVariantUrls(metadata)).distinct().filterNot(::isBlockedArchiveUrl)
-        if (urls.isNotEmpty() && !isExplicitAdultMetadata(title, metadata)) {
+        if (urls.isNotEmpty() && (includeExplicit || !isExplicitAdultMetadata(title, metadata))) {
             val group = readAttribute(metadata, "group-title")
             val declared = (readAttribute(metadata, "x-type")
                 ?: readAttribute(metadata, "tvg-type")).orEmpty()
@@ -391,7 +411,29 @@ private fun parseM3u(text: String, source: String, defaultType: String): List<Ca
     return entries
 }
 
-
+private fun fetchPlaylistEntries(
+    source: PlaylistSource,
+    includeExplicit: Boolean = false
+): Result<List<CatalogEntry>> = runCatching {
+    val connection = URL(source.url).openConnection() as HttpURLConnection
+    connection.connectTimeout = 15000
+    connection.readTimeout = 45000
+    connection.instanceFollowRedirects = true
+    connection.setRequestProperty("User-Agent", "CINEMORA-Android/0.6.0")
+    connection.setRequestProperty(
+        "Accept",
+        "application/x-mpegURL, audio/x-mpegurl, text/plain, */*"
+    )
+    try {
+        val response = connection.responseCode
+        if (response !in 200..299) error("HTTP " + response)
+        connection.inputStream.bufferedReader(Charsets.UTF_8).use { input ->
+            parseM3u(input.readText(), source.name, source.defaultType, includeExplicit)
+        }
+    } finally {
+        connection.disconnect()
+    }
+}
 
 @Composable
 fun CinemoraRoot() {
