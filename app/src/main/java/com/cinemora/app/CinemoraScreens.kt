@@ -105,19 +105,21 @@ private fun catalogEntryFromJson(value: org.json.JSONObject): CatalogEntry? {
     }
     if (streams.isEmpty()) return null
     fun nullable(key: String) = value.optString(key).takeIf { it.isNotBlank() && it != "null" }
-    return CatalogEntry(
-        title = title,
-        category = value.optString("category", "متنوع"),
-        contentType = value.optString("contentType", "فيلم"),
-        language = nullable("language"),
-        year = nullable("year"),
-        logoUrl = nullable("logoUrl"),
-        streamUrls = streams,
-        source = value.optString("source", "محفوظ محلياً"),
-        license = nullable("license"),
-        author = nullable("author"),
-        ageRating = nullable("ageRating"),
-        country = nullable("country")
+    return restoreVintageShelfEntry(
+        CatalogEntry(
+            title = title,
+            category = value.optString("category", "متنوع"),
+            contentType = value.optString("contentType", "فيلم"),
+            language = nullable("language"),
+            year = nullable("year"),
+            logoUrl = nullable("logoUrl"),
+            streamUrls = streams,
+            source = value.optString("source", "محفوظ محلياً"),
+            license = nullable("license"),
+            author = nullable("author"),
+            ageRating = nullable("ageRating"),
+            country = nullable("country")
+        )
     )
 }
 
@@ -401,6 +403,20 @@ private val VINTAGE_MATURE_CATALOG = listOf(
         country = "كوريا الجنوبية"
     )
 )
+
+private fun restoreVintageShelfEntry(entry: CatalogEntry): CatalogEntry {
+    val reference = VINTAGE_MATURE_CATALOG.firstOrNull { candidate ->
+        candidate.streamUrls.any { it in entry.streamUrls } ||
+            normalizeFilmTitle(candidate.title) == normalizeFilmTitle(entry.title)
+    } ?: return entry
+
+    // Migrate old cache rows whose Vintage category was replaced by the generic 18+ label.
+    return entry.copy(
+        category = VINTAGE_MATURE_CATEGORY,
+        ageRating = entry.ageRating?.takeIf(::isConfirmed18Rating) ?: reference.ageRating,
+        country = entry.country?.takeIf(String::isNotBlank) ?: reference.country
+    )
+}
 
 private data class FullCatalogLoad(
     val regularResults: List<Pair<String, Result<List<CatalogEntry>>>>,
