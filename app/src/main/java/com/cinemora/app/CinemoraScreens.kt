@@ -107,7 +107,7 @@ private fun isExplicitAdultMetadata(title: String, metadata: String): Boolean {
     )
     val explicitRating = Regex("""(?i)\bx\s*[-_ ]?\s*18\+?\b""")
         .containsMatchIn(value)
-    val blockedLabel = Regex("""(?i)\\b(?:hardcore|xxx)\\b""")
+    val blockedLabel = Regex("""(?i)\b(?:hardcore|xxx)\b""")
         .containsMatchIn(value)
     return explicitWords || explicitRating || blockedLabel
 }
