@@ -246,7 +246,7 @@ private fun CinemoraYouTubeSurface(
                 }, "CinemoraBridge")
                 webViewRef.value = this
                 loadDataWithBaseURL(
-                    "https://www.youtube.com",
+                    "https://com.cinemora.app",
                     youtubeEmbedHtml(videoId),
                     "text/html",
                     "UTF-8",
@@ -279,12 +279,13 @@ function onYouTubeIframeAPIReady() {
     width:'100%',
     height:'100%',
     videoId:'$videoId',
-    playerVars:{autoplay:1,controls:1,fs:0,playsinline:1,rel:0,iv_load_policy:3},
+    playerVars:{autoplay:0,controls:1,fs:1,playsinline:1,rel:0,iv_load_policy:3,origin:'https://com.cinemora.app'},
     events:{
       'onStateChange':function(event){
         if(event.data === YT.PlayerState.PLAYING){CinemoraBridge.onPlaying();}
       },
-      'onError':function(event){CinemoraBridge.onError(String(event.data));}
+      'onError':function(event){CinemoraBridge.onError(String(event.data));},
+      'onAutoplayBlocked':function(){CinemoraBridge.onError('AUTOPLAY_BLOCKED');}
     }
   });
 }
@@ -742,7 +743,13 @@ fun CinemoraPlayerScreen(
                     onYouTubeError = { code ->
                         hasRenderedFirstFrame = false
                         isBuffering = false
-                        errorMessage = "تعذّر التضمين داخل التطبيق (YouTube $code). قد يتطلب الفيديو التحقق من العمر أو تسجيل الدخول؛ افتحه من YouTube الرسمي."
+                        errorMessage = when (code) {
+                            "152", "153" -> "رفض YouTube طلب المشغل لأن هوية الصفحة أو HTTP Referer لم تصلا بالشكل المطلوب. تم تحديث عنوان أصل المشغل؛ أعد المحاولة، وإذا استمر الخطأ فقد يمنع مالك الفيديو التضمين."
+                            "101", "150" -> "مالك الفيديو منع تشغيله داخل المشغلات المضمنة. افتحه من YouTube الرسمي."
+                            "100" -> "الفيديو محذوف أو خاص أو غير متاح."
+                            "AUTOPLAY_BLOCKED" -> "المتصفح منع التشغيل التلقائي؛ اضغط زر التشغيل داخل الفيديو."
+                            else -> "تعذّر التضمين داخل التطبيق (YouTube $code). قد يتطلب الفيديو التحقق من العمر أو تسجيل الدخول؛ افتحه من YouTube الرسمي."
+                        }
                         statusMessage = "تعذر تشغيل مصدر YouTube المضمن."
                         onPlaybackResult(false)
                     },
@@ -861,7 +868,13 @@ fun CinemoraPlayerScreen(
                         onYouTubeError = { code ->
                             hasRenderedFirstFrame = false
                             isBuffering = false
-                            errorMessage = "تعذّر التضمين داخل التطبيق (YouTube $code). قد يتطلب الفيديو التحقق من العمر أو تسجيل الدخول؛ افتحه من YouTube الرسمي."
+                            errorMessage = when (code) {
+                            "152", "153" -> "رفض YouTube طلب المشغل لأن هوية الصفحة أو HTTP Referer لم تصلا بالشكل المطلوب. تم تحديث عنوان أصل المشغل؛ أعد المحاولة، وإذا استمر الخطأ فقد يمنع مالك الفيديو التضمين."
+                            "101", "150" -> "مالك الفيديو منع تشغيله داخل المشغلات المضمنة. افتحه من YouTube الرسمي."
+                            "100" -> "الفيديو محذوف أو خاص أو غير متاح."
+                            "AUTOPLAY_BLOCKED" -> "المتصفح منع التشغيل التلقائي؛ اضغط زر التشغيل داخل الفيديو."
+                            else -> "تعذّر التضمين داخل التطبيق (YouTube $code). قد يتطلب الفيديو التحقق من العمر أو تسجيل الدخول؛ افتحه من YouTube الرسمي."
+                        }
                             statusMessage = "تعذر تشغيل مصدر YouTube المضمن."
                             onPlaybackResult(false)
                         },
