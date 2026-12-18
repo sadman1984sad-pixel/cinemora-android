@@ -363,15 +363,16 @@ private val SAPPHIC_FREE_CATALOG = listOf(
         author = "Lynne Fernie, Aerlyn Weissman"
     ),
     CatalogEntry(
-        title = "Liz en Septembre",
+        title = "Liz in September • Liz en Septiembre",
         category = "Lesbian / Sapphic",
         contentType = "فيلم",
-        language = null,
+        language = "الإسبانية",
         year = "2014",
-        logoUrl = null,
-        streamUrls = listOf("https://watch.plex.tv/fr/movie/liz-in-september"),
-        source = "Plex France • مشاهدة مجانية مع إعلانات • قد تتغير الإتاحة",
-        author = "Fina Torres"
+        logoUrl = "https://img.youtube.com/vi/BFZLPAkWy6A/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=BFZLPAkWy6A"),
+        source = "Wolfe Video • قناة رسمية موثّقة • الفيلم الكامل مجاني على YouTube",
+        author = "Fina Torres",
+        country = "فنزويلا"
     ),
     CatalogEntry(
         title = "At First Glance",
@@ -384,6 +385,28 @@ private val SAPPHIC_FREE_CATALOG = listOf(
         source = "Plex France • مشاهدة مجانية مع إعلانات • أنطولوجيا أفلام قصيرة"
     ),
 
+    CatalogEntry(
+        title = "Anatomy of a Love Seen",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2014",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/anatomy-of-a-love-seen"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • التوفر قد يتغير",
+        author = "Marina Rice Bader"
+    ),
+    CatalogEntry(
+        title = "Alex & Jaime",
+        category = "Lesbian / Sapphic • أنطولوجيا",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2017",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/alex-and-jaime-2017"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • أنطولوجيا تتضمن زوجين من النساء",
+        author = "Brian Flaccus"
+    ),
     CatalogEntry(
         title = "Hannah Free",
         category = "Lesbian / Sapphic",
