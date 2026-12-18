@@ -405,8 +405,16 @@ private fun includes(value: String, vararg words: String): Boolean =
     words.any { value.contains(it, ignoreCase = true) }
 
 private fun isConfirmed18Rating(value: String?): Boolean {
-    val normalized = value.orEmpty().trim().lowercase(Locale.ROOT)
-    return normalized in setOf("18", "18+", "18 plus", "18 and over", "18 years and over", "r18")
+    // Accept common official R18+ / 18+ spellings, but never treat X18+ as ordinary mature content.
+    val normalized = value.orEmpty()
+        .trim()
+        .lowercase(Locale.ROOT)
+        .replace(Regex("[\\s._-]+"), "")
+    if (normalized.startsWith("x18")) return false
+    return normalized in setOf(
+        "18", "18+", "18plus", "18andover", "18yearsandover",
+        "r18", "r18+", "restricted18", "restricted(r18+)"
+    )
 }
 
 private fun classifyCategory(
