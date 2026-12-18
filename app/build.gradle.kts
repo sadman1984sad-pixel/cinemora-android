@@ -16,7 +16,7 @@ android {
     }
     buildTypes {
         getByName("debug") {
-            applicationIdSuffix = ".preview"
+            applicationIdSuffix = ".preview068"
         }
     }
     buildFeatures { compose = true }
