@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
@@ -49,9 +51,16 @@ private data class CatalogEntry(
     val streamUrls: List<String>,
     val source: String,
     val license: String? = null,
-    val author: String? = null
+    val author: String? = null,
+    val ageRating: String? = null
 )
-private data class PlaylistSource(val name: String, val url: String, val defaultType: String)
+private data class PlaylistSource(
+    val name: String,
+    val url: String,
+    val defaultType: String,
+    val categoryOverride: String? = null,
+    val allowLicensedArchive: Boolean = false
+)
 private data class FullCatalogLoad(
     val regularResults: List<Pair<String, Result<List<CatalogEntry>>>>,
     val channelResults: List<Pair<String, Result<List<CatalogEntry>>>>,
@@ -105,6 +114,66 @@ private val PLAYLIST_SOURCES = listOf(
         "Nexonic • الأفلام والوسائط المفتوحة",
         "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/media/all.m3u",
         "فيلم"
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الرومانسية",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/romance.m3u",
+        "فيلم", categoryOverride = "الرومانسية والدراما", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الدراما",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/drama.m3u",
+        "فيلم", categoryOverride = "الرومانسية والدراما", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الخيال العلمي",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/scifi.m3u",
+        "فيلم", categoryOverride = "الخيال العلمي والفانتازيا", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الرعب",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/horror.m3u",
+        "فيلم", categoryOverride = "الرعب والغموض", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • رعب وخيال علمي",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/scifi-horror.m3u",
+        "فيلم", categoryOverride = "الرعب والغموض", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الغموض",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/mystery.m3u",
+        "فيلم", categoryOverride = "الرعب والغموض", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الأفلام الصامتة",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/silent.m3u",
+        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • كلاسيكيات العشرينيات",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1920s.m3u",
+        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • كلاسيكيات الثلاثينيات",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1930s.m3u",
+        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • كلاسيكيات الأربعينيات",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1940s.m3u",
+        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • كلاسيكيات الخمسينيات",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1950s.m3u",
+        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • كلاسيكيات الستينيات",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1960s.m3u",
+        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
     )
 )
 
@@ -335,29 +404,36 @@ private fun String.indexOfFirstFrom(start: Int, predicate: (Char) -> Boolean): I
 private fun includes(value: String, vararg words: String): Boolean =
     words.any { value.contains(it, ignoreCase = true) }
 
-private fun classifyCategory(group: String?, genre: String?, title: String): String {
+private fun isConfirmed18Rating(value: String?): Boolean {
+    val normalized = value.orEmpty().trim().lowercase(Locale.ROOT)
+    return normalized in setOf("18", "18+", "18 plus", "18 and over", "18 years and over", "r18")
+}
+
+private fun classifyCategory(
+    group: String?,
+    genre: String?,
+    title: String,
+    ageRating: String? = null
+): String {
     val cleanedGroup = group.orEmpty().replace(
         Regex("""(?i)^(movies?|series?|vod)\s*[:|•/\-]*\s*"""), ""
     )
     val value = listOf(genre.orEmpty(), cleanedGroup, title).joinToString(" ").lowercase(Locale.ROOT)
-    val verifiedMatureGenre = listOf(genre.orEmpty(), cleanedGroup).joinToString(" ")
     return when {
-        includes(verifiedMatureGenre, "sensual romance", "mature romance", "non-explicit sensual", "رومانسي ناضج", "رومانسية ناضجة", "حسي غير صريح") -> "رومانسية ناضجة • غير صريحة"
+        isConfirmed18Rating(ageRating) -> "الأعمال الناضجة +18"
+        includes(value, "horror", "thriller", "mystery", "detective", "crime", "رعب", "إثارة", "تشويق", "غموض", "جريمة", "تحقيق") -> "الرعب والغموض"
+        includes(value, "science fiction", "sci-fi", "scifi", "fantasy", "خيال علمي", "فانتازيا") -> "الخيال العلمي والفانتازيا"
+        includes(value, "romance", "romantic", "drama", "رومانسي", "رومانسية", "دراما") -> "الرومانسية والدراما"
+        includes(value, "silent film", "silent films", "silent", "أفلام صامتة", "صامت") -> "الكلاسيكيات والأفلام القديمة"
         includes(value, "artificial intelligence", "artificial-intelligence", "robot", "robots", "android", "cyborg", "machine intelligence", "ذكاء اصطناعي", "روبوت", "روبوتات", "أندرويد") -> "ذكاء اصطناعي وروبوتات"
-        includes(value, "horror", "thriller", "رعب", "إثارة", "تشويق") -> "رعب وتشويق"
         includes(value, "action", "martial arts", "war", "western", "أكشن", "قتال", "حروب", "مغامرات") -> "أكشن ومغامرات"
-        includes(value, "science fiction", "sci-fi", "scifi", "fantasy", "خيال علمي", "فانتازيا") -> "خيال علمي وفانتازيا"
         includes(value, "documentary", "documentaries", "وثائقي", "وثائقية") -> "وثائقي"
-        includes(value, "silent film", "silent films", "silent", "أفلام صامتة", "صامت") -> "أفلام صامتة"
         includes(value, "science and space", "science", "space", "علوم", "فضاء") -> "علوم وفضاء"
         includes(value, "history and newsreels", "history", "historic", "newsreel", "تاريخ", "أخبار") -> "تاريخ وأحداث"
         includes(value, "animation", "animated", "anime", "cartoon", "أنمي", "كرتون", "رسوم متحركة") -> "أنيميشن وأنمي"
-        includes(value, "crime", "mystery", "detective", "جريمة", "غموض", "تحقيق") -> "جريمة وغموض"
         includes(value, "film noir", "noir", "فيلم نوار") -> "فيلم نوار"
         includes(value, "musical", "موسيقي", "موسيقى") -> "موسيقي"
         includes(value, "comedy", "كوميدي", "كوميديا") -> "كوميديا"
-        includes(value, "romance", "romantic", "رومانسي", "رومانسية") -> "رومانسي"
-        includes(value, "drama", "دراما") -> "دراما"
         includes(value, "family", "kids", "children", "عائلي", "أطفال") -> "عائلي"
         includes(cleanedGroup, "open media", "films") -> "أفلام مفتوحة"
         includes(cleanedGroup, "movie", "movies", "film", "films") -> "أفلام متنوعة"
@@ -367,11 +443,39 @@ private fun classifyCategory(group: String?, genre: String?, title: String): Str
     }
 }
 
+private fun matchesCinematicSection(entry: CatalogEntry, section: String): Boolean {
+    if (entry.contentType != "فيلم") return false
+    val label = entry.category.lowercase(Locale.ROOT)
+    return when (section) {
+        "الرومانسية والدراما" ->
+            label == "الرومانسية والدراما" ||
+                includes(label, "رومانسي", "رومانسية", "دراما", "romance", "drama")
+        "الخيال العلمي والفانتازيا" ->
+            label == "الخيال العلمي والفانتازيا" ||
+                includes(label, "خيال علمي", "فانتازيا", "science fiction", "sci-fi", "scifi", "fantasy")
+        "الرعب والغموض" ->
+            label == "الرعب والغموض" ||
+                includes(label, "رعب", "غموض", "تشويق", "إثارة", "جريمة", "horror", "mystery", "thriller", "crime")
+        "الكلاسيكيات والأفلام القديمة" -> {
+            val year = entry.year?.toIntOrNull()
+            label == "الكلاسيكيات والأفلام القديمة" ||
+                includes(label, "أفلام صامتة", "silent") ||
+                (year != null && year <= 1979)
+        }
+        "الأعمال الناضجة +18" ->
+            isConfirmed18Rating(entry.ageRating) &&
+                !isExplicitAdultMetadata(entry.title, entry.category)
+        else -> entry.category == section
+    }
+}
+
 private fun parseM3u(
     text: String,
     source: String,
     defaultType: String,
-    includeExplicit: Boolean = false
+    includeExplicit: Boolean = false,
+    categoryOverride: String? = null,
+    allowLicensedArchive: Boolean = false
 ): List<CatalogEntry> {
     val entries = mutableListOf<CatalogEntry>()
     var metadata = ""
@@ -383,11 +487,23 @@ private fun parseM3u(
             currentUrls.clear()
             return
         }
-        val urls = (currentUrls + readVariantUrls(metadata)).distinct().filterNot(::isBlockedArchiveUrl)
+        val licence = readAttribute(metadata, "x-licence") ?: readAttribute(metadata, "license")
+        val freeVodLicencePresent = allowLicensedArchive &&
+            readAttribute(metadata, "x-tier").equals("free-vod", true) &&
+            !licence.isNullOrBlank() &&
+            (licence.contains("public domain", true) ||
+                licence.startsWith("CC", true) ||
+                licence.contains("creative commons", true))
+        val urls = (currentUrls + readVariantUrls(metadata)).distinct().filter {
+            !isBlockedArchiveUrl(it) || freeVodLicencePresent
+        }
         if (urls.isNotEmpty() && (includeExplicit || !isExplicitAdultMetadata(title, metadata))) {
             val group = readAttribute(metadata, "group-title")
             val declared = (readAttribute(metadata, "x-type")
                 ?: readAttribute(metadata, "tvg-type")).orEmpty()
+            val ageRating = readAttribute(metadata, "x-age-rating")
+                ?: readAttribute(metadata, "age-rating")
+                ?: readAttribute(metadata, "content-rating")
             val type = when {
                 declared.equals("series", true) || declared.equals("tvshow", true) -> "مسلسل"
                 declared.equals("movie", true) || declared.equals("film", true) -> "فيلم"
@@ -400,16 +516,21 @@ private fun parseM3u(
                 ?: Regex("""\b(?:19|20)\d{2}\b""").find(title)?.value
             entries += CatalogEntry(
                 title = title,
-                category = classifyCategory(group,
-                    readAttribute(metadata, "genre") ?: readAttribute(metadata, "tvg-genre"), title),
+                category = categoryOverride ?: classifyCategory(
+                    group,
+                    readAttribute(metadata, "genre") ?: readAttribute(metadata, "tvg-genre"),
+                    title,
+                    ageRating
+                ),
                 contentType = type,
                 language = readAttribute(metadata, "tvg-language"),
                 year = year,
                 logoUrl = readAttribute(metadata, "tvg-logo"),
                 streamUrls = urls,
-                source = source,
-                license = readAttribute(metadata, "x-licence") ?: readAttribute(metadata, "license"),
-                author = readAttribute(metadata, "x-author")
+                source = if (freeVodLicencePresent) "Nexonic Free VOD" else source,
+                license = licence,
+                author = readAttribute(metadata, "x-author"),
+                ageRating = ageRating
             )
         }
         currentUrls.clear()
@@ -448,7 +569,14 @@ private fun fetchPlaylistEntries(
         val response = connection.responseCode
         if (response !in 200..299) error("HTTP " + response)
         connection.inputStream.bufferedReader(Charsets.UTF_8).use { input ->
-            parseM3u(input.readText(), source.name, source.defaultType, includeExplicit)
+            parseM3u(
+                input.readText(),
+                source.name,
+                source.defaultType,
+                includeExplicit,
+                source.categoryOverride,
+                source.allowLicensedArchive
+            )
         }
     } finally {
         connection.disconnect()
@@ -556,15 +684,16 @@ fun CinemoraRoot() {
             }
             val loadResult = withContext(Dispatchers.IO) {
                 val results = allSources.map { source ->
-                    source.name to fetchPlaylistEntries(source)
-                }
+                    async { source.name to fetchPlaylistEntries(source) }
+                }.awaitAll()
                 val channelResults = channelSources.map { source ->
-                    source.name to fetchPlaylistEntries(source)
-                }
+                    async { source.name to fetchPlaylistEntries(source) }
+                }.awaitAll()
+                // The private shelf is for non-explicit mature material only.
                 val adultResults = adultSources.map { source ->
-                    source.name to fetchPlaylistEntries(source, includeExplicit = true)
-                }
-                val commons = loadWikimediaPublicDomainFilms()
+                    async { source.name to fetchPlaylistEntries(source, includeExplicit = false) }
+                }.awaitAll()
+                val commons = async { loadWikimediaPublicDomainFilms() }.await()
                 FullCatalogLoad(results, channelResults, adultResults, commons.items, commons.diagnostic)
             }
 
@@ -574,7 +703,6 @@ fun CinemoraRoot() {
             val merged = (OPEN_FILM_CATALOG + loadResult.commonsItems + m3uEntries)
                 .filter { entry ->
                     entry.streamUrls.isNotEmpty() &&
-                        entry.streamUrls.none(::isBlockedArchiveUrl) &&
                         !isExplicitAdultMetadata(entry.title, entry.category)
                 }
                 .distinctBy { it.streamUrls.firstOrNull() ?: entryKeyFallback(it) }
@@ -781,7 +909,8 @@ fun CinemoraRoot() {
                     resolvingCatalogItem = true
                     val candidates = entry.streamUrls
                         .filter { it.startsWith("https://") || it.startsWith("http://") }
-                        .filterNot(::isBlockedArchiveUrl)
+                        .filter { !isBlockedArchiveUrl(it) ||
+                            (entry.source == "Nexonic Free VOD" && !entry.license.isNullOrBlank()) }
                         .distinct()
                     selectedCatalogKey = catalogKey(entry)
                     selectedUrls = candidates
@@ -1023,10 +1152,17 @@ private fun CatalogSection(
         "القسم الخاص" -> if (showPrivateSection) privateItems else emptyList()
         else -> items
     }
+    val cinematicSections = listOf(
+        "الرومانسية والدراما",
+        "الخيال العلمي والفانتازيا",
+        "الرعب والغموض",
+        "الكلاسيكيات والأفلام القديمة",
+        "الأعمال الناضجة +18"
+    )
     val categories = remember(shelfItems) {
         (shelfItems.map { it.category }.filter {
             it.isNotBlank() && it != "متنوع"
-        } + listOf("رومانسي", "رومانسية ناضجة • غير صريحة"))
+        } + cinematicSections)
             .distinct().sorted()
     }
     val statusSnapshot = playbackStatuses.toMap()
@@ -1042,7 +1178,9 @@ private fun CatalogSection(
         val typeOk = typeFilter == "الكل" ||
             (typeFilter == "أفلام" && item.contentType == "فيلم") ||
             (typeFilter == "مسلسلات" && item.contentType == "مسلسل")
-        val categoryOk = categoryFilter == "كل التصنيفات" || item.category == categoryFilter
+        val categoryOk = categoryFilter == "كل التصنيفات" ||
+            (categoryFilter in cinematicSections && matchesCinematicSection(item, categoryFilter)) ||
+            item.category == categoryFilter
         val status = statusSnapshot[catalogKey(item)]
         val statusOk = statusFilter == "كل الحالات" ||
             (statusFilter == "يعمل" && status == "working") ||
@@ -1155,7 +1293,10 @@ private fun CatalogSection(
                         FilterChip(
                             selected = categoryFilter == category,
                             onClick = { categoryFilter = category; page = 0 },
-                            label = { Text(category) }
+                            label = {
+                                val count = shelfItems.count { matchesCinematicSection(it, category) }
+                                Text(if (category in cinematicSections) "$category ($count)" else category)
+                            }
                         )
                     }
                 }
@@ -1506,6 +1647,8 @@ private fun CatalogSection(
                 Text(
                     if (selectedShelf == "القائمة الجديدة" && newItems.isEmpty())
                         "لا توجد إضافات جديدة الآن. أضف قائمة مرخّصة أو حدّث المصادر."
+                    else if (categoryFilter == "الأعمال الناضجة +18")
+                        "لا توجد عناوين تحمل تصنيفاً عمرياً 18+ موثقاً في المصادر الحالية؛ لم نضع أفلاماً في هذا القسم بالتخمين."
                     else "لا توجد نتائج تطابق البحث أو التصنيفات وحالة التشغيل.",
                     color = Muted, fontSize = 13.sp
                 )
@@ -1547,6 +1690,9 @@ private fun CatalogSection(
                                 }
                                 entry.author?.takeIf { it.isNotBlank() }?.let {
                                     Text("المؤلف/الجهة: " + it, color = Color(0xFF8C897F), fontSize = 9.sp)
+                                }
+                                entry.ageRating?.takeIf { it.isNotBlank() }?.let {
+                                    Text("التصنيف العمري: " + it, color = Gold, fontSize = 10.sp)
                                 }
                                 entry.license?.takeIf { it.isNotBlank() }?.let {
                                     Text("الترخيص: " + it, color = Color(0xFF8C897F), fontSize = 9.sp)
