@@ -30,6 +30,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -54,6 +63,135 @@ private data class CatalogEntry(
     val author: String? = null,
     val ageRating: String? = null
 )
+
+private const val CATALOG_CACHE_FILE = "cinemora-catalog-cache.json"
+private const val CATALOG_REFRESH_INTERVAL_HOURS = 6L
+private const val CATALOG_REFRESH_WORK_NAME = "cinemora-periodic-catalog-refresh"
+
+private data class PersistedCatalog(
+    val movies: List<CatalogEntry>,
+    val channels: List<CatalogEntry>,
+    val mature: List<CatalogEntry>
+)
+
+private fun catalogEntryJson(entry: CatalogEntry): org.json.JSONObject =
+    org.json.JSONObject().apply {
+        put("title", entry.title)
+        put("category", entry.category)
+        put("contentType", entry.contentType)
+        put("language", entry.language ?: org.json.JSONObject.NULL)
+        put("year", entry.year ?: org.json.JSONObject.NULL)
+        put("logoUrl", entry.logoUrl ?: org.json.JSONObject.NULL)
+        put("source", entry.source)
+        put("license", entry.license ?: org.json.JSONObject.NULL)
+        put("author", entry.author ?: org.json.JSONObject.NULL)
+        put("ageRating", entry.ageRating ?: org.json.JSONObject.NULL)
+        put("streamUrls", org.json.JSONArray().apply {
+            entry.streamUrls.forEach { put(it) }
+        })
+    }
+
+private fun catalogEntryFromJson(value: org.json.JSONObject): CatalogEntry? {
+    val title = value.optString("title").trim()
+    val urls = value.optJSONArray("streamUrls") ?: return null
+    if (title.isBlank() || urls.length() == 0) return null
+    val streams = (0 until urls.length()).mapNotNull { index ->
+        urls.optString(index).takeIf { it.startsWith("http://") || it.startsWith("https://") }
+    }
+    if (streams.isEmpty()) return null
+    fun nullable(key: String) = value.optString(key).takeIf { it.isNotBlank() && it != "null" }
+    return CatalogEntry(
+        title = title,
+        category = value.optString("category", "متنوع"),
+        contentType = value.optString("contentType", "فيلم"),
+        language = nullable("language"),
+        year = nullable("year"),
+        logoUrl = nullable("logoUrl"),
+        streamUrls = streams,
+        source = value.optString("source", "محفوظ محلياً"),
+        license = nullable("license"),
+        author = nullable("author"),
+        ageRating = nullable("ageRating")
+    )
+}
+
+private fun readCatalogCache(context: Context): PersistedCatalog? = runCatching {
+    val file = java.io.File(context.filesDir, CATALOG_CACHE_FILE)
+    if (!file.isFile || file.length() <= 0L) return@runCatching null
+    val root = org.json.JSONObject(file.readText(Charsets.UTF_8))
+    fun readList(key: String): List<CatalogEntry> {
+        val array = root.optJSONArray(key) ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            array.optJSONObject(index)?.let(::catalogEntryFromJson)
+        }
+    }
+    PersistedCatalog(
+        movies = readList("movies"),
+        channels = readList("channels"),
+        mature = readList("mature")
+    )
+}.getOrNull()
+
+private fun saveCatalogCache(
+    context: Context,
+    movies: List<CatalogEntry>,
+    channels: List<CatalogEntry>,
+    mature: List<CatalogEntry>
+) {
+    runCatching {
+        val root = org.json.JSONObject().apply {
+            put("version", 1)
+            put("savedAt", System.currentTimeMillis())
+            put("movies", org.json.JSONArray().apply { movies.forEach { put(catalogEntryJson(it)) } })
+            put("channels", org.json.JSONArray().apply { channels.forEach { put(catalogEntryJson(it)) } })
+            put("mature", org.json.JSONArray().apply { mature.forEach { put(catalogEntryJson(it)) } })
+        }
+        val target = java.io.File(context.filesDir, CATALOG_CACHE_FILE)
+        val temporary = java.io.File(context.filesDir, "$CATALOG_CACHE_FILE.tmp")
+        temporary.writeText(root.toString(), Charsets.UTF_8)
+        if (!temporary.renameTo(target)) {
+            temporary.copyTo(target, overwrite = true)
+            temporary.delete()
+        }
+    }
+}
+
+private fun mergeCatalogEntries(vararg groups: List<CatalogEntry>): List<CatalogEntry> {
+    val merged = LinkedHashMap<String, CatalogEntry>()
+    groups.flatten().forEach { entry ->
+        if (entry.streamUrls.isNotEmpty()) {
+            val key = entry.streamUrls.firstOrNull() ?: entryKeyFallback(entry)
+            if (!merged.containsKey(key)) merged[key] = entry
+        }
+    }
+    return merged.values.toList()
+}
+
+private suspend fun fetchCatalogSources(
+    sources: List<PlaylistSource>,
+    includeExplicit: Boolean = false
+): List<Pair<String, Result<List<CatalogEntry>>>> = coroutineScope {
+    withContext(Dispatchers.IO) {
+        sources.map { source ->
+            async { source.name to fetchPlaylistEntries(source, includeExplicit) }
+        }.awaitAll()
+    }
+}
+
+private fun scheduleCatalogRefresh(context: Context) {
+    val constraints = Constraints.Builder()
+        .setRequiredNetworkType(NetworkType.CONNECTED)
+        .build()
+    val request = PeriodicWorkRequestBuilder<CinemoraCatalogRefreshWorker>(
+        CATALOG_REFRESH_INTERVAL_HOURS, TimeUnit.HOURS
+    ).setConstraints(constraints).build()
+    WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+        CATALOG_REFRESH_WORK_NAME,
+        ExistingPeriodicWorkPolicy.KEEP,
+        request
+    )
+}
+
 private data class PlaylistSource(
     val name: String,
     val url: String,
@@ -601,12 +739,16 @@ private fun parseM3u(
                 ?: Regex("""\b(?:19|20)\d{2}\b""").find(title)?.value
             entries += CatalogEntry(
                 title = title,
-                category = categoryOverride ?: classifyCategory(
-                    group,
-                    readAttribute(metadata, "genre") ?: readAttribute(metadata, "tvg-genre"),
-                    title,
-                    ageRating
-                ),
+                category = if (isConfirmed18Rating(ageRating)) {
+                    "الأعمال الناضجة +18"
+                } else {
+                    categoryOverride ?: classifyCategory(
+                        group,
+                        readAttribute(metadata, "genre") ?: readAttribute(metadata, "tvg-genre"),
+                        title,
+                        ageRating
+                    )
+                },
                 contentType = type,
                 language = readAttribute(metadata, "tvg-language"),
                 year = year,
@@ -665,6 +807,72 @@ private fun fetchPlaylistEntries(
         }
     } finally {
         connection.disconnect()
+    }
+}
+
+
+class CinemoraCatalogRefreshWorker(
+    appContext: Context,
+    workerParameters: WorkerParameters
+) : CoroutineWorker(appContext, workerParameters) {
+
+    override suspend fun doWork(): Result = try {
+        val context = applicationContext
+        val statusPrefs = context.getSharedPreferences("cinemora-playback-status", Context.MODE_PRIVATE)
+        val deletedKeys = context.getSharedPreferences("cinemora-deleted-catalog", Context.MODE_PRIVATE)
+            .getStringSet("keys", emptySet()).orEmpty()
+
+        val customUrls = context.getSharedPreferences("cinemora-custom-playlists", Context.MODE_PRIVATE)
+            .getStringSet("urls", emptySet()).orEmpty().toList()
+        val channelUrls = context.getSharedPreferences("cinemora-channel-playlists", Context.MODE_PRIVATE)
+            .getStringSet("urls", emptySet()).orEmpty().toList()
+        val matureUrls = context.getSharedPreferences("cinemora-private-playlists", Context.MODE_PRIVATE)
+            .getStringSet("urls", emptySet()).orEmpty().toList()
+
+        val customSources = customUrls.distinct().mapIndexed { index, url ->
+            val type = if (includes(url, "series", "shows", "مسلسلات")) "مسلسل" else "فيلم"
+            PlaylistSource("قائمة مضافة " + (index + 1), url, type)
+        }
+        val channelSources = CHANNEL_PLAYLIST_SOURCES + channelUrls.distinct().mapIndexed { index, url ->
+            PlaylistSource("قائمة قنوات مضافة " + (index + 1), url, "قناة")
+        }
+        val matureSources = matureUrls.distinct().mapIndexed { index, url ->
+            PlaylistSource("قائمة خاصة " + (index + 1), url, "فيلم")
+        }
+
+        val regularResults = fetchCatalogSources(PLAYLIST_SOURCES + customSources)
+        val channelResults = fetchCatalogSources(channelSources)
+        val matureResults = fetchCatalogSources(matureSources, includeExplicit = false)
+        val commons = withContext(Dispatchers.IO) { loadWikimediaPublicDomainFilms() }
+
+        val previous = readCatalogCache(context) ?: PersistedCatalog(emptyList(), emptyList(), emptyList())
+        val freshRegular = OPEN_FILM_CATALOG + commons.items +
+            regularResults.filter { it.second.isSuccess }.flatMap { it.second.getOrDefault(emptyList()) }
+        val verifiedMature = matureResults.filter { it.second.isSuccess }
+            .flatMap { it.second.getOrDefault(emptyList()) }
+            .filter { isConfirmed18Rating(it.ageRating) && !isExplicitAdultMetadata(it.title, it.category) }
+        val freshChannels = channelResults.filter { it.second.isSuccess }
+            .flatMap { it.second.getOrDefault(emptyList()) }
+        val freshMature = matureResults.filter { it.second.isSuccess }
+            .flatMap { it.second.getOrDefault(emptyList()) }
+
+        val movies = mergeCatalogEntries(previous.movies, freshRegular, verifiedMature)
+            .filter { !isExplicitAdultMetadata(it.title, it.category) }
+            .filterNot { deletionKey(it) in deletedKeys }
+        val channels = mergeCatalogEntries(previous.channels, freshChannels)
+            .filterNot { deletionKey(it) in deletedKeys }
+        val mature = mergeCatalogEntries(previous.mature, freshMature)
+            .filterNot { deletionKey(it) in deletedKeys }
+
+        val succeeded = (regularResults + channelResults + matureResults).any { it.second.isSuccess } ||
+            commons.items.isNotEmpty()
+        if (!succeeded) return Result.retry()
+
+        saveCatalogCache(context, movies, channels, mature)
+        statusPrefs.edit().putLong("last_catalog_refresh", System.currentTimeMillis()).apply()
+        Result.success()
+    } catch (_: Exception) {
+        Result.retry()
     }
 }
 
@@ -785,12 +993,19 @@ fun CinemoraRoot() {
             val results = loadResult.regularResults
             val successful = results.filter { it.second.isSuccess }
             val m3uEntries = successful.flatMap { it.second.getOrDefault(emptyList()) }
-            val merged = (OPEN_FILM_CATALOG + loadResult.commonsItems + m3uEntries)
+            val verifiedMatureEntries = loadResult.adultResults
+                .filter { it.second.isSuccess }
+                .flatMap { it.second.getOrDefault(emptyList()) }
+                .filter { isConfirmed18Rating(it.ageRating) &&
+                    !isExplicitAdultMetadata(it.title, it.category) }
+            val merged = mergeCatalogEntries(
+                catalog,
+                OPEN_FILM_CATALOG + loadResult.commonsItems + m3uEntries + verifiedMatureEntries
+            )
                 .filter { entry ->
                     entry.streamUrls.isNotEmpty() &&
                         !isExplicitAdultMetadata(entry.title, entry.category)
                 }
-                .distinctBy { it.streamUrls.firstOrNull() ?: entryKeyFallback(it) }
                 .filterNot { deletionKey(it) in deletedCatalogKeys }
 
             val previousKeys = newItemsPrefs
@@ -810,22 +1025,21 @@ fun CinemoraRoot() {
             if (anySourceLoaded) {
                 statusPrefs.edit().putLong("last_catalog_refresh", System.currentTimeMillis()).apply()
             }
-            channelCatalog = loadResult.channelResults
-                .filter { it.second.isSuccess }
-                .flatMap { it.second.getOrDefault(emptyList()) }
-                .filter { entry ->
-                    entry.streamUrls.isNotEmpty() && entry.streamUrls.none(::isBlockedArchiveUrl)
-                }
-                .distinctBy { catalogKey(it) }
-                .filterNot { deletionKey(it) in deletedCatalogKeys }
-            adultCatalog = loadResult.adultResults
-                .filter { it.second.isSuccess }
-                .flatMap { it.second.getOrDefault(emptyList()) }
-                .filter { entry ->
-                    entry.streamUrls.isNotEmpty() && entry.streamUrls.none(::isBlockedArchiveUrl)
-                }
-                .distinctBy { catalogKey(it) }
-                .filterNot { deletionKey(it) in deletedCatalogKeys }
+            channelCatalog = mergeCatalogEntries(
+                channelCatalog,
+                loadResult.channelResults.filter { it.second.isSuccess }
+                    .flatMap { it.second.getOrDefault(emptyList()) }
+            ).filter { entry ->
+                entry.streamUrls.isNotEmpty() && entry.streamUrls.none(::isBlockedArchiveUrl)
+            }.filterNot { deletionKey(it) in deletedCatalogKeys }
+            adultCatalog = mergeCatalogEntries(
+                adultCatalog,
+                loadResult.adultResults.filter { it.second.isSuccess }
+                    .flatMap { it.second.getOrDefault(emptyList()) }
+            ).filter { entry ->
+                entry.streamUrls.isNotEmpty() && entry.streamUrls.none(::isBlockedArchiveUrl)
+            }.filterNot { deletionKey(it) in deletedCatalogKeys }
+            saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
 
             val failedSources = (results + loadResult.channelResults + loadResult.adultResults)
                 .count { !it.second.isSuccess }
@@ -895,15 +1109,19 @@ fun CinemoraRoot() {
     }
 
     LaunchedEffect(Unit) {
-        val lastRefresh = statusPrefs.getLong("last_catalog_refresh", 0L)
-        // The catalogue itself is not cached in memory across app launches.
-        // Always load on a fresh process so the shelves do not appear empty
-        // when the previous successful refresh was less than 24 hours ago.
-        if (catalog.isEmpty() ||
-            System.currentTimeMillis() - lastRefresh >= 24L * 60L * 60L * 1000L
-        ) {
-            loadCatalog()
+        val cached = withContext(Dispatchers.IO) { readCatalogCache(context) }
+        if (cached != null) {
+            catalog = cached.movies.filterNot { deletionKey(it) in deletedCatalogKeys }
+            channelCatalog = cached.channels.filterNot { deletionKey(it) in deletedCatalogKeys }
+            adultCatalog = cached.mature.filterNot { deletionKey(it) in deletedCatalogKeys }
+            newCatalogItems = catalog.filter { catalogKey(it) in newCatalogKeys }
         }
+        scheduleCatalogRefresh(context)
+        val lastRefresh = statusPrefs.getLong("last_catalog_refresh", 0L)
+        val cacheMissing = cached == null || catalog.isEmpty()
+        val refreshIsDue = System.currentTimeMillis() - lastRefresh >=
+            CATALOG_REFRESH_INTERVAL_HOURS * 60L * 60L * 1000L
+        if (cacheMissing || refreshIsDue) loadCatalog()
     }
 
     if (showPlayer) {
@@ -980,6 +1198,7 @@ fun CinemoraRoot() {
                 newCatalogItems = newCatalogItems.filterNot { deletionKey(it) == key }
                 channelCatalog = channelCatalog.filterNot { deletionKey(it) == key }
                 adultCatalog = adultCatalog.filterNot { deletionKey(it) == key }
+                saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
                 playbackStatuses.remove(playbackKey)
                 statusPrefs.edit().remove(playbackKey).apply()
             },
@@ -1447,6 +1666,10 @@ private fun CatalogSection(
                 else "تحديث المكتبة والمصادر"
             )
         }
+        Text(
+            "تُحفظ المكتبة على هذا الجهاز وتظهر فور فتح التطبيق، مع تحديث تلقائي كل 6 ساعات عند توفر الإنترنت.",
+            color = Muted, fontSize = 10.sp, lineHeight = 15.sp
+        )
         if (error != null) {
             Text(error, color = Color(0xFFFFB0A8), fontSize = 12.sp, lineHeight = 18.sp)
         }
