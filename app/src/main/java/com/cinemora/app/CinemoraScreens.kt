@@ -953,6 +953,7 @@ private fun CatalogSection(
     var page by rememberSaveable { mutableIntStateOf(0) }
     var playlistUrl by rememberSaveable { mutableStateOf("") }
     var playlistMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    var showChannelsSection by remember { mutableStateOf(false) }
     var showPrivateSection by remember { mutableStateOf(false) }
     var showPrivateGate by rememberSaveable { mutableStateOf(false) }
     var enteredPrivatePin by rememberSaveable { mutableStateOf("") }
@@ -1012,7 +1013,8 @@ private fun CatalogSection(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            (listOf("المكتبة", "القائمة الجديدة", "القنوات") +
+            (listOf("المكتبة", "القائمة الجديدة") +
+                if (showChannelsSection) listOf("القنوات") else emptyList() +
                 if (showPrivateSection) listOf("القسم الخاص") else emptyList()).forEach { tab ->
                 FilterChip(
                     selected = selectedShelf == tab,
@@ -1022,6 +1024,15 @@ private fun CatalogSection(
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    showChannelsSection = !showChannelsSection
+                    if (showChannelsSection) selectedShelf = "القنوات"
+                    else if (selectedShelf == "القنوات") selectedShelf = "المكتبة"
+                },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
+            ) { Text(if (showChannelsSection) "إخفاء القنوات" else "إظهار القنوات") }
             if (!showPrivateSection) {
                 OutlinedButton(
                     onClick = {
