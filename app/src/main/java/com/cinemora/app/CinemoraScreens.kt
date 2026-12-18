@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.Locale
 
 private val Ink = Color(0xFF090A0E)
@@ -101,6 +102,20 @@ private val PLAYLIST_SOURCES = listOf(
         "فيلم"
     )
 )
+
+private fun digestPin(pin: String): String =
+    MessageDigest.getInstance("SHA-256")
+        .digest(pin.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
+
+private fun isValidPlaylistUrl(raw: String): Boolean {
+    val value = raw.trim()
+    val uri = runCatching { Uri.parse(value) }.getOrNull()
+    val path = uri?.path.orEmpty().lowercase(Locale.ROOT)
+    return uri != null && uri.scheme == "https" && !uri.host.isNullOrBlank() &&
+        (path.endsWith(".m3u") || path.endsWith(".m3u8")) &&
+        !isBlockedArchiveUrl(value)
+}
 
 private fun isBlockedArchiveUrl(value: String): Boolean {
     val host = runCatching { Uri.parse(value).host.orEmpty().lowercase(Locale.ROOT) }.getOrDefault("")
@@ -450,6 +465,15 @@ fun CinemoraRoot() {
     val deletedPrefs = remember(context) {
         context.getSharedPreferences("cinemora-deleted-catalog", Context.MODE_PRIVATE)
     }
+    val channelPrefs = remember(context) {
+        context.getSharedPreferences("cinemora-channel-playlists", Context.MODE_PRIVATE)
+    }
+    val adultPrefs = remember(context) {
+        context.getSharedPreferences("cinemora-private-playlists", Context.MODE_PRIVATE)
+    }
+    val privacyPrefs = remember(context) {
+        context.getSharedPreferences("cinemora-private-access", Context.MODE_PRIVATE)
+    }
     val playbackStatuses = remember(statusPrefs) {
         mutableStateMapOf<String, String>().apply {
             statusPrefs.all.forEach { (key, value) -> if (value is String) put(key, value) }
@@ -457,6 +481,15 @@ fun CinemoraRoot() {
     }
     var customPlaylistUrls by remember(playlistPrefs) {
         mutableStateOf(playlistPrefs.getStringSet("urls", emptySet()).orEmpty().toList())
+    }
+    var channelPlaylistUrls by remember(channelPrefs) {
+        mutableStateOf(channelPrefs.getStringSet("urls", emptySet()).orEmpty().toList())
+    }
+    var adultPlaylistUrls by remember(adultPrefs) {
+        mutableStateOf(adultPrefs.getStringSet("urls", emptySet()).orEmpty().toList())
+    }
+    var adultPinHash by remember(privacyPrefs) {
+        mutableStateOf(privacyPrefs.getString("pin_hash", "").orEmpty())
     }
     var newCatalogKeys by remember(newItemsPrefs) {
         mutableStateOf(newItemsPrefs.getStringSet("keys", emptySet()).orEmpty())
@@ -477,6 +510,8 @@ fun CinemoraRoot() {
     var showPlayer by rememberSaveable { mutableStateOf(false) }
     var validationMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var catalog by remember { mutableStateOf(emptyList<CatalogEntry>()) }
+    var channelCatalog by remember { mutableStateOf(emptyList<CatalogEntry>()) }
+    var adultCatalog by remember { mutableStateOf(emptyList<CatalogEntry>()) }
     var loading by remember { mutableStateOf(false) }
     var catalogError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -508,33 +543,27 @@ fun CinemoraRoot() {
                 PlaylistSource("قائمة مضافة " + (index + 1), url, type)
             }
             val allSources = PLAYLIST_SOURCES + customSources
+            val channelSources = CHANNEL_PLAYLIST_SOURCES + channelPlaylistUrls.distinct().mapIndexed { index, url ->
+                PlaylistSource("قائمة قنوات مضافة " + (index + 1), url, "قناة")
+            }
+            val adultSources = adultPlaylistUrls.distinct().mapIndexed { index, url ->
+                PlaylistSource("قائمة خاصة " + (index + 1), url, "محتوى خاص")
+            }
             val loadResult = withContext(Dispatchers.IO) {
                 val results = allSources.map { source ->
-                    val parsed = runCatching {
-                        val connection = URL(source.url).openConnection() as HttpURLConnection
-                        connection.connectTimeout = 15000
-                        connection.readTimeout = 45000
-                        connection.instanceFollowRedirects = true
-                        connection.setRequestProperty("User-Agent", "CINEMORA/0.5.0 Android")
-                        connection.setRequestProperty(
-                            "Accept",
-                            "application/x-mpegURL, audio/x-mpegurl, text/plain, */*"
-                        )
-                        try {
-                            val response = connection.responseCode
-                            if (response !in 200..299) error("HTTP " + response)
-                            connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                        } finally {
-                            connection.disconnect()
-                        }
-                    }.map { parseM3u(it, source.name, source.defaultType) }
-                    source.name to parsed
+                    source.name to fetchPlaylistEntries(source)
+                }
+                val channelResults = channelSources.map { source ->
+                    source.name to fetchPlaylistEntries(source)
+                }
+                val adultResults = adultSources.map { source ->
+                    source.name to fetchPlaylistEntries(source, includeExplicit = true)
                 }
                 val commons = loadWikimediaPublicDomainFilms()
-                Triple(results, commons.items, commons.diagnostic)
+                FullCatalogLoad(results, channelResults, adultResults, commons.items, commons.diagnostic)
             }
 
-            val results = loadResult.first
+            val results = loadResult.regularResults
             val successful = results.filter { it.second.isSuccess }
             val m3uEntries = successful.flatMap { it.second.getOrDefault(emptyList()) }
             val merged = (OPEN_FILM_CATALOG + loadResult.second + m3uEntries)
@@ -558,11 +587,28 @@ fun CinemoraRoot() {
                 .apply()
             newCatalogItems = merged.filter { catalogKey(it) in updatedNewKeys }
             catalog = merged
+            channelCatalog = loadResult.channelResults
+                .filter { it.second.isSuccess }
+                .flatMap { it.second.getOrDefault(emptyList()) }
+                .filter { entry ->
+                    entry.streamUrls.isNotEmpty() && entry.streamUrls.none(::isBlockedArchiveUrl)
+                }
+                .distinctBy { catalogKey(it) }
+                .filterNot { catalogKey(it) in deletedCatalogKeys }
+            adultCatalog = loadResult.adultResults
+                .filter { it.second.isSuccess }
+                .flatMap { it.second.getOrDefault(emptyList()) }
+                .filter { entry ->
+                    entry.streamUrls.isNotEmpty() && entry.streamUrls.none(::isBlockedArchiveUrl)
+                }
+                .distinctBy { catalogKey(it) }
+                .filterNot { catalogKey(it) in deletedCatalogKeys }
 
-            val failedSources = results.count { !it.second.isSuccess }
+            val failedSources = (results + loadResult.channelResults + loadResult.adultResults)
+                .count { !it.second.isSuccess }
             val warnings = mutableListOf<String>()
             if (failedSources > 0) warnings += "تعذر تحديث " + failedSources + " من القوائم المحفوظة."
-            loadResult.third?.let { warnings += it }
+            loadResult.diagnostic?.let { warnings += it }
             catalogError = warnings.takeIf { it.isNotEmpty() }?.joinToString(" ")
             loading = false
         }
