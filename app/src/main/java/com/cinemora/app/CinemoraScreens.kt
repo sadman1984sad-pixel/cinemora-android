@@ -316,10 +316,14 @@ private fun classifyCategory(group: String?, genre: String?, title: String): Str
         includes(value, "history and newsreels", "history", "historic", "newsreel", "تاريخ", "أخبار") -> "تاريخ وأحداث"
         includes(value, "animation", "animated", "anime", "cartoon", "أنمي", "كرتون", "رسوم متحركة") -> "أنيميشن وأنمي"
         includes(value, "crime", "mystery", "detective", "جريمة", "غموض", "تحقيق") -> "جريمة وغموض"
+        includes(value, "film noir", "noir", "فيلم نوار") -> "فيلم نوار"
+        includes(value, "musical", "موسيقي", "موسيقى") -> "موسيقي"
         includes(value, "comedy", "كوميدي", "كوميديا") -> "كوميديا"
         includes(value, "romance", "romantic", "رومانسي", "رومانسية") -> "رومانسي"
         includes(value, "drama", "دراما") -> "دراما"
         includes(value, "family", "kids", "children", "عائلي", "أطفال") -> "عائلي"
+        includes(cleanedGroup, "open media", "films") -> "أفلام مفتوحة"
+        includes(cleanedGroup, "movie", "movies", "film", "films") -> "أفلام متنوعة"
         cleanedGroup.isNotBlank() && !includes(cleanedGroup, "movie", "film", "series", "مسلسل", "فيلم") ->
             cleanedGroup.replace('_', ' ').trim().take(36)
         else -> "متنوع"
