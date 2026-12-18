@@ -408,6 +408,18 @@ private val SAPPHIC_FREE_CATALOG = listOf(
         author = "Brian Flaccus"
     ),
     CatalogEntry(
+        title = "Portrait of a Serial Monogamist",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2015",
+        logoUrl = "https://img.youtube.com/vi/LuxTOs39LGg/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=LuxTOs39LGg"),
+        source = "Wolfe Video • قناة رسمية • فيلم كامل مجاني",
+        author = "John Mitchell, Christina Zeidler",
+        country = "كندا"
+    ),
+    CatalogEntry(
         title = "Hannah Free",
         category = "Lesbian / Sapphic",
         contentType = "فيلم",
