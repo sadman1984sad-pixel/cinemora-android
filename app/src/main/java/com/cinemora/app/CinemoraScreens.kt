@@ -567,7 +567,7 @@ fun CinemoraRoot() {
             val results = loadResult.regularResults
             val successful = results.filter { it.second.isSuccess }
             val m3uEntries = successful.flatMap { it.second.getOrDefault(emptyList()) }
-            val merged = (OPEN_FILM_CATALOG + loadResult.second + m3uEntries)
+            val merged = (OPEN_FILM_CATALOG + loadResult.commonsItems + m3uEntries)
                 .filter { entry ->
                     entry.streamUrls.isNotEmpty() &&
                         entry.streamUrls.none(::isBlockedArchiveUrl) &&
