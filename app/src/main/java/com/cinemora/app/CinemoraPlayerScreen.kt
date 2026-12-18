@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -47,6 +48,13 @@ import java.util.Locale
 import kotlinx.coroutines.withTimeoutOrNull
 
 
+private fun extractSupportedProviderPage(rawUrl: String?): String? {
+    val value = rawUrl?.takeIf { it.startsWith("https://") } ?: return null
+    val uri = runCatching { Uri.parse(value) }.getOrNull() ?: return null
+    val host = uri.host.orEmpty().lowercase(Locale.ROOT)
+    return value.takeIf { host == "rtve.es" || host.endsWith(".rtve.es") }
+}
+
 private fun extractYouTubeVideoId(rawUrl: String?): String? {
     val uri = runCatching { Uri.parse(rawUrl.orEmpty()) }.getOrNull() ?: return null
     val host = uri.host.orEmpty().lowercase(Locale.ROOT)
@@ -68,15 +76,16 @@ private fun extractYouTubeVideoId(rawUrl: String?): String? {
 private fun CinemoraPlaybackSurface(
     player: ExoPlayer,
     youtubeVideoId: String?,
+    providerPageUrl: String?,
     retryToken: Int,
     modifier: Modifier,
     onYouTubePlaying: () -> Unit,
-    onYouTubeError: (String) -> Unit
+    onYouTubeError: (String) -> Unit,
+    onProviderPageReady: () -> Unit,
+    onProviderError: (String) -> Unit
 ) {
-    if (youtubeVideoId == null) {
-        CinemoraVideoSurface(player, modifier)
-    } else {
-        key(youtubeVideoId, retryToken) {
+    when {
+        youtubeVideoId != null -> key(youtubeVideoId, retryToken) {
             CinemoraYouTubeSurface(
                 videoId = youtubeVideoId,
                 modifier = modifier,
@@ -84,7 +93,90 @@ private fun CinemoraPlaybackSurface(
                 onError = onYouTubeError
             )
         }
+        providerPageUrl != null -> key(providerPageUrl, retryToken) {
+            CinemoraProviderWebSurface(
+                pageUrl = providerPageUrl,
+                modifier = modifier,
+                onPageReady = onProviderPageReady,
+                onError = onProviderError
+            )
+        }
+        else -> CinemoraVideoSurface(player, modifier)
     }
+}
+
+@Suppress("SetJavaScriptEnabled")
+@Composable
+private fun CinemoraProviderWebSurface(
+    pageUrl: String,
+    modifier: Modifier,
+    onPageReady: () -> Unit,
+    onError: (String) -> Unit
+) {
+    val latestOnPageReady by rememberUpdatedState(onPageReady)
+    val latestOnError by rememberUpdatedState(onError)
+    val webViewRef = remember { mutableStateOf<WebView?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            webViewRef.value?.let { webView ->
+                runCatching {
+                    webView.stopLoading()
+                    webView.loadUrl("about:blank")
+                    webView.destroy()
+                }
+            }
+            webViewRef.value = null
+        }
+    }
+
+    AndroidView(
+        factory = { viewContext ->
+            WebView(viewContext).apply {
+                setBackgroundColor(android.graphics.Color.BLACK)
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.databaseEnabled = true
+                settings.mediaPlaybackRequiresUserGesture = false
+                settings.setSupportZoom(false)
+                CookieManager.getInstance().setAcceptCookie(true)
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                webChromeClient = WebChromeClient()
+                webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView, url: String) {
+                        super.onPageFinished(view, url)
+                        latestOnPageReady()
+                    }
+
+                    override fun onReceivedError(
+                        view: WebView,
+                        request: android.webkit.WebResourceRequest,
+                        error: android.webkit.WebResourceError
+                    ) {
+                        super.onReceivedError(view, request, error)
+                        if (request.isForMainFrame) latestOnError(error.description.toString())
+                    }
+
+                    override fun onReceivedHttpError(
+                        view: WebView,
+                        request: android.webkit.WebResourceRequest,
+                        errorResponse: android.webkit.WebResourceResponse
+                    ) {
+                        super.onReceivedHttpError(view, request, errorResponse)
+                        if (request.isForMainFrame && errorResponse.statusCode >= 400) {
+                            latestOnError("HTTP " + errorResponse.statusCode)
+                        }
+                    }
+                }
+                webViewRef.value = this
+                loadUrl(pageUrl)
+            }
+        },
+        update = { webView ->
+            if (webViewRef.value !== webView) webViewRef.value = webView
+        },
+        modifier = modifier.background(Color.Black)
+    )
 }
 
 @Suppress("SetJavaScriptEnabled")
@@ -292,6 +384,9 @@ fun CinemoraPlayerScreen(
     val youtubeVideoId = remember(urls) {
         extractYouTubeVideoId(urls.firstOrNull())
     }
+    val providerPageUrl = remember(urls) {
+        urls.firstNotNullOfOrNull(::extractSupportedProviderPage)
+    }
 
     val subtitleFilePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -395,6 +490,14 @@ fun CinemoraPlayerScreen(
             hasRenderedFirstFrame = false
             isBuffering = true
             statusMessage = "يجري تحميل مشغل YouTube الرسمي داخل CINEMORA…"
+            return@LaunchedEffect
+        }
+        if (providerPageUrl != null) {
+            player.stop()
+            errorMessage = null
+            hasRenderedFirstFrame = false
+            isBuffering = true
+            statusMessage = "يجري فتح صفحة العرض الرسمية داخل CINEMORA…"
             return@LaunchedEffect
         }
         val candidates = urls.filter { it.startsWith("https://") || it.startsWith("http://") }.distinct()
