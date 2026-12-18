@@ -710,6 +710,7 @@ fun CinemoraPlayerScreen(
                 CinemoraPlaybackSurface(
                     player = player,
                     youtubeVideoId = youtubeVideoId,
+                    providerPageUrl = providerPageUrl,
                     retryToken = retryToken,
                     modifier = Modifier.fillMaxSize(),
                     onYouTubePlaying = {
@@ -725,6 +726,16 @@ fun CinemoraPlayerScreen(
                         errorMessage = "تعذّر التضمين داخل التطبيق (YouTube $code). قد يتطلب الفيديو التحقق من العمر أو تسجيل الدخول؛ افتحه من YouTube الرسمي."
                         statusMessage = "تعذر تشغيل مصدر YouTube المضمن."
                         onPlaybackResult(false)
+                    },
+                    onProviderPageReady = {
+                        isBuffering = false
+                        errorMessage = null
+                        statusMessage = "فتحت صفحة RTVE Play الرسمية. اضغط تشغيل داخل مشغل الموقع؛ لم يُسجَّل التشغيل كاختبار ناجح تلقائياً."
+                    },
+                    onProviderError = { detail ->
+                        isBuffering = false
+                        errorMessage = "تعذّر فتح صفحة الأرشيف الرسمية: " + detail
+                        statusMessage = "قد تحتاج الصفحة إلى المتصفح الرسمي أو تكون مقيدة جغرافياً."
                     }
                 )
                 Button(
@@ -799,10 +810,11 @@ fun CinemoraPlayerScreen(
                             lineHeight = 25.sp
                         )
                         Text(
-                            if (youtubeVideoId != null)
-                                "مشغل YouTube الرسمي مضمّن داخل CINEMORA"
-                            else
-                                "تشغيل مباشر داخل تطبيق CINEMORA",
+                            when {
+                                youtubeVideoId != null -> "مشغل YouTube الرسمي مضمّن داخل CINEMORA"
+                                providerPageUrl != null -> "صفحة RTVE Play الرسمية داخل CINEMORA"
+                                else -> "تشغيل مباشر داخل تطبيق CINEMORA"
+                            },
                             color = Color(0xFFAAA7A0),
                             fontSize = 11.sp
                         )
@@ -817,6 +829,7 @@ fun CinemoraPlayerScreen(
                     CinemoraPlaybackSurface(
                         player = player,
                         youtubeVideoId = youtubeVideoId,
+                        providerPageUrl = providerPageUrl,
                         retryToken = retryToken,
                         modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
                         onYouTubePlaying = {
@@ -832,6 +845,16 @@ fun CinemoraPlayerScreen(
                             errorMessage = "تعذّر التضمين داخل التطبيق (YouTube $code). قد يتطلب الفيديو التحقق من العمر أو تسجيل الدخول؛ افتحه من YouTube الرسمي."
                             statusMessage = "تعذر تشغيل مصدر YouTube المضمن."
                             onPlaybackResult(false)
+                        },
+                        onProviderPageReady = {
+                            isBuffering = false
+                            errorMessage = null
+                            statusMessage = "فتحت صفحة RTVE Play الرسمية. اضغط تشغيل داخل مشغل الموقع؛ لم يُسجَّل التشغيل كاختبار ناجح تلقائياً."
+                        },
+                        onProviderError = { detail ->
+                            isBuffering = false
+                            errorMessage = "تعذّر فتح صفحة الأرشيف الرسمية: " + detail
+                            statusMessage = "قد تحتاج الصفحة إلى المتصفح الرسمي أو تكون مقيدة جغرافياً."
                         }
                     )
                     if (isBuffering && errorMessage == null) {
@@ -893,7 +916,11 @@ fun CinemoraPlayerScreen(
                         )
                     }
                     Text(
-                        "المصدر ${(currentSourceIndex + 1).coerceAtMost(urls.filter { it.startsWith("https://") || it.startsWith("http://") }.distinct().size.coerceAtLeast(1))} / ${urls.filter { it.startsWith("https://") || it.startsWith("http://") }.distinct().size.coerceAtLeast(1)}",
+                        when {
+                            youtubeVideoId != null -> "مصدر YouTube الرسمي"
+                            providerPageUrl != null -> "صفحة RTVE Play الرسمية"
+                            else -> "المصدر ${(currentSourceIndex + 1).coerceAtMost(urls.filter { it.startsWith("https://") || it.startsWith("http://") }.distinct().size.coerceAtLeast(1))} / ${urls.filter { it.startsWith("https://") || it.startsWith("http://") }.distinct().size.coerceAtLeast(1)}"
+                        },
                         color = Color(0xFFAAA7A0),
                         fontSize = 11.sp
                     )
@@ -929,12 +956,16 @@ fun CinemoraPlayerScreen(
                                     lineHeight = 16.sp
                                 )
                             }
-                            if (youtubeVideoId != null) {
+                            if (youtubeVideoId != null || providerPageUrl != null) {
                                 OutlinedButton(
                                     onClick = {
                                         val intent = Intent(
                                             Intent.ACTION_VIEW,
-                                            Uri.parse("https://www.youtube.com/watch?v=" + youtubeVideoId)
+                                            Uri.parse(
+                                                if (youtubeVideoId != null)
+                                                    "https://www.youtube.com/watch?v=" + youtubeVideoId
+                                                else providerPageUrl.orEmpty()
+                                            )
                                         )
                                         runCatching { context.startActivity(intent) }
                                     },
@@ -942,7 +973,12 @@ fun CinemoraPlayerScreen(
                                     colors = ButtonDefaults.outlinedButtonColors(
                                         contentColor = Color(0xFFD8B77A)
                                     )
-                                ) { Text("فتح الفيلم في YouTube الرسمي") }
+                                ) {
+                                    Text(
+                                        if (youtubeVideoId != null) "فتح الفيلم في YouTube الرسمي"
+                                        else "فتح صفحة RTVE Play في المتصفح"
+                                    )
+                                }
                             }
                             Row(
                                 Modifier.fillMaxWidth(),
@@ -988,7 +1024,7 @@ fun CinemoraPlayerScreen(
                     )
                 }
 
-                if (youtubeVideoId == null) {
+                if (youtubeVideoId == null && providerPageUrl == null) {
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(9.dp)
@@ -1007,9 +1043,14 @@ fun CinemoraPlayerScreen(
                     ) { Text("إرفاق SRT / VTT") }
                     }
                     Text(subtitleNotice, color = Color(0xFFAAA7A0), fontSize = 10.sp, lineHeight = 15.sp)
-                } else {
+                } else if (youtubeVideoId != null) {
                     Text(
                         "الترجمة المتاحة لهذا المصدر تتحكم بها خيارات CC داخل مشغل YouTube نفسه.",
+                        color = Color(0xFFAAA7A0), fontSize = 10.sp, lineHeight = 15.sp
+                    )
+                } else {
+                    Text(
+                        "خيارات الترجمة، إن توفرت، تظهر داخل مشغل منصة RTVE الرسمية.",
                         color = Color(0xFFAAA7A0), fontSize = 10.sp, lineHeight = 15.sp
                     )
                 }
