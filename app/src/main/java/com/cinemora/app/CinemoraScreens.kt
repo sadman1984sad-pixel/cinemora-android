@@ -42,7 +42,10 @@ private val Border = Color(0xFF34343B)
 private data class CatalogEntry(
     val title: String, val category: String, val contentType: String,
     val language: String?, val year: String?, val logoUrl: String?,
-    val streamUrls: List<String>, val source: String, val license: String? = null
+    val streamUrls: List<String>,
+    val source: String,
+    val license: String? = null,
+    val author: String? = null
 )
 private data class PlaylistSource(val name: String, val url: String, val defaultType: String)
 
@@ -72,9 +75,11 @@ private fun isExplicitAdultMetadata(title: String, metadata: String): Boolean {
 }
 
 private val PLAYLIST_SOURCES = listOf(
-    PlaylistSource("Nexonic • قوائم أفلام", "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/movies.m3u", "فيلم"),
-    PlaylistSource("Nexonic • قوائم مسلسلات", "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/series.m3u", "مسلسل"),
-    PlaylistSource("Public Domain • قائمة كلاسيكيات", "https://raw.githubusercontent.com/onlinem3u/publicdomainm3u/main/movies.m3u", "فيلم")
+    PlaylistSource(
+        "Nexonic • الأفلام والوسائط المفتوحة",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/media/all.m3u",
+        "فيلم"
+    )
 )
 
 private fun isBlockedArchiveUrl(value: String): Boolean {
@@ -351,7 +356,8 @@ private fun parseM3u(text: String, source: String, defaultType: String): List<Ca
                 logoUrl = readAttribute(metadata, "tvg-logo"),
                 streamUrls = urls,
                 source = source,
-                license = readAttribute(metadata, "x-licence") ?: readAttribute(metadata, "license")
+                license = readAttribute(metadata, "x-licence") ?: readAttribute(metadata, "license"),
+                author = readAttribute(metadata, "x-author")
             )
         }
         currentUrls.clear()
@@ -463,7 +469,7 @@ fun CinemoraRoot() {
             val justAddedKeys = merged.filter { catalogKey(it) !in previousKeys }.map(::catalogKey)
             val updatedNewKeys = (newCatalogKeys + justAddedKeys).toSet()
             newCatalogKeys = updatedNewKeys
-            newItemsPrefs.edit().putStringSet("keys", updatedNewKeys).apply()
+            newItemsPrefs.edit().putStringSet("keys", updatedNewKeys.toMutableSet()).apply()
             newCatalogItems = merged.filter { catalogKey(it) in updatedNewKeys }
             catalog = merged
 
@@ -490,7 +496,7 @@ fun CinemoraRoot() {
         } else {
             val updated = (customPlaylistUrls + value).distinct()
             customPlaylistUrls = updated
-            playlistPrefs.edit().putStringSet("urls", updated.toSet()).apply()
+            playlistPrefs.edit().putStringSet("urls", updated.toMutableSet()).apply()
             true
         }
     }
@@ -712,33 +718,30 @@ private fun CatalogSection(
             it.isNotBlank() && it != "متنوع"
         }.distinct().sorted()
     }
-    val statusCounts = remember(shelfItems, playbackStatuses) {
-        Triple(
-            shelfItems.count { playbackStatuses[catalogKey(it)] == "working" },
-            shelfItems.count { playbackStatuses[catalogKey(it)] == "broken" },
-            shelfItems.count { playbackStatuses[catalogKey(it)] != "working" &&
-                playbackStatuses[catalogKey(it)] != "broken" }
-        )
-    }
-    val filtered = remember(
-        shelfItems, query, typeFilter, categoryFilter, statusFilter, playbackStatuses
-    ) {
-        shelfItems.filter { item ->
-            val typeOk = typeFilter == "الكل" ||
-                (typeFilter == "أفلام" && item.contentType == "فيلم") ||
-                (typeFilter == "مسلسلات" && item.contentType == "مسلسل")
-            val categoryOk = categoryFilter == "كل التصنيفات" || item.category == categoryFilter
-            val status = playbackStatuses[catalogKey(item)]
-            val statusOk = statusFilter == "كل الحالات" ||
-                (statusFilter == "يعمل" && status == "working") ||
-                (statusFilter == "لا يعمل" && status == "broken") ||
-                (statusFilter == "لم يُختبر" && status != "working" && status != "broken")
-            val q = query.trim()
-            val queryOk = q.isBlank() || item.title.contains(q, true) ||
-                item.category.contains(q, true) || item.year.orEmpty().contains(q, true) ||
-                item.language.orEmpty().contains(q, true)
-            typeOk && categoryOk && statusOk && queryOk
+    val statusSnapshot = playbackStatuses.toMap()
+    val statusCounts = Triple(
+        shelfItems.count { statusSnapshot[catalogKey(it)] == "working" },
+        shelfItems.count { statusSnapshot[catalogKey(it)] == "broken" },
+        shelfItems.count {
+            statusSnapshot[catalogKey(it)] != "working" &&
+                statusSnapshot[catalogKey(it)] != "broken"
         }
+    )
+    val filtered = shelfItems.filter { item ->
+        val typeOk = typeFilter == "الكل" ||
+            (typeFilter == "أفلام" && item.contentType == "فيلم") ||
+            (typeFilter == "مسلسلات" && item.contentType == "مسلسل")
+        val categoryOk = categoryFilter == "كل التصنيفات" || item.category == categoryFilter
+        val status = statusSnapshot[catalogKey(item)]
+        val statusOk = statusFilter == "كل الحالات" ||
+            (statusFilter == "يعمل" && status == "working") ||
+            (statusFilter == "لا يعمل" && status == "broken") ||
+            (statusFilter == "لم يُختبر" && status != "working" && status != "broken")
+        val q = query.trim()
+        val queryOk = q.isBlank() || item.title.contains(q, true) ||
+            item.category.contains(q, true) || item.year.orEmpty().contains(q, true) ||
+            item.language.orEmpty().contains(q, true)
+        typeOk && categoryOk && statusOk && queryOk
     }
     val pages = ((filtered.size + pageSize - 1) / pageSize).coerceAtLeast(1)
     val currentPage = page.coerceIn(0, pages - 1)
@@ -938,7 +941,7 @@ private fun CatalogSection(
                 )
             } else {
                 pageItems.forEach { entry ->
-                    val status = playbackStatuses[catalogKey(entry)]
+                    val status = statusSnapshot[catalogKey(entry)]
                     Card(
                         Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(17.dp),
@@ -971,6 +974,9 @@ private fun CatalogSection(
                                 ) {
                                     StatusPill(status)
                                     Text(entry.source, color = Color(0xFF8C897F), fontSize = 9.sp)
+                                }
+                                entry.author?.takeIf { it.isNotBlank() }?.let {
+                                    Text("المؤلف/الجهة: " + it, color = Color(0xFF8C897F), fontSize = 9.sp)
                                 }
                                 entry.license?.takeIf { it.isNotBlank() }?.let {
                                     Text("الترخيص: " + it, color = Color(0xFF8C897F), fontSize = 9.sp)
