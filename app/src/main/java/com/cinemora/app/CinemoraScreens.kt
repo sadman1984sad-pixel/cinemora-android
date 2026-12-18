@@ -5,6 +5,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -29,6 +32,17 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
@@ -49,9 +63,342 @@ private data class CatalogEntry(
     val streamUrls: List<String>,
     val source: String,
     val license: String? = null,
-    val author: String? = null
+    val author: String? = null,
+    val ageRating: String? = null,
+    val country: String? = null
 )
-private data class PlaylistSource(val name: String, val url: String, val defaultType: String)
+
+private const val CATALOG_CACHE_FILE = "cinemora-catalog-cache.json"
+private const val CATALOG_REFRESH_INTERVAL_HOURS = 6L
+private const val CATALOG_REFRESH_WORK_NAME = "cinemora-periodic-catalog-refresh"
+
+private data class PersistedCatalog(
+    val movies: List<CatalogEntry>,
+    val channels: List<CatalogEntry>,
+    val mature: List<CatalogEntry>
+)
+
+private fun catalogEntryJson(entry: CatalogEntry): org.json.JSONObject =
+    org.json.JSONObject().apply {
+        put("title", entry.title)
+        put("category", entry.category)
+        put("contentType", entry.contentType)
+        put("language", entry.language ?: org.json.JSONObject.NULL)
+        put("year", entry.year ?: org.json.JSONObject.NULL)
+        put("logoUrl", entry.logoUrl ?: org.json.JSONObject.NULL)
+        put("source", entry.source)
+        put("license", entry.license ?: org.json.JSONObject.NULL)
+        put("author", entry.author ?: org.json.JSONObject.NULL)
+        put("ageRating", entry.ageRating ?: org.json.JSONObject.NULL)
+        put("country", entry.country ?: org.json.JSONObject.NULL)
+        put("streamUrls", org.json.JSONArray().apply {
+            entry.streamUrls.forEach { put(it) }
+        })
+    }
+
+private fun catalogEntryFromJson(value: org.json.JSONObject): CatalogEntry? {
+    val title = value.optString("title").trim()
+    val urls = value.optJSONArray("streamUrls") ?: return null
+    if (title.isBlank() || urls.length() == 0) return null
+    val streams = (0 until urls.length()).mapNotNull { index ->
+        urls.optString(index).takeIf { it.startsWith("http://") || it.startsWith("https://") }
+    }
+    if (streams.isEmpty()) return null
+    fun nullable(key: String) = value.optString(key).takeIf { it.isNotBlank() && it != "null" }
+    return CatalogEntry(
+        title = title,
+        category = value.optString("category", "متنوع"),
+        contentType = value.optString("contentType", "فيلم"),
+        language = nullable("language"),
+        year = nullable("year"),
+        logoUrl = nullable("logoUrl"),
+        streamUrls = streams,
+        source = value.optString("source", "محفوظ محلياً"),
+        license = nullable("license"),
+        author = nullable("author"),
+        ageRating = nullable("ageRating"),
+        country = nullable("country")
+    )
+}
+
+private fun readCatalogCache(context: Context): PersistedCatalog? = runCatching {
+    val file = java.io.File(context.filesDir, CATALOG_CACHE_FILE)
+    if (!file.isFile || file.length() <= 0L) return@runCatching null
+    val root = org.json.JSONObject(file.readText(Charsets.UTF_8))
+    fun readList(key: String): List<CatalogEntry> {
+        val array = root.optJSONArray(key) ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            array.optJSONObject(index)?.let(::catalogEntryFromJson)
+        }
+    }
+    PersistedCatalog(
+        movies = readList("movies"),
+        channels = readList("channels"),
+        mature = readList("mature")
+    )
+}.getOrNull()
+
+private fun saveCatalogCache(
+    context: Context,
+    movies: List<CatalogEntry>,
+    channels: List<CatalogEntry>,
+    mature: List<CatalogEntry>
+) {
+    runCatching {
+        val root = org.json.JSONObject().apply {
+            put("version", 1)
+            put("savedAt", System.currentTimeMillis())
+            put("movies", org.json.JSONArray().apply { movies.forEach { put(catalogEntryJson(it)) } })
+            put("channels", org.json.JSONArray().apply { channels.forEach { put(catalogEntryJson(it)) } })
+            put("mature", org.json.JSONArray().apply { mature.forEach { put(catalogEntryJson(it)) } })
+        }
+        val target = java.io.File(context.filesDir, CATALOG_CACHE_FILE)
+        val temporary = java.io.File(context.filesDir, "$CATALOG_CACHE_FILE.tmp")
+        temporary.writeText(root.toString(), Charsets.UTF_8)
+        if (!temporary.renameTo(target)) {
+            temporary.copyTo(target, overwrite = true)
+            temporary.delete()
+        }
+    }
+}
+
+private fun mergeCatalogEntries(vararg groups: List<CatalogEntry>): List<CatalogEntry> {
+    val merged = LinkedHashMap<String, CatalogEntry>()
+    groups.forEach { group ->
+        group.forEach { entry ->
+            if (entry.streamUrls.isNotEmpty()) {
+                val key = entry.streamUrls.firstOrNull() ?: entryKeyFallback(entry)
+                if (!merged.containsKey(key)) merged[key] = entry
+            }
+        }
+    }
+    return merged.values.toList()
+}
+
+private suspend fun fetchCatalogSources(
+    sources: List<PlaylistSource>,
+    includeExplicit: Boolean = false
+): List<Pair<String, Result<List<CatalogEntry>>>> = coroutineScope {
+    withContext(Dispatchers.IO) {
+        sources.map { source ->
+            async { source.name to fetchPlaylistEntries(source, includeExplicit) }
+        }.awaitAll()
+    }
+}
+
+private fun scheduleCatalogRefresh(context: Context) {
+    val constraints = Constraints.Builder()
+        .setRequiredNetworkType(NetworkType.CONNECTED)
+        .build()
+    val request = PeriodicWorkRequestBuilder<CinemoraCatalogRefreshWorker>(
+        CATALOG_REFRESH_INTERVAL_HOURS, TimeUnit.HOURS
+    ).setConstraints(constraints).build()
+    WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+        CATALOG_REFRESH_WORK_NAME,
+        ExistingPeriodicWorkPolicy.KEEP,
+        request
+    )
+}
+
+
+private const val IMDA_M18_RESOURCE_ID = "d_ee0231c767e05c37f61e01923df2e461"
+private const val IMDA_RATING_CACHE_FILE = "cinemora-imda-m18-ratings.json"
+private const val IMDA_RATING_CACHE_MAX_AGE_MS = 7L * 24L * 60L * 60L * 1000L
+
+private fun normalizeFilmTitle(value: String): String =
+    value.lowercase(Locale.ROOT)
+        .replace(Regex("""\(\s*(?:19|20)\d{2}\s*\)"""), " ")
+        .replace(Regex("""\b(?:19|20)\d{2}\b"""), " ")
+        .replace(Regex("""[^\p{L}\p{N}]"""), "")
+
+private fun loadImdaM18Ratings(context: Context): Map<String, String> {
+    val cacheFile = java.io.File(context.filesDir, IMDA_RATING_CACHE_FILE)
+    val cached = runCatching {
+        if (!cacheFile.isFile) return@runCatching emptyMap()
+        val root = org.json.JSONObject(cacheFile.readText(Charsets.UTF_8))
+        val values = root.optJSONObject("ratings") ?: org.json.JSONObject()
+        val result = mutableMapOf<String, String>()
+        val keys = values.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            values.optString(key).takeIf { it.isNotBlank() }?.let { result[key] = it }
+        }
+        result
+    }.getOrDefault(emptyMap())
+
+    val cachedAt = runCatching {
+        org.json.JSONObject(cacheFile.readText(Charsets.UTF_8)).optLong("fetchedAt", 0L)
+    }.getOrDefault(0L)
+    if (cached.isNotEmpty() &&
+        System.currentTimeMillis() - cachedAt < IMDA_RATING_CACHE_MAX_AGE_MS
+    ) return cached
+
+    return runCatching {
+        val filterJson = org.json.JSONObject().put("Rating", "M18 - Mature 18").toString()
+        val url = URL(
+            "https://data.gov.sg/api/action/datastore_search?resource_id=" +
+                IMDA_M18_RESOURCE_ID + "&limit=5000&filters=" +
+                java.net.URLEncoder.encode(filterJson, "UTF-8")
+        )
+        val connection = (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000
+            readTimeout = 30000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "CINEMORA-Android/0.6.4")
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            val response = connection.responseCode
+            if (response !in 200..299) error("IMDA HTTP $response")
+            val root = connection.inputStream.bufferedReader(Charsets.UTF_8).use {
+                org.json.JSONObject(it.readText())
+            }
+            if (!root.optBoolean("success", false)) error("IMDA dataset response is not successful")
+            val records = root.optJSONObject("result")?.optJSONArray("records")
+                ?: error("IMDA records are missing")
+            val ratings = org.json.JSONObject()
+            for (index in 0 until records.length()) {
+                val record = records.optJSONObject(index) ?: continue
+                val rating = record.optString("Rating").trim()
+                if (!rating.startsWith("M18", true)) continue
+                val advisory = record.optString("Consumer_Advice") + " " +
+                    record.optString("General_Info")
+                if (isExplicitAdultMetadata(record.optString("Title"), advisory)) continue
+                val aliases = listOf(
+                    record.optString("Title"),
+                    record.optString("Romanised_Title"),
+                    record.optString("Also_Known_As")
+                ).flatMap { raw ->
+                    listOf(raw) + raw.split("|", ";")
+                }
+                aliases.map(::normalizeFilmTitle)
+                    .filter { it.length >= 3 }
+                    .distinct()
+                    .forEach { ratings.put(it, rating) }
+            }
+            val result = mutableMapOf<String, String>()
+            val keys = ratings.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                result[key] = ratings.optString(key)
+            }
+            if (result.isNotEmpty()) {
+                val cache = org.json.JSONObject()
+                    .put("fetchedAt", System.currentTimeMillis())
+                    .put("ratings", ratings)
+                cacheFile.writeText(cache.toString(), Charsets.UTF_8)
+            }
+            result
+        } finally {
+            connection.disconnect()
+        }
+    }.getOrElse { cached }
+}
+
+private fun enrichWithImdaM18(
+    entries: List<CatalogEntry>,
+    ratings: Map<String, String>
+): List<CatalogEntry> = entries.map { entry ->
+    if (isExplicitAdultMetadata(entry.title, entry.category)) return@map entry
+    val currentRating = entry.ageRating?.takeIf(::isConfirmed18Rating)
+    val officialRating = currentRating ?: ratings[normalizeFilmTitle(entry.title)]
+    if (officialRating.isNullOrBlank()) entry
+    else entry.copy(
+        category = "الأعمال الناضجة +18",
+        ageRating = officialRating
+    )
+}
+
+private data class PlaylistSource(
+    val name: String,
+    val url: String,
+    val defaultType: String,
+    val categoryOverride: String? = null,
+    val allowLicensedArchive: Boolean = false
+)
+private const val VINTAGE_MATURE_CATEGORY = "Vintage 18+ • السينما الناضجة الكلاسيكية"
+
+private val VINTAGE_MATURE_CATALOG = listOf(
+    CatalogEntry(
+        title = "Dios los cría (1991) • الله يخلقهم",
+        category = VINTAGE_MATURE_CATEGORY,
+        contentType = "فيلم",
+        language = "الإسبانية",
+        year = "1991",
+        logoUrl = "https://img.rtve.es/v/6672916/square/?h=400",
+        streamUrls = listOf("https://www.rtve.es/play/videos/cine-de-siempre/dios-cria/6672916/"),
+        source = "RTVE Play • صفحة بث رسمية",
+        author = "Fernando Ayala",
+        ageRating = "18+ (تصنيف RTVE الإسباني)",
+        country = "الأرجنتين"
+    ),
+    CatalogEntry(
+        title = "Últimas imágenes del naufragio (1989) • آخر صور الغرق",
+        category = VINTAGE_MATURE_CATEGORY,
+        contentType = "فيلم",
+        language = "الإسبانية",
+        year = "1989",
+        logoUrl = "https://img.rtve.es/v/6677892/square/?h=400",
+        streamUrls = listOf("https://www.rtve.es/play/videos/cine-de-siempre/ultimas-imagenes-naufragio/6677892/"),
+        source = "RTVE Play • صفحة بث رسمية",
+        author = "Eliseo Subiela",
+        ageRating = "18+ (تصنيف RTVE الإسباني)",
+        country = "الأرجنتين"
+    ),
+    CatalogEntry(
+        title = "Night Journey (1977) • 야행",
+        category = VINTAGE_MATURE_CATEGORY,
+        contentType = "فيلم",
+        language = "الكورية",
+        year = "1977",
+        logoUrl = "https://img.youtube.com/vi/DnrgRbIL6bY/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=DnrgRbIL6bY"),
+        source = "Korean Film Archive • قناة رسمية",
+        author = "Kim Soo-yong",
+        ageRating = "19+ (كوريا الجنوبية)",
+        country = "كوريا الجنوبية"
+    ),
+    CatalogEntry(
+        title = "A Student Boarder (1966) • 하숙생",
+        category = VINTAGE_MATURE_CATEGORY,
+        contentType = "فيلم",
+        language = "الكورية",
+        year = "1966",
+        logoUrl = "https://img.youtube.com/vi/UmQfRqau3yg/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=UmQfRqau3yg"),
+        source = "Korean Film Archive • قناة رسمية",
+        author = "Jeong Jin-woo",
+        ageRating = "19+ (كوريا الجنوبية)",
+        country = "كوريا الجنوبية"
+    ),
+    CatalogEntry(
+        title = "Between the Knees (1984) • 무릎과 무릎 사이",
+        category = VINTAGE_MATURE_CATEGORY,
+        contentType = "فيلم",
+        language = "الكورية",
+        year = "1984",
+        logoUrl = "https://img.youtube.com/vi/LJIzKFtcM0I/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=LJIzKFtcM0I"),
+        source = "Korean Cultural Center • مصدر رسمي",
+        author = "Lee Jang-ho",
+        ageRating = "19+ (كوريا الجنوبية)",
+        country = "كوريا الجنوبية"
+    ),
+    CatalogEntry(
+        title = "The Pollen of Flowers (1972) • 화분",
+        category = VINTAGE_MATURE_CATEGORY,
+        contentType = "فيلم",
+        language = "الكورية",
+        year = "1972",
+        logoUrl = "https://img.youtube.com/vi/jLvJBBHSRaw/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=jLvJBBHSRaw"),
+        source = "Korean Film Archive • قناة رسمية",
+        author = "Ha Gil-jong",
+        ageRating = "19+ (كوريا الجنوبية)",
+        country = "كوريا الجنوبية"
+    )
+)
+
 private data class FullCatalogLoad(
     val regularResults: List<Pair<String, Result<List<CatalogEntry>>>>,
     val channelResults: List<Pair<String, Result<List<CatalogEntry>>>>,
@@ -93,11 +440,14 @@ private fun isExplicitAdultMetadata(title: String, metadata: String): Boolean {
     val explicitWords = includes(
         value,
         "porn", "pornography", "pornographic", "explicit sex",
+        "sexually explicit", "sexual explicit",
         "إباحي", "إباحية", "جنس صريح", "محتوى جنسي صريح"
     )
-    val blockedLabel = Regex("""(?i)(?:^|[\s|,;])(?:hardcore|xxx)(?:$|[\s|,;])""")
+    val explicitRating = Regex("""(?i)\bx\s*[-_ ]?\s*18\+?\b""")
         .containsMatchIn(value)
-    return explicitWords || blockedLabel
+    val blockedLabel = Regex("""(?i)\b(?:hardcore|xxx)\b""")
+        .containsMatchIn(value)
+    return explicitWords || explicitRating || blockedLabel
 }
 
 private val PLAYLIST_SOURCES = listOf(
@@ -105,6 +455,126 @@ private val PLAYLIST_SOURCES = listOf(
         "Nexonic • الأفلام والوسائط المفتوحة",
         "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/media/all.m3u",
         "فيلم"
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الرومانسية",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/romance.m3u",
+        "فيلم", categoryOverride = "الرومانسية والدراما", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الدراما",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/drama.m3u",
+        "فيلم", categoryOverride = "الرومانسية والدراما", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الخيال العلمي",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/scifi.m3u",
+        "فيلم", categoryOverride = "الخيال العلمي والفانتازيا", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الرعب",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/horror.m3u",
+        "فيلم", categoryOverride = "الرعب والغموض", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • رعب وخيال علمي",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/scifi-horror.m3u",
+        "فيلم", categoryOverride = "الرعب والغموض", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الغموض",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/mystery.m3u",
+        "فيلم", categoryOverride = "الرعب والغموض", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الكوميديا",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/comedy.m3u",
+        "فيلم", categoryOverride = "الكوميديا", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • المغامرات",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/adventure.m3u",
+        "فيلم", categoryOverride = "أكشن ومغامرات", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الرسوم المتحركة",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/animation.m3u",
+        "فيلم", categoryOverride = "أنيميشن وأنمي", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الجريمة",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/crime.m3u",
+        "فيلم", categoryOverride = "الجريمة والتحقيق", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الأفلام الوثائقية",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/documentary.m3u",
+        "فيلم", categoryOverride = "أفلام وثائقية", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • العائلة",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/family.m3u",
+        "فيلم", categoryOverride = "أفلام عائلية", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الأفلام الموسيقية",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/musical.m3u",
+        "فيلم", categoryOverride = "أفلام موسيقية", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الفيلم نوار",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/noir.m3u",
+        "فيلم", categoryOverride = "فيلم نوار", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الأفلام القصيرة",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/short.m3u",
+        "فيلم", categoryOverride = "أفلام قصيرة", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الحروب",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/war.m3u",
+        "فيلم", categoryOverride = "أفلام الحروب", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الغرب الأمريكي",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/western.m3u",
+        "فيلم", categoryOverride = "الغرب الأمريكي", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الأفلام الصامتة",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/silent.m3u",
+        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • كلاسيكيات العشرينيات",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1920s.m3u",
+        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • كلاسيكيات الثلاثينيات",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1930s.m3u",
+        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • كلاسيكيات الأربعينيات",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1940s.m3u",
+        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • كلاسيكيات الخمسينيات",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1950s.m3u",
+        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • كلاسيكيات الستينيات",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1960s.m3u",
+        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • كلاسيكيات السبعينيات",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1970s.m3u",
+        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
     )
 )
 
@@ -335,29 +805,68 @@ private fun String.indexOfFirstFrom(start: Int, predicate: (Char) -> Boolean): I
 private fun includes(value: String, vararg words: String): Boolean =
     words.any { value.contains(it, ignoreCase = true) }
 
-private fun classifyCategory(group: String?, genre: String?, title: String): String {
+private fun isConfirmed18Rating(value: String?): Boolean {
+    // Recognize common 18+ certificates; never classify X18+ as ordinary mature content.
+    val compact = value.orEmpty()
+        .trim()
+        .lowercase(Locale.ROOT)
+        .replace(Regex("[\\s._-]+"), "")
+    val systemPrefixes = listOf("rated", "certificate", "mpaa", "mpa", "bbfc", "fsk", "uk", "gb", "de")
+    val normalized = systemPrefixes.firstOrNull { compact.startsWith(it) }
+        ?.let { compact.removePrefix(it).trim(':', '(', ')') }
+        ?: compact
+    if (normalized.startsWith("x18")) return false
+    val is19Plus = Regex("""^(?:19(?:\+|plus|andover|yearsandover|$)|19\+\(.*)$""")
+        .containsMatchIn(normalized)
+    val koreanAdultRating = normalized.startsWith("청소년관람불가")
+    val isM18 = normalized.startsWith("m18")
+    val is18Plus = normalized == "18" ||
+        normalized.startsWith("18+") ||
+        normalized.startsWith("18plus") ||
+        normalized.startsWith("18andover") ||
+        normalized.startsWith("18yearsandover")
+    return is19Plus || koreanAdultRating || isM18 || is18Plus || normalized in setOf(
+        "r18", "r18+", "r18plus", "restricted18", "restricted(r18+)",
+        "18certificate", "certificate18"
+    )
+}
+
+private fun readAgeRating(metadata: String): String? {
+    val ratingKeys = listOf(
+        "x-age-rating", "age-rating", "age_rating", "age",
+        "x-rating", "rating", "tvg-rating", "tvg-certification",
+        "mpaa-rating", "mpaa", "content-rating", "parental-rating",
+        "age-restriction", "certificate", "classification"
+    )
+    val values = ratingKeys.mapNotNull { key -> readAttribute(metadata, key) }
+    return values.firstOrNull(::isConfirmed18Rating) ?: values.firstOrNull()
+}
+
+private fun classifyCategory(
+    group: String?,
+    genre: String?,
+    title: String,
+    ageRating: String? = null
+): String {
     val cleanedGroup = group.orEmpty().replace(
         Regex("""(?i)^(movies?|series?|vod)\s*[:|•/\-]*\s*"""), ""
     )
     val value = listOf(genre.orEmpty(), cleanedGroup, title).joinToString(" ").lowercase(Locale.ROOT)
-    val verifiedMatureGenre = listOf(genre.orEmpty(), cleanedGroup).joinToString(" ")
     return when {
-        includes(verifiedMatureGenre, "sensual romance", "mature romance", "non-explicit sensual", "رومانسي ناضج", "رومانسية ناضجة", "حسي غير صريح") -> "رومانسية ناضجة • غير صريحة"
+        isConfirmed18Rating(ageRating) -> "الأعمال الناضجة +18"
+        includes(value, "horror", "thriller", "mystery", "detective", "crime", "رعب", "إثارة", "تشويق", "غموض", "جريمة", "تحقيق") -> "الرعب والغموض"
+        includes(value, "science fiction", "sci-fi", "scifi", "fantasy", "خيال علمي", "فانتازيا") -> "الخيال العلمي والفانتازيا"
+        includes(value, "romance", "romantic", "drama", "رومانسي", "رومانسية", "دراما") -> "الرومانسية والدراما"
+        includes(value, "silent film", "silent films", "silent", "أفلام صامتة", "صامت") -> "الكلاسيكيات والأفلام القديمة"
         includes(value, "artificial intelligence", "artificial-intelligence", "robot", "robots", "android", "cyborg", "machine intelligence", "ذكاء اصطناعي", "روبوت", "روبوتات", "أندرويد") -> "ذكاء اصطناعي وروبوتات"
-        includes(value, "horror", "thriller", "رعب", "إثارة", "تشويق") -> "رعب وتشويق"
         includes(value, "action", "martial arts", "war", "western", "أكشن", "قتال", "حروب", "مغامرات") -> "أكشن ومغامرات"
-        includes(value, "science fiction", "sci-fi", "scifi", "fantasy", "خيال علمي", "فانتازيا") -> "خيال علمي وفانتازيا"
         includes(value, "documentary", "documentaries", "وثائقي", "وثائقية") -> "وثائقي"
-        includes(value, "silent film", "silent films", "silent", "أفلام صامتة", "صامت") -> "أفلام صامتة"
         includes(value, "science and space", "science", "space", "علوم", "فضاء") -> "علوم وفضاء"
         includes(value, "history and newsreels", "history", "historic", "newsreel", "تاريخ", "أخبار") -> "تاريخ وأحداث"
         includes(value, "animation", "animated", "anime", "cartoon", "أنمي", "كرتون", "رسوم متحركة") -> "أنيميشن وأنمي"
-        includes(value, "crime", "mystery", "detective", "جريمة", "غموض", "تحقيق") -> "جريمة وغموض"
         includes(value, "film noir", "noir", "فيلم نوار") -> "فيلم نوار"
         includes(value, "musical", "موسيقي", "موسيقى") -> "موسيقي"
         includes(value, "comedy", "كوميدي", "كوميديا") -> "كوميديا"
-        includes(value, "romance", "romantic", "رومانسي", "رومانسية") -> "رومانسي"
-        includes(value, "drama", "دراما") -> "دراما"
         includes(value, "family", "kids", "children", "عائلي", "أطفال") -> "عائلي"
         includes(cleanedGroup, "open media", "films") -> "أفلام مفتوحة"
         includes(cleanedGroup, "movie", "movies", "film", "films") -> "أفلام متنوعة"
@@ -367,11 +876,43 @@ private fun classifyCategory(group: String?, genre: String?, title: String): Str
     }
 }
 
+private fun matchesCinematicSection(entry: CatalogEntry, section: String): Boolean {
+    if (entry.contentType != "فيلم") return false
+    val label = entry.category.lowercase(Locale.ROOT)
+    return when (section) {
+        "الرومانسية والدراما" ->
+            label == "الرومانسية والدراما" ||
+                includes(label, "رومانسي", "رومانسية", "دراما", "romance", "drama")
+        "الخيال العلمي والفانتازيا" ->
+            label == "الخيال العلمي والفانتازيا" ||
+                includes(label, "خيال علمي", "فانتازيا", "science fiction", "sci-fi", "scifi", "fantasy")
+        "الرعب والغموض" ->
+            label == "الرعب والغموض" ||
+                includes(label, "رعب", "غموض", "تشويق", "إثارة", "جريمة", "horror", "mystery", "thriller", "crime")
+        "الكلاسيكيات والأفلام القديمة" -> {
+            val year = entry.year?.toIntOrNull()
+            label == "الكلاسيكيات والأفلام القديمة" ||
+                includes(label, "أفلام صامتة", "silent") ||
+                (year != null && year <= 1979)
+        }
+        "الأعمال الناضجة +18" ->
+            isConfirmed18Rating(entry.ageRating) &&
+                !isExplicitAdultMetadata(entry.title, entry.category)
+        VINTAGE_MATURE_CATEGORY ->
+            entry.category == VINTAGE_MATURE_CATEGORY &&
+                isConfirmed18Rating(entry.ageRating) &&
+                !isExplicitAdultMetadata(entry.title, entry.category)
+        else -> entry.category == section
+    }
+}
+
 private fun parseM3u(
     text: String,
     source: String,
     defaultType: String,
-    includeExplicit: Boolean = false
+    includeExplicit: Boolean = false,
+    categoryOverride: String? = null,
+    allowLicensedArchive: Boolean = false
 ): List<CatalogEntry> {
     val entries = mutableListOf<CatalogEntry>()
     var metadata = ""
@@ -383,11 +924,21 @@ private fun parseM3u(
             currentUrls.clear()
             return
         }
-        val urls = (currentUrls + readVariantUrls(metadata)).distinct().filterNot(::isBlockedArchiveUrl)
+        val licence = readAttribute(metadata, "x-licence") ?: readAttribute(metadata, "license")
+        val freeVodLicencePresent = allowLicensedArchive &&
+            readAttribute(metadata, "x-tier").equals("free-vod", true) &&
+            !licence.isNullOrBlank() &&
+            (licence.contains("public domain", true) ||
+                licence.startsWith("CC", true) ||
+                licence.contains("creative commons", true))
+        val urls = (currentUrls + readVariantUrls(metadata)).distinct().filter {
+            !isBlockedArchiveUrl(it) || freeVodLicencePresent
+        }
         if (urls.isNotEmpty() && (includeExplicit || !isExplicitAdultMetadata(title, metadata))) {
             val group = readAttribute(metadata, "group-title")
             val declared = (readAttribute(metadata, "x-type")
                 ?: readAttribute(metadata, "tvg-type")).orEmpty()
+            val ageRating = readAgeRating(metadata)
             val type = when {
                 declared.equals("series", true) || declared.equals("tvshow", true) -> "مسلسل"
                 declared.equals("movie", true) || declared.equals("film", true) -> "فيلم"
@@ -400,16 +951,28 @@ private fun parseM3u(
                 ?: Regex("""\b(?:19|20)\d{2}\b""").find(title)?.value
             entries += CatalogEntry(
                 title = title,
-                category = classifyCategory(group,
-                    readAttribute(metadata, "genre") ?: readAttribute(metadata, "tvg-genre"), title),
+                category = if (isConfirmed18Rating(ageRating)) {
+                    "الأعمال الناضجة +18"
+                } else {
+                    categoryOverride ?: classifyCategory(
+                        group,
+                        readAttribute(metadata, "genre") ?: readAttribute(metadata, "tvg-genre"),
+                        title,
+                        ageRating
+                    )
+                },
                 contentType = type,
                 language = readAttribute(metadata, "tvg-language"),
                 year = year,
                 logoUrl = readAttribute(metadata, "tvg-logo"),
                 streamUrls = urls,
-                source = source,
-                license = readAttribute(metadata, "x-licence") ?: readAttribute(metadata, "license"),
-                author = readAttribute(metadata, "x-author")
+                source = if (freeVodLicencePresent) "Nexonic Free VOD" else source,
+                license = licence,
+                author = readAttribute(metadata, "x-author"),
+                ageRating = ageRating,
+                country = readAttribute(metadata, "tvg-country")
+                    ?: readAttribute(metadata, "country")
+                    ?: readAttribute(metadata, "country-name")
             )
         }
         currentUrls.clear()
@@ -448,10 +1011,89 @@ private fun fetchPlaylistEntries(
         val response = connection.responseCode
         if (response !in 200..299) error("HTTP " + response)
         connection.inputStream.bufferedReader(Charsets.UTF_8).use { input ->
-            parseM3u(input.readText(), source.name, source.defaultType, includeExplicit)
+            parseM3u(
+                input.readText(),
+                source.name,
+                source.defaultType,
+                includeExplicit,
+                source.categoryOverride,
+                source.allowLicensedArchive
+            )
         }
     } finally {
         connection.disconnect()
+    }
+}
+
+
+class CinemoraCatalogRefreshWorker(
+    appContext: Context,
+    workerParameters: WorkerParameters
+) : CoroutineWorker(appContext, workerParameters) {
+
+    override suspend fun doWork(): Result = try {
+        val context = applicationContext
+        val statusPrefs = context.getSharedPreferences("cinemora-playback-status", Context.MODE_PRIVATE)
+        val deletedKeys = context.getSharedPreferences("cinemora-deleted-catalog", Context.MODE_PRIVATE)
+            .getStringSet("keys", emptySet()).orEmpty()
+
+        val customUrls = context.getSharedPreferences("cinemora-custom-playlists", Context.MODE_PRIVATE)
+            .getStringSet("urls", emptySet()).orEmpty().toList()
+        val channelUrls = context.getSharedPreferences("cinemora-channel-playlists", Context.MODE_PRIVATE)
+            .getStringSet("urls", emptySet()).orEmpty().toList()
+        val matureUrls = context.getSharedPreferences("cinemora-private-playlists", Context.MODE_PRIVATE)
+            .getStringSet("urls", emptySet()).orEmpty().toList()
+
+        val customSources = customUrls.distinct().mapIndexed { index, url ->
+            val type = if (includes(url, "series", "shows", "مسلسلات")) "مسلسل" else "فيلم"
+            PlaylistSource("قائمة مضافة " + (index + 1), url, type)
+        }
+        val channelSources = CHANNEL_PLAYLIST_SOURCES + channelUrls.distinct().mapIndexed { index, url ->
+            PlaylistSource("قائمة قنوات مضافة " + (index + 1), url, "قناة")
+        }
+        val matureSources = matureUrls.distinct().mapIndexed { index, url ->
+            PlaylistSource("قائمة خاصة " + (index + 1), url, "فيلم")
+        }
+
+        val regularResults = fetchCatalogSources(PLAYLIST_SOURCES + customSources)
+        val channelResults = fetchCatalogSources(channelSources)
+        val matureResults = fetchCatalogSources(matureSources, includeExplicit = false)
+        val commons = withContext(Dispatchers.IO) { loadWikimediaPublicDomainFilms() }
+        val imdaRatings = withContext(Dispatchers.IO) { loadImdaM18Ratings(context) }
+
+        val previous = readCatalogCache(context) ?: PersistedCatalog(emptyList(), emptyList(), emptyList())
+        val freshRegular = enrichWithImdaM18(
+            OPEN_FILM_CATALOG + VINTAGE_MATURE_CATALOG + commons.items +
+                regularResults.filter { it.second.isSuccess }.flatMap { it.second.getOrDefault(emptyList()) },
+            imdaRatings
+        )
+        val verifiedMature = enrichWithImdaM18(
+            matureResults.filter { it.second.isSuccess }
+                .flatMap { it.second.getOrDefault(emptyList()) },
+            imdaRatings
+        ).filter { isConfirmed18Rating(it.ageRating) && !isExplicitAdultMetadata(it.title, it.category) }
+        val freshChannels = channelResults.filter { it.second.isSuccess }
+            .flatMap { it.second.getOrDefault(emptyList()) }
+        val freshMature = matureResults.filter { it.second.isSuccess }
+            .flatMap { it.second.getOrDefault(emptyList()) }
+
+        val movies = mergeCatalogEntries(previous.movies, freshRegular, verifiedMature)
+            .filter { !isExplicitAdultMetadata(it.title, it.category) }
+            .filterNot { deletionKey(it) in deletedKeys }
+        val channels = mergeCatalogEntries(previous.channels, freshChannels)
+            .filterNot { deletionKey(it) in deletedKeys }
+        val mature = mergeCatalogEntries(previous.mature, freshMature)
+            .filterNot { deletionKey(it) in deletedKeys }
+
+        val succeeded = (regularResults + channelResults + matureResults).any { it.second.isSuccess } ||
+            commons.items.isNotEmpty()
+        if (!succeeded) return Result.retry()
+
+        saveCatalogCache(context, movies, channels, mature)
+        statusPrefs.edit().putLong("last_catalog_refresh", System.currentTimeMillis()).apply()
+        Result.success()
+    } catch (_: Exception) {
+        Result.retry()
     }
 }
 
@@ -552,32 +1194,46 @@ fun CinemoraRoot() {
                 PlaylistSource("قائمة قنوات مضافة " + (index + 1), url, "قناة")
             }
             val adultSources = adultPlaylistUrls.distinct().mapIndexed { index, url ->
-                PlaylistSource("قائمة خاصة " + (index + 1), url, "محتوى خاص")
+                PlaylistSource("قائمة خاصة " + (index + 1), url, "فيلم")
             }
             val loadResult = withContext(Dispatchers.IO) {
                 val results = allSources.map { source ->
-                    source.name to fetchPlaylistEntries(source)
-                }
+                    async { source.name to fetchPlaylistEntries(source) }
+                }.awaitAll()
                 val channelResults = channelSources.map { source ->
-                    source.name to fetchPlaylistEntries(source)
-                }
+                    async { source.name to fetchPlaylistEntries(source) }
+                }.awaitAll()
+                // The private shelf is for non-explicit mature material only.
                 val adultResults = adultSources.map { source ->
-                    source.name to fetchPlaylistEntries(source, includeExplicit = true)
-                }
-                val commons = loadWikimediaPublicDomainFilms()
+                    async { source.name to fetchPlaylistEntries(source, includeExplicit = false) }
+                }.awaitAll()
+                val commons = async { loadWikimediaPublicDomainFilms() }.await()
                 FullCatalogLoad(results, channelResults, adultResults, commons.items, commons.diagnostic)
             }
 
             val results = loadResult.regularResults
             val successful = results.filter { it.second.isSuccess }
             val m3uEntries = successful.flatMap { it.second.getOrDefault(emptyList()) }
-            val merged = (OPEN_FILM_CATALOG + loadResult.commonsItems + m3uEntries)
+            val imdaRatings = withContext(Dispatchers.IO) { loadImdaM18Ratings(context) }
+            val freshEntries = enrichWithImdaM18(
+                OPEN_FILM_CATALOG + VINTAGE_MATURE_CATALOG + loadResult.commonsItems + m3uEntries,
+                imdaRatings
+            )
+            val verifiedMatureEntries = enrichWithImdaM18(
+                loadResult.adultResults
+                    .filter { it.second.isSuccess }
+                    .flatMap { it.second.getOrDefault(emptyList()) },
+                imdaRatings
+            ).filter { isConfirmed18Rating(it.ageRating) &&
+                !isExplicitAdultMetadata(it.title, it.category) }
+            val merged = mergeCatalogEntries(
+                catalog,
+                freshEntries + verifiedMatureEntries
+            )
                 .filter { entry ->
                     entry.streamUrls.isNotEmpty() &&
-                        entry.streamUrls.none(::isBlockedArchiveUrl) &&
                         !isExplicitAdultMetadata(entry.title, entry.category)
                 }
-                .distinctBy { it.streamUrls.firstOrNull() ?: entryKeyFallback(it) }
                 .filterNot { deletionKey(it) in deletedCatalogKeys }
 
             val previousKeys = newItemsPrefs
@@ -597,22 +1253,21 @@ fun CinemoraRoot() {
             if (anySourceLoaded) {
                 statusPrefs.edit().putLong("last_catalog_refresh", System.currentTimeMillis()).apply()
             }
-            channelCatalog = loadResult.channelResults
-                .filter { it.second.isSuccess }
-                .flatMap { it.second.getOrDefault(emptyList()) }
-                .filter { entry ->
-                    entry.streamUrls.isNotEmpty() && entry.streamUrls.none(::isBlockedArchiveUrl)
-                }
-                .distinctBy { catalogKey(it) }
-                .filterNot { deletionKey(it) in deletedCatalogKeys }
-            adultCatalog = loadResult.adultResults
-                .filter { it.second.isSuccess }
-                .flatMap { it.second.getOrDefault(emptyList()) }
-                .filter { entry ->
-                    entry.streamUrls.isNotEmpty() && entry.streamUrls.none(::isBlockedArchiveUrl)
-                }
-                .distinctBy { catalogKey(it) }
-                .filterNot { deletionKey(it) in deletedCatalogKeys }
+            channelCatalog = mergeCatalogEntries(
+                channelCatalog,
+                loadResult.channelResults.filter { it.second.isSuccess }
+                    .flatMap { it.second.getOrDefault(emptyList()) }
+            ).filter { entry ->
+                entry.streamUrls.isNotEmpty() && entry.streamUrls.none(::isBlockedArchiveUrl)
+            }.filterNot { deletionKey(it) in deletedCatalogKeys }
+            adultCatalog = mergeCatalogEntries(
+                adultCatalog,
+                loadResult.adultResults.filter { it.second.isSuccess }
+                    .flatMap { it.second.getOrDefault(emptyList()) }
+            ).filter { entry ->
+                entry.streamUrls.isNotEmpty() && entry.streamUrls.none(::isBlockedArchiveUrl)
+            }.filterNot { deletionKey(it) in deletedCatalogKeys }
+            saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
 
             val failedSources = (results + loadResult.channelResults + loadResult.adultResults)
                 .count { !it.second.isSuccess }
@@ -682,15 +1337,19 @@ fun CinemoraRoot() {
     }
 
     LaunchedEffect(Unit) {
-        val lastRefresh = statusPrefs.getLong("last_catalog_refresh", 0L)
-        // The catalogue itself is not cached in memory across app launches.
-        // Always load on a fresh process so the shelves do not appear empty
-        // when the previous successful refresh was less than 24 hours ago.
-        if (catalog.isEmpty() ||
-            System.currentTimeMillis() - lastRefresh >= 24L * 60L * 60L * 1000L
-        ) {
-            loadCatalog()
+        val cached = withContext(Dispatchers.IO) { readCatalogCache(context) }
+        if (cached != null) {
+            catalog = cached.movies.filterNot { deletionKey(it) in deletedCatalogKeys }
+            channelCatalog = cached.channels.filterNot { deletionKey(it) in deletedCatalogKeys }
+            adultCatalog = cached.mature.filterNot { deletionKey(it) in deletedCatalogKeys }
+            newCatalogItems = catalog.filter { catalogKey(it) in newCatalogKeys }
         }
+        scheduleCatalogRefresh(context)
+        val lastRefresh = statusPrefs.getLong("last_catalog_refresh", 0L)
+        val cacheMissing = cached == null || catalog.isEmpty()
+        val refreshIsDue = System.currentTimeMillis() - lastRefresh >=
+            CATALOG_REFRESH_INTERVAL_HOURS * 60L * 60L * 1000L
+        if (cacheMissing || refreshIsDue) loadCatalog()
     }
 
     if (showPlayer) {
@@ -767,6 +1426,7 @@ fun CinemoraRoot() {
                 newCatalogItems = newCatalogItems.filterNot { deletionKey(it) == key }
                 channelCatalog = channelCatalog.filterNot { deletionKey(it) == key }
                 adultCatalog = adultCatalog.filterNot { deletionKey(it) == key }
+                saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
                 playbackStatuses.remove(playbackKey)
                 statusPrefs.edit().remove(playbackKey).apply()
             },
@@ -781,7 +1441,8 @@ fun CinemoraRoot() {
                     resolvingCatalogItem = true
                     val candidates = entry.streamUrls
                         .filter { it.startsWith("https://") || it.startsWith("http://") }
-                        .filterNot(::isBlockedArchiveUrl)
+                        .filter { !isBlockedArchiveUrl(it) ||
+                            (entry.source == "Nexonic Free VOD" && !entry.license.isNullOrBlank()) }
                         .distinct()
                     selectedCatalogKey = catalogKey(entry)
                     selectedUrls = candidates
@@ -997,6 +1658,7 @@ private fun CatalogSection(
     var typeFilter by rememberSaveable { mutableStateOf("الكل") }
     var categoryFilter by rememberSaveable { mutableStateOf("كل التصنيفات") }
     var statusFilter by rememberSaveable { mutableStateOf("كل الحالات") }
+    var countryFilter by rememberSaveable { mutableStateOf("كل الدول") }
     var page by rememberSaveable { mutableIntStateOf(0) }
     var playlistUrl by rememberSaveable { mutableStateOf("") }
     var playlistMessage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -1015,6 +1677,10 @@ private fun CatalogSection(
         }
     }
 
+    LaunchedEffect(selectedShelf) {
+        countryFilter = "كل الدول"
+    }
+
     val shelfItems = when (selectedShelf) {
         "القائمة الجديدة" -> newItems
         "الأفلام" -> items.filter { it.contentType == "فيلم" }
@@ -1023,11 +1689,31 @@ private fun CatalogSection(
         "القسم الخاص" -> if (showPrivateSection) privateItems else emptyList()
         else -> items
     }
+    val cinematicSections = listOf(
+        "الرومانسية والدراما",
+        "الخيال العلمي والفانتازيا",
+        "الرعب والغموض",
+        "الكلاسيكيات والأفلام القديمة",
+        "الكوميديا",
+        "أكشن ومغامرات",
+        "أنيميشن وأنمي",
+        "الجريمة والتحقيق",
+        "أفلام وثائقية",
+        "أفلام عائلية",
+        "أفلام موسيقية",
+        "فيلم نوار",
+        "أفلام قصيرة",
+        "أفلام الحروب",
+        "الغرب الأمريكي",
+        "الأعمال الناضجة +18",
+        VINTAGE_MATURE_CATEGORY
+    )
     val categories = remember(shelfItems) {
-        (shelfItems.map { it.category }.filter {
+        val available = (shelfItems.map { it.category }.filter {
             it.isNotBlank() && it != "متنوع"
-        } + listOf("رومانسي", "رومانسية ناضجة • غير صريحة"))
-            .distinct().sorted()
+        } + cinematicSections).distinct()
+        listOf("الأعمال الناضجة +18", VINTAGE_MATURE_CATEGORY) +
+            available.filterNot { it == "الأعمال الناضجة +18" || it == VINTAGE_MATURE_CATEGORY }.sorted()
     }
     val statusSnapshot = playbackStatuses.toMap()
     val statusCounts = Triple(
@@ -1042,7 +1728,10 @@ private fun CatalogSection(
         val typeOk = typeFilter == "الكل" ||
             (typeFilter == "أفلام" && item.contentType == "فيلم") ||
             (typeFilter == "مسلسلات" && item.contentType == "مسلسل")
-        val categoryOk = categoryFilter == "كل التصنيفات" || item.category == categoryFilter
+        val categoryOk = categoryFilter == "كل التصنيفات" ||
+            (categoryFilter in cinematicSections && matchesCinematicSection(item, categoryFilter)) ||
+            item.category == categoryFilter
+        val countryOk = countryFilter == "كل الدول" || item.country == countryFilter
         val status = statusSnapshot[catalogKey(item)]
         val statusOk = statusFilter == "كل الحالات" ||
             (statusFilter == "يعمل" && status == "working") ||
@@ -1051,8 +1740,9 @@ private fun CatalogSection(
         val q = query.trim()
         val queryOk = q.isBlank() || item.title.contains(q, true) ||
             item.category.contains(q, true) || item.year.orEmpty().contains(q, true) ||
-            item.language.orEmpty().contains(q, true)
-        typeOk && categoryOk && statusOk && queryOk
+            item.language.orEmpty().contains(q, true) ||
+            item.country.orEmpty().contains(q, true)
+        typeOk && categoryOk && countryOk && statusOk && queryOk
     }
     val pages = ((filtered.size + pageSize - 1) / pageSize).coerceAtLeast(1)
     val currentPage = page.coerceIn(0, pages - 1)
@@ -1062,8 +1752,18 @@ private fun CatalogSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("مساحة سينيمورا", color = Ivory, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-        Text("مكتبات منفصلة للأفلام والمسلسلات والقنوات، مع قوائم قابلة للإضافة والحذف واختبار التشغيل.",
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text("CINEMORA", color = Gold, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+                Text("عالم الأفلام والمسلسلات", color = Ivory, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+            Text("🎞", color = Gold, fontSize = 30.sp)
+        }
+        Text("مكتبتك السينمائية: أفلام ومسلسلات وقنوات، مع قوائم قابلة للإضافة والحذف واختبار التشغيل.",
             color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -1071,8 +1771,14 @@ private fun CatalogSection(
         ) {
             SummaryPill("أفلام " + items.count { it.contentType == "فيلم" })
             SummaryPill("مسلسلات " + items.count { it.contentType == "مسلسل" })
+            SummaryPill("+18 " + items.count { isConfirmed18Rating(it.ageRating) && !isExplicitAdultMetadata(it.title, it.category) })
             SummaryPill("جديد " + newItems.size)
             if (showChannelsSection) SummaryPill("قنوات " + channels.size)
+        }
+
+        val featuredEntry = items.firstOrNull()
+        if (selectedShelf == "المكتبة" && featuredEntry != null) {
+            FeaturedCatalogCard(entry = featuredEntry, onPlay = onPlay)
         }
 
         Row(
@@ -1097,7 +1803,8 @@ private fun CatalogSection(
                 )
             }
         }
-        if (selectedShelf == "الأفلام" || selectedShelf == "المكتبة" || selectedShelf == "المسلسلات") {
+        if (selectedShelf == "الأفلام" || selectedShelf == "المكتبة" ||
+            selectedShelf == "المسلسلات" || selectedShelf == "القسم الخاص") {
             Card(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -1155,7 +1862,32 @@ private fun CatalogSection(
                         FilterChip(
                             selected = categoryFilter == category,
                             onClick = { categoryFilter = category; page = 0 },
-                            label = { Text(category) }
+                            label = {
+                                val count = shelfItems.count { matchesCinematicSection(it, category) }
+                                Text(if (category in cinematicSections) "$category ($count)" else category)
+                            }
+                        )
+                    }
+                }
+            }
+            val availableCountries = shelfItems.mapNotNull { it.country?.takeIf(String::isNotBlank) }
+                .distinct().sorted()
+            if (availableCountries.isNotEmpty()) {
+                Text("الدولة", color = Ivory, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = countryFilter == "كل الدول",
+                        onClick = { countryFilter = "كل الدول"; page = 0 },
+                        label = { Text("كل الدول") }
+                    )
+                    availableCountries.forEach { country ->
+                        FilterChip(
+                            selected = countryFilter == country,
+                            onClick = { countryFilter = country; page = 0 },
+                            label = { Text(country + " (" + shelfItems.count { it.country == country } + ")") }
                         )
                     }
                 }
@@ -1209,6 +1941,10 @@ private fun CatalogSection(
                 else "تحديث المكتبة والمصادر"
             )
         }
+        Text(
+            "تُحفظ المكتبة على هذا الجهاز وتظهر فور فتح التطبيق، مع تحديث تلقائي كل 6 ساعات عند توفر الإنترنت.",
+            color = Muted, fontSize = 10.sp, lineHeight = 15.sp
+        )
         if (error != null) {
             Text(error, color = Color(0xFFFFB0A8), fontSize = 12.sp, lineHeight = 18.sp)
         }
@@ -1506,73 +2242,33 @@ private fun CatalogSection(
                 Text(
                     if (selectedShelf == "القائمة الجديدة" && newItems.isEmpty())
                         "لا توجد إضافات جديدة الآن. أضف قائمة مرخّصة أو حدّث المصادر."
+                    else if (categoryFilter == "الأعمال الناضجة +18")
+                        "لم نعثر بعد على عناوين لها رابط تشغيل في المكتبة ومطابقة مؤكدة مع تصنيف M18 أو 18+. سيبقى هذا القسم منفصلاً ولن نملأه بعناوين أو روابط غير متحققة."
                     else "لا توجد نتائج تطابق البحث أو التصنيفات وحالة التشغيل.",
                     color = Muted, fontSize = 13.sp
                 )
             } else {
-                pageItems.forEach { entry ->
-                    val status = statusSnapshot[catalogKey(entry)]
-                    Card(
+                Text(
+                    if (categoryFilter == "الأعمال الناضجة +18") "الأعمال الناضجة المصنّفة M18 / 18+"
+                    else "الأفلام المتاحة",
+                    color = Ivory, fontSize = 16.sp, fontWeight = FontWeight.Bold
+                )
+                pageItems.chunked(2).forEach { pair ->
+                    Row(
                         Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(17.dp),
-                        colors = CardDefaults.cardColors(containerColor = Panel)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(13.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Column(
-                                Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Text(
-                                    entry.title, color = Ivory, fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    entry.contentType + " • " + entry.category +
-                                        (entry.year?.let { " • " + it } ?: ""),
-                                    color = Muted, fontSize = 11.sp
-                                )
-                                entry.language?.takeIf { it.isNotBlank() }?.let {
-                                    Text("اللغة: " + it, color = Muted, fontSize = 10.sp)
-                                }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                                ) {
-                                    StatusPill(status)
-                                    Text(entry.source, color = Color(0xFF8C897F), fontSize = 9.sp)
-                                }
-                                entry.author?.takeIf { it.isNotBlank() }?.let {
-                                    Text("المؤلف/الجهة: " + it, color = Color(0xFF8C897F), fontSize = 9.sp)
-                                }
-                                entry.license?.takeIf { it.isNotBlank() }?.let {
-                                    Text("الترخيص: " + it, color = Color(0xFF8C897F), fontSize = 9.sp)
-                                }
-                            }
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(7.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Button(
-                                    onClick = { onPlay(entry) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Gold, contentColor = Ink
-                                    )
-                                ) {
-                                    Text("تشغيل", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                                TextButton(
-                                    onClick = { onDeleteItem(entry) },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                                ) {
-                                    Text("حذف نهائي", color = Color(0xFFFF9B91), fontSize = 10.sp)
-                                }
-                            }
+                        pair.forEach { entry ->
+                            CinematicPosterCard(
+                                entry = entry,
+                                status = statusSnapshot[catalogKey(entry)],
+                                modifier = Modifier.weight(1f),
+                                onPlay = { onPlay(entry) },
+                                onDelete = { onDeleteItem(entry) }
+                            )
                         }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -1595,6 +2291,155 @@ private fun CatalogSection(
                         disabledContainerColor = Color(0xFF202127), disabledContentColor = Muted
                     )
                 ) { Text("التالي") }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun FeaturedCatalogCard(
+    entry: CatalogEntry,
+    onPlay: (CatalogEntry) -> Unit
+) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Panel)
+    ) {
+        Box(Modifier.fillMaxWidth().height(205.dp)) {
+            if (!entry.logoUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = entry.logoUrl,
+                    contentDescription = entry.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.linearGradient(listOf(Color(0xFF302516), Color(0xFF111217), Color(0xFF3B2A17)))
+                    )
+                )
+            }
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        listOf(Color(0x22000000), Color(0xEE090A0E))
+                    )
+                )
+            )
+            Column(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("اختيار سينيمورا", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    entry.title,
+                    color = Ivory,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+                Text(
+                    (entry.year ?: "") + " • " + entry.category,
+                    color = Color(0xFFE0D7C8),
+                    fontSize = 11.sp,
+                    maxLines = 1
+                )
+                Button(
+                    onClick = { onPlay(entry) },
+                    shape = RoundedCornerShape(50.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
+                ) { Text("شاهد الآن  ▶", fontWeight = FontWeight.Bold) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CinematicPosterCard(
+    entry: CatalogEntry,
+    status: String?,
+    modifier: Modifier = Modifier,
+    onPlay: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Card(
+        modifier,
+        shape = RoundedCornerShape(15.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF121318))
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Box(
+                Modifier.fillMaxWidth().height(165.dp).background(Color(0xFF252128))
+            ) {
+                if (!entry.logoUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = entry.logoUrl,
+                        contentDescription = entry.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            Brush.verticalGradient(listOf(Color(0xFF43301B), Color(0xFF18151A), Color(0xFF090A0E)))
+                        ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("CINEMORA", color = Gold, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+                if (isConfirmed18Rating(entry.ageRating)) {
+                    Surface(
+                        Modifier.align(Alignment.TopStart).padding(7.dp),
+                        color = Color(0xFF7E292B),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text("+18", color = Color.White, fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp))
+                    }
+                }
+                Surface(
+                    Modifier.align(Alignment.BottomEnd).padding(6.dp),
+                    color = Color(0xDD111216),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(statusText(status), color = statusColor(status), fontSize = 9.sp,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
+                }
+            }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 7.dp)) {
+                Text(
+                    entry.title,
+                    color = Ivory,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    minLines = 2
+                )
+                Text(
+                    (entry.year ?: "—") + " • " + (entry.country ?: entry.category),
+                    color = Gold,
+                    fontSize = 9.sp,
+                    maxLines = 1
+                )
+                if (!entry.ageRating.isNullOrBlank()) {
+                    Text(entry.ageRating, color = Muted, fontSize = 9.sp, maxLines = 1)
+                }
+                Button(
+                    onClick = onPlay,
+                    modifier = Modifier.fillMaxWidth().padding(top = 5.dp),
+                    shape = RoundedCornerShape(9.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink),
+                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp)
+                ) { Text("▶ تشغيل", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                TextButton(
+                    onClick = onDelete,
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(vertical = 0.dp)
+                ) { Text("حذف", color = Color(0xFFFF9B91), fontSize = 10.sp) }
             }
         }
     }
