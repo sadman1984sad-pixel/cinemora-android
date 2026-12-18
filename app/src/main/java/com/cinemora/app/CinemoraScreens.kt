@@ -346,6 +346,19 @@ private val VINTAGE_MATURE_CATALOG = listOf(
         country = "كوريا الجنوبية"
     ),
     CatalogEntry(
+        title = "Between the Knees (1984) • 무릎과 무릎 사이",
+        category = VINTAGE_MATURE_CATEGORY,
+        contentType = "فيلم",
+        language = "الكورية",
+        year = "1984",
+        logoUrl = "https://img.youtube.com/vi/LJIzKFtcM0I/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=LJIzKFtcM0I"),
+        source = "Korean Cultural Center • مصدر رسمي",
+        author = "Lee Jang-ho",
+        ageRating = "19+ (كوريا الجنوبية)",
+        country = "كوريا الجنوبية"
+    ),
+    CatalogEntry(
         title = "The Pollen of Flowers (1972) • 화분",
         category = VINTAGE_MATURE_CATEGORY,
         contentType = "فيلم",
