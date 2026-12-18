@@ -563,7 +563,185 @@ private val SAPPHIC_FREE_CATALOG = listOf(
         source = "Flicker • فيلم قصير كامل مجاني دون تسجيل",
         author = "Ariel Kuo",
         country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Loving Annabelle • Wolfe Video (فيلم كامل)",
+        category = "Lesbian / Sapphic • يحتاج مراجعة التصنيف العمري",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2006",
+        logoUrl = "https://img.youtube.com/vi/C0VdKxvxGXU/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=C0VdKxvxGXU"),
+        source = "Wolfe Video • قناة الموزع الرسمي • فيلم كامل منشور مجاناً على YouTube",
+        author = "Katherine Brooks",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Liberty's Secret",
+        category = "Lesbian / Sapphic • دراما ورومانسية",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2016",
+        logoUrl = null,
+        streamUrls = listOf("https://redcoraluniverse.com/title/liberty-s-secret-67a7e734"),
+        source = "Red Coral Universe • مجاني مع الإعلانات • صفحة العرض الرسمية",
+        author = "Andy Kirshner",
+        ageRating = "PG-13 (حسب صفحة Red Coral)",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "The Light Touch",
+        category = "Lesbian / Sapphic • رومانسية وكوميديا",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2021",
+        logoUrl = null,
+        streamUrls = listOf("https://redcoraluniverse.com/title/the-light-touch-679ff259"),
+        source = "Red Coral Universe • مجاني مع الإعلانات • صفحة العرض الرسمية",
+        author = "Robert MacLean",
+        ageRating = "TV-14 (حسب صفحة Red Coral)",
+        country = "اليونان"
+    ),
+    CatalogEntry(
+        title = "A Queer City",
+        category = "LGBTQ+ • وثائقي",
+        contentType = "فيلم قصير",
+        language = "الإنجليزية",
+        year = "2020",
+        logoUrl = null,
+        streamUrls = listOf("https://redcoraluniverse.com/title/a-queer-city"),
+        source = "Red Coral Universe • مجاني مع الإعلانات • صفحة العرض الرسمية",
+        author = "George Hellings",
+        ageRating = "TV-14 (حسب صفحة Red Coral)",
+        country = "المملكة المتحدة"
+    ),
+    CatalogEntry(
+        title = "A Safer Place",
+        category = "LGBTQ+ • وثائقي",
+        contentType = "فيلم قصير",
+        language = "الإنجليزية",
+        year = "2023",
+        logoUrl = null,
+        streamUrls = listOf("https://redcoraluniverse.com/title/a-safer-place"),
+        source = "Red Coral Universe • مجاني مع الإعلانات • صفحة العرض الرسمية",
+        author = "Hamish Downie",
+        ageRating = "TV-PG (حسب صفحة Red Coral)",
+        country = "اليابان"
+    ),
+    CatalogEntry(
+        title = "A Single Evening",
+        category = "LGBTQ+ • دراما ورومانسية قصيرة",
+        contentType = "فيلم قصير",
+        language = "الإنجليزية",
+        year = "2019",
+        logoUrl = null,
+        streamUrls = listOf("https://redcoraluniverse.com/title/a-single-evening-2019"),
+        source = "Red Coral Universe • مجاني مع الإعلانات • 12 دقيقة",
+        author = "Ashlei Hardenburg-Cartagena",
+        ageRating = "PG-13 (حسب صفحة Red Coral)",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Adeline • الفيلم الفرنسي القصير",
+        category = "Lesbian / Sapphic • دراما رومانسية قصيرة",
+        contentType = "فيلم قصير",
+        language = "الفرنسية",
+        year = "2018",
+        logoUrl = null,
+        streamUrls = listOf("https://redcoraluniverse.com/title/adeline-2018"),
+        source = "Red Coral Universe • مجاني مع الإعلانات • فرنسي مع ترجمة إنجليزية",
+        author = "Audrey Biche",
+        ageRating = "PG-13 (حسب صفحة Red Coral)",
+        country = "فرنسا"
+    ),
+    CatalogEntry(
+        title = "Carmen and Lola",
+        category = "Lesbian / Sapphic • دراما ورومانسية",
+        contentType = "فيلم",
+        language = "الإسبانية",
+        year = "2018",
+        logoUrl = null,
+        streamUrls = listOf("https://redcoraluniverse.com/title/carmen-and-lola-2018"),
+        source = "Red Coral Universe • مجاني مع الإعلانات • صفحة العرض الرسمية • ترجمة إنجليزية",
+        author = "Arantxa Echevarría",
+        ageRating = "PG-13 (حسب صفحة Red Coral)",
+        country = "إسبانيا"
+    ),
+    CatalogEntry(
+        title = "Eskimo Diva",
+        category = "LGBTQ+ • وثائقي وسيرة",
+        contentType = "فيلم",
+        language = "الدنماركية",
+        year = "2015",
+        logoUrl = null,
+        streamUrls = listOf("https://redcoraluniverse.com/title/eskimo-diva-danish-wsubt-2015"),
+        source = "Red Coral Universe • مجاني مع الإعلانات • 63 دقيقة • ترجمة",
+        author = "Lene Staehr",
+        ageRating = "PG-13 (حسب صفحة Red Coral)",
+        country = "غرينلاند"
+    ),
+    CatalogEntry(
+        title = "The Exploding Boy",
+        category = "LGBTQ+ • كوميديا ورومانسية",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2023",
+        logoUrl = null,
+        streamUrls = listOf("https://redcoraluniverse.com/title/exploding-boy"),
+        source = "Red Coral Universe • مجاني مع الإعلانات • صفحة العرض الرسمية",
+        author = "Monty Wolfe",
+        ageRating = "TV-14 (حسب صفحة Red Coral)",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "OUTflix Movies • قناة أفلام LGBTQ+ مجانية",
+        category = "LGBTQ+ • قناة مجانية",
+        contentType = "مكتبة",
+        language = "الإنجليزية",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://video.fuse.tv/live-tv/outflix-movies"),
+        source = "OUTflix Movies عبر Fuse • قناة مباشرة مجانية مع الإعلانات • التوفر يختلف حسب البلد",
+        author = null,
+        ageRating = "TV-14 (تصنيف القناة، وليس تصنيف كل فيلم)",
+        country = "تختلف الإتاحة حسب المنطقة"
+    ),
+    CatalogEntry(
+        title = "Lesflicks • أفلام قصيرة مجانية مختارة",
+        category = "Lesbian / Sapphic • مختارات مجانية",
+        contentType = "مكتبة",
+        language = "الإنجليزية • محتوى دولي",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://www.lesflicks.com/categories/free-to-watch"),
+        source = "Lesflicks • صفحة مجانية لعناوين مختارة دون اشتراك • المكتبة الكاملة مدفوعة",
+        country = "دولي • الإتاحة حسب حقوق العنوان"
+    ),
+    CatalogEntry(
+        title = "Red Coral Universe • دليل 76 عنوان LGBTQ+",
+        category = "LGBTQ+ • دليل مكتبة",
+        contentType = "مكتبة",
+        language = null,
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://redcoraluniverse.com/explore/collection/rcu-lgbtq"),
+        source = "Red Coral Universe • دليل مكتبة مجانية مع الإعلانات • يجب مراجعة تصنيف كل عنوان",
+        author = null,
+        country = "دولي"
+    ),
+    CatalogEntry(
+        title = "Mattioli Productions • دليل 46 عملاً",
+        category = "Lesbian / Sapphic • دليل مكتبة",
+        contentType = "مكتبة",
+        language = null,
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://redcoraluniverse.com/explore/mattioli-productions"),
+        source = "Red Coral Universe • قناة إنتاج مستقلة • 46 فيلماً ومسلسلاً مجانياً",
+        author = "Mattioli Productions",
+        country = "الولايات المتحدة"
     )
+
 )
 
 private const val CATALOG_CACHE_FILE = "cinemora-catalog-cache.json"
@@ -1157,7 +1335,128 @@ private val OPEN_FILM_CATALOG = listOf(
     openFilm("Wing It!", "https://video.blender.org/download/web-videos/bd0084a5-1d26-4816-ab5e-1bad9e2fb990-1080.mp4", "2023", "أنيميشن وأنمي", "CC BY 3.0"),
     openFilm("Biscuit: From Stray Dog to Superhero", "https://cdn.jsdelivr.net/gh/dlaneycreative-design/studio-open%40main/biscuit/biscuit-from-stray-dog-to-superhero.mp4", "2026", "عائلي", "CC BY 4.0"),
     openFilm("Number, Please", "https://upload.wikimedia.org/wikipedia/commons/d/d7/Number%2C_Please_%281920%29.webm", "1920", "كوميديا", "Public Domain (US)"),
-    openFilm("Moonshine", "https://upload.wikimedia.org/wikipedia/commons/6/6b/Moonshine_%281920%29.webm", "1920", "كوميديا", "Public Domain (US)")
+    openFilm("Moonshine", "https://upload.wikimedia.org/wikipedia/commons/6/6b/Moonshine_%281920%29.webm", "1920", "كوميديا", "Public Domain (US)"),
+    CatalogEntry(
+        title = "TV5MONDE+ • مكتبة الأفلام الفرنكوفونية المجانية",
+        category = "السينما الفرنكوفونية",
+        contentType = "مكتبة",
+        language = "الفرنسية • ترجمات متعددة منها العربية",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://www.tv5mondeplus.com/fr/films"),
+        source = "TV5MONDE+ • أفلام مجانية مع الإعلانات • لا يتطلب اشتراكاً",
+        country = "فرنسا • دولي"
+    ),
+    CatalogEntry(
+        title = "France.tv • مكتبة الأفلام والوثائقيات المجانية",
+        category = "مكتبات أفلام فرنسية",
+        contentType = "مكتبة",
+        language = "الفرنسية",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://www.france.tv/"),
+        source = "France Télévisions • منصة مجانية في فرنسا • بعض البرامج قد تخضع لحقوق إقليمية",
+        country = "فرنسا"
+    ),
+    CatalogEntry(
+        title = "RTVE Play • Somos Cine",
+        category = "السينما الإسبانية",
+        contentType = "مكتبة",
+        language = "الإسبانية",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://www.rtve.es/play/videos/somos-cine/"),
+        source = "RTVE • كتالوج أفلام إسبانية مجاني • قد تختلف الإتاحة خارج إسبانيا",
+        country = "إسبانيا"
+    ),
+    CatalogEntry(
+        title = "Korean Film Archive • 110 أفلام كلاسيكية",
+        category = "كلاسيكيات السينما الآسيوية",
+        contentType = "مكتبة",
+        language = "الكورية • كثير من العناوين بترجمة إنجليزية",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://www.youtube.com/@KoreanFilm"),
+        source = "Korean Film Archive • قناة أرشيف رسمي • أكثر من 110 أفلام كلاسيكية مجانية",
+        country = "كوريا الجنوبية"
+    ),
+    CatalogEntry(
+        title = "National Film Board of Canada • أفلام مجانية",
+        category = "أفلام ووثائقيات كندية",
+        contentType = "مكتبة",
+        language = "الإنجليزية والفرنسية",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://www.nfb.ca/"),
+        source = "NFB Canada • مكتبة أفلام ووثائقيات • تختلف إتاحة المشاهدة حسب العنوان",
+        country = "كندا"
+    ),
+    CatalogEntry(
+        title = "Revry • أفلام وقنوات LGBTQ+ مجانية",
+        category = "LGBTQ+ • مكتبة وقنوات",
+        contentType = "مكتبة",
+        language = "الإنجليزية • محتوى دولي",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://www.revry.tv/watch-revry"),
+        source = "Revry • آلاف المواد المجانية المدعومة بالإعلانات وخمس قنوات مباشرة • التوفر يختلف حسب البلد",
+        country = "دولي • يتوفر عبر بعض شركاء البث في فرنسا"
+    ),
+    CatalogEntry(
+        title = "Quiver Distribution Movies • أفلام كاملة مجانية",
+        category = "سينما مستقلة • مكتبة موزع رسمي",
+        contentType = "مكتبة",
+        language = "الإنجليزية • عناوين مترجمة حسب الفيديو",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://www.youtube.com/@QuiverDistributionMovies"),
+        source = "Quiver Distribution • قناة YouTube موثقة للموزع • قوائم أفلام طويلة كاملة مجانية",
+        country = "الولايات المتحدة • دولي"
+    ),
+    CatalogEntry(
+        title = "FilmRise Movies • مكتبة أفلام مجانية",
+        category = "سينما مستقلة • مكتبة موزع رسمي",
+        contentType = "مكتبة",
+        language = "الإنجليزية • ترجمات CC بحسب الفيديو",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://www.youtube.com/@FilmRiseMovies"),
+        source = "FilmRise • قناة موثقة لموزع مرخص • أفلام كاملة مجانية مع الإعلانات",
+        country = "الولايات المتحدة • دولي"
+    ),
+    CatalogEntry(
+        title = "Mosfilm International • أفلام كلاسيكية مترجمة",
+        category = "كلاسيكيات السينما الروسية",
+        contentType = "مكتبة",
+        language = "الروسية • قنوات دولية بترجمات منها العربية",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://www.youtube.com/@Mosfilm_eng"),
+        source = "Mosfilm • قناة الاستوديو الرسمية • مكتبة أفلام كلاسيكية بترجمات متعددة",
+        country = "روسيا"
+    ),
+    CatalogEntry(
+        title = "BFI Replay • آلاف الأفلام الأرشيفية المجانية",
+        category = "أرشيف السينما البريطانية",
+        contentType = "مكتبة",
+        language = "الإنجليزية",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://replay.bfi.org.uk/"),
+        source = "BFI Replay • آلاف الأفلام والبرامج الأرشيفية مجاناً • بعض العناوين متاحة داخل المكتبات فقط",
+        country = "المملكة المتحدة • قيود إقليمية"
+    ),
+    CatalogEntry(
+        title = "Plex • فهرس الأفلام المجانية",
+        category = "مكتبات أفلام مجانية",
+        contentType = "مكتبة",
+        language = null,
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://www.plex.tv/fr/watch-free/"),
+        source = "Plex • كتالوج أفلام مرخصة مجاني • قد تتطلب بعض الوظائف حساباً مجانياً",
+        country = "دولي"
+    )
 )
 
 private data class WikimediaCatalogResult(

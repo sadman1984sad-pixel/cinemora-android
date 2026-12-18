@@ -56,7 +56,18 @@ private fun extractSupportedProviderPage(rawUrl: String?): String? {
         host == "rtve.es" || host.endsWith(".rtve.es") ||
             host == "watch.plex.tv" ||
             host == "flickermagazine.art" || host.endsWith(".flickermagazine.art") ||
-            host == "omlhq.com" || host.endsWith(".omlhq.com")
+            host == "omlhq.com" || host.endsWith(".omlhq.com") ||
+            host == "redcoraluniverse.com" || host.endsWith(".redcoraluniverse.com") ||
+            host == "tv5mondeplus.com" || host.endsWith(".tv5mondeplus.com") ||
+            host == "nfb.ca" || host.endsWith(".nfb.ca") ||
+            host == "youtube.com" || host.endsWith(".youtube.com") ||
+            host == "fuse.tv" || host.endsWith(".fuse.tv") ||
+            host == "france.tv" || host.endsWith(".france.tv") ||
+            host == "bfi.org.uk" || host.endsWith(".bfi.org.uk") ||
+            host == "sling.com" || host.endsWith(".sling.com") ||
+            host == "lesflicks.com" || host.endsWith(".lesflicks.com") ||
+            host == "tellofilms.com" || host.endsWith(".tellofilms.com") ||
+            host == "revry.tv" || host.endsWith(".revry.tv")
     }
 }
 private fun providerDisplayName(rawUrl: String?): String {
@@ -67,6 +78,17 @@ private fun providerDisplayName(rawUrl: String?): String {
         host == "watch.plex.tv" -> "Plex"
         host == "flickermagazine.art" || host.endsWith(".flickermagazine.art") -> "Flicker"
         host == "omlhq.com" || host.endsWith(".omlhq.com") -> "OML"
+        host == "redcoraluniverse.com" || host.endsWith(".redcoraluniverse.com") -> "Red Coral Universe"
+        host == "tv5mondeplus.com" || host.endsWith(".tv5mondeplus.com") -> "TV5MONDE+"
+        host == "nfb.ca" || host.endsWith(".nfb.ca") -> "NFB"
+        host == "youtube.com" || host.endsWith(".youtube.com") -> "YouTube"
+        host == "fuse.tv" || host.endsWith(".fuse.tv") -> "OUTflix Movies"
+        host == "france.tv" || host.endsWith(".france.tv") -> "France.tv"
+        host == "bfi.org.uk" || host.endsWith(".bfi.org.uk") -> "BFI Replay"
+        host == "sling.com" || host.endsWith(".sling.com") -> "Sling Freestream"
+        host == "lesflicks.com" || host.endsWith(".lesflicks.com") -> "Lesflicks"
+        host == "tellofilms.com" || host.endsWith(".tellofilms.com") -> "Tello Films"
+        host == "revry.tv" || host.endsWith(".revry.tv") -> "Revry"
         else -> "المنصة الأصلية"
     }
 }
@@ -1123,6 +1145,29 @@ fun CinemoraPlayerScreen(
                             contentColor = Color(0xFFD8B77A)
                         )
                     ) { Text("تبديل المصدر") }
+                }
+
+                if (errorMessage == null && (youtubeVideoId != null || providerPageUrl != null)) {
+                    OutlinedButton(
+                        onClick = {
+                            val target = if (youtubeVideoId != null) {
+                                "https://www.youtube.com/watch?v=" + youtubeVideoId
+                            } else providerPageUrl.orEmpty()
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = Color(0xFFD8B77A)
+                        )
+                    ) {
+                        Text(
+                            if (youtubeVideoId != null) "فتح في YouTube الرسمي"
+                            else "فتح في " + providerName + " عبر المتصفح"
+                        )
+                    }
                 }
 
                 Card(
