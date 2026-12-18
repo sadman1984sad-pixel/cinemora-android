@@ -563,8 +563,7 @@ private val SAPPHIC_FREE_CATALOG = listOf(
         source = "Flicker • فيلم قصير كامل مجاني دون تسجيل",
         author = "Ariel Kuo",
         country = "الولايات المتحدة"
-    )
-    ,
+    ),
     CatalogEntry(
         title = "Loving Annabelle • Wolfe Video (فيلم كامل)",
         category = "Lesbian / Sapphic • يحتاج مراجعة التصنيف العمري",
