@@ -68,6 +68,504 @@ private data class CatalogEntry(
     val country: String? = null
 )
 
+
+// Free, rights-holder-published YouTube films. These stay in the PIN-protected
+// library and use Cinemora's existing in-app YouTube WebView player.
+private val SAPPHIC_FREE_CATALOG = listOf(
+    // Direct YouTube playback from verified channels or licensed free-movie publishers.
+    CatalogEntry(
+        title = "ONE FOUR THREE • Lesbian Feature Film",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2024",
+        logoUrl = "https://img.youtube.com/vi/ZORBo7euIOs/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=ZORBo7euIOs"),
+        source = "Wicked Winters Films • قناة صاحبة الحقوق • مجاني بإعلانات",
+        author = "Jade Winters",
+        ageRating = "يُراجع تصنيف الفيديو في YouTube",
+        country = "المملكة المتحدة"
+    ),
+    CatalogEntry(
+        title = "Time Was • Lesbian Supernatural Feature Film",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2025",
+        logoUrl = "https://img.youtube.com/vi/OqczST1rj80/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=OqczST1rj80"),
+        source = "Wicked Winters Films • قناة صاحبة الحقوق • مجاني بإعلانات",
+        author = "Jade Winters",
+        ageRating = "يُراجع تصنيف الفيديو في YouTube",
+        country = "المملكة المتحدة"
+    ),
+    CatalogEntry(
+        title = "The Truth About Jane",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2000",
+        logoUrl = "https://img.youtube.com/vi/A2fMsgPhbog/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=A2fMsgPhbog"),
+        source = "Retro Film Vault • قناة موثقة تنشر أفلاماً كاملة مجانية",
+        ageRating = "يُراجع تصنيف الفيديو في YouTube",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Tru Love",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2013",
+        logoUrl = "https://img.youtube.com/vi/fMOtNDfgTgg/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=fMOtNDfgTgg"),
+        source = "Wolfe Video • قناة رسمية • فيلم كامل مجاني",
+        author = "Kate Johnston, Shauna MacDonald",
+        ageRating = "يُراجع تصنيف الفيديو في YouTube",
+        country = "كندا"
+    ),
+    CatalogEntry(
+        title = "More Beautiful for Having Been Broken",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2019",
+        logoUrl = "https://img.youtube.com/vi/bCcCvVQv0cw/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=bCcCvVQv0cw"),
+        source = "Bigtime • Free Movies • وصف الناشر يذكر الترخيص",
+        ageRating = "يُراجع تصنيف الفيديو في YouTube",
+        country = "الولايات المتحدة"
+    ),
+
+    // Flicker: full feature films explicitly listed as free to watch without sign-up.
+    CatalogEntry(
+        title = "Witchy Ways",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2024",
+        logoUrl = "https://img.youtube.com/vi/gTUCVgmsmYg/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=gTUCVgmsmYg"),
+        source = "Wolfe Video • قناة رسمية موثّقة • الفيلم الكامل مجاني على YouTube",
+        author = "Jane Clark",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Jules of Light and Dark",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2018",
+        logoUrl = "https://img.youtube.com/vi/o7aiFFvdT24/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=o7aiFFvdT24"),
+        source = "Wolfe Video • قناة رسمية موثّقة • الفيلم الكامل مجاني على YouTube",
+        author = "Daniel Laabs",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Elena Undone",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2010",
+        logoUrl = "https://img.youtube.com/vi/sWdWZ4QLWqA/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=sWdWZ4QLWqA"),
+        source = "Wolfe Video • قناة رسمية موثّقة • الفيلم الكامل مجاني على YouTube",
+        author = "Nicole Conn",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Happy End?!",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2014",
+        logoUrl = "https://img.youtube.com/vi/y8YTcURZzIw/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=y8YTcURZzIw"),
+        source = "Wolfe Video • قناة رسمية موثّقة • الفيلم الكامل مجاني على YouTube",
+        author = "Petra Clever",
+        country = "ألمانيا"
+    ),
+    CatalogEntry(
+        title = "The Journey • Sancharram",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2004",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-films/the-journey-sancharram"),
+        source = "Flicker • الفيلم كامل مجاني دون تسجيل • صفحة العرض الرسمية",
+        author = "Ligy J. Pullappally",
+        country = "الهند"
+    ),
+    CatalogEntry(
+        title = "Along Came Wanda",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2021",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-films/along-came-wanda"),
+        source = "Flicker • الفيلم كامل مجاني دون تسجيل • صفحة العرض الرسمية",
+        author = "Jan Miller Corran",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Thank You For Her",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2024",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-films/thank-you-for-her"),
+        source = "Flicker • الفيلم كامل مجاني دون تسجيل • صفحة العرض الرسمية",
+        author = "Peyton Savington",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Healed",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2023",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-films/healed"),
+        source = "Flicker • الفيلم كامل مجاني دون تسجيل • صفحة العرض الرسمية",
+        author = "Meghan Weinstein",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Summer of Mesa",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2020",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-films/summer-of-mesa"),
+        source = "Flicker • الفيلم كامل مجاني دون تسجيل • صفحة العرض الرسمية",
+        author = "Josh Cox",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Don't Run Away • Nie uciekaj",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2026",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-films/dont-run-away-nie-uciekaj"),
+        source = "Flicker • الفيلم كامل مجاني دون تسجيل • صفحة العرض الرسمية",
+        author = "Wiktoria Dmitruk",
+        country = "بولندا"
+    ),
+
+    // Plex France: title pages marked "Regarder gratuitement"; availability can still change.
+    CatalogEntry(
+        title = "Khameleon",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2024",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/khameleon-2024"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • قد تتغير الإتاحة",
+        author = "Lindsey Cruz, Joe Lujan"
+    ),
+    CatalogEntry(
+        title = "The Box Trap",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2025",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/the-box-trap"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • قد تتغير الإتاحة",
+        author = "Meg Poveromo",
+        ageRating = "R (الولايات المتحدة)"
+    ),
+    CatalogEntry(
+        title = "A Sweetest Kiss",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2018",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/a-sweetest-kiss-2018-1"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • قد تتغير الإتاحة",
+        author = "Nguyen Nguyen"
+    ),
+    CatalogEntry(
+        title = "But I'm a Cheerleader",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "1999",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/but-im-a-cheerleader"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • قد تتغير الإتاحة",
+        author = "Jamie Babbit",
+        ageRating = "R (الولايات المتحدة)"
+    ),
+    CatalogEntry(
+        title = "Signature Move",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2017",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/signature-move"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • قد تتغير الإتاحة",
+        author = "Jennifer Reeder"
+    ),
+    CatalogEntry(
+        title = "The Holiday Club",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2024",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/the-holiday-club-2024"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • قد تتغير الإتاحة",
+        author = "Alexandra Swarens"
+    ),
+    CatalogEntry(
+        title = "Carmilla",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2020",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/carmilla-2020"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • قد تتغير الإتاحة",
+        author = "Emily Harris"
+    ),
+    CatalogEntry(
+        title = "You, Me and Him",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2017",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/you-me-and-him-2017"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • قد تتغير الإتاحة",
+        author = "Daisy Aitkens",
+        ageRating = "TV-MA"
+    ),
+    CatalogEntry(
+        title = "Forbidden Love",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم وثائقي",
+        language = null,
+        year = "1992",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/forbidden-love-the-unashamed-stories-of-lesbian-lives-1992"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • وثائقي",
+        author = "Lynne Fernie, Aerlyn Weissman"
+    ),
+    CatalogEntry(
+        title = "Liz in September • Liz en Septiembre",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإسبانية",
+        year = "2014",
+        logoUrl = "https://img.youtube.com/vi/BFZLPAkWy6A/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=BFZLPAkWy6A"),
+        source = "Wolfe Video • قناة رسمية موثّقة • الفيلم الكامل مجاني على YouTube",
+        author = "Fina Torres",
+        country = "فنزويلا"
+    ),
+    CatalogEntry(
+        title = "At First Glance",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2022",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/at-first-glance-2022-1"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • أنطولوجيا أفلام قصيرة"
+    ),
+
+    CatalogEntry(
+        title = "Anatomy of a Love Seen",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2014",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/anatomy-of-a-love-seen"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • التوفر قد يتغير",
+        author = "Marina Rice Bader"
+    ),
+    CatalogEntry(
+        title = "Alex & Jaime",
+        category = "Lesbian / Sapphic • أنطولوجيا",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2017",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/alex-and-jaime-2017"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • أنطولوجيا تتضمن زوجين من النساء",
+        author = "Brian Flaccus"
+    ),
+    CatalogEntry(
+        title = "Portrait of a Serial Monogamist",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2015",
+        logoUrl = "https://img.youtube.com/vi/LuxTOs39LGg/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=LuxTOs39LGg"),
+        source = "Wolfe Video • قناة رسمية • فيلم كامل مجاني",
+        author = "John Mitchell, Christina Zeidler",
+        country = "كندا"
+    ),
+    CatalogEntry(
+        title = "A Date for Mad Mary",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2016",
+        logoUrl = "https://img.youtube.com/vi/LBau3QWKJpU/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=LBau3QWKJpU"),
+        source = "Wolfe Video • قناة رسمية • فيلم كامل مجاني",
+        author = "Darren Thornton",
+        country = "أيرلندا"
+    ),
+    CatalogEntry(
+        title = "All About E",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2015",
+        logoUrl = "https://img.youtube.com/vi/8OMpXn_KHQw/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=8OMpXn_KHQw"),
+        source = "Wolfe Video • قناة رسمية • فيلم كامل مجاني",
+        author = "Louise Wadley",
+        ageRating = "TV-MA",
+        country = "أستراليا"
+    ),
+    CatalogEntry(
+        title = "Hannah Free",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2009",
+        logoUrl = null,
+        streamUrls = listOf("https://omlhq.com/watch/films/hannah-free/"),
+        source = "OML • الفيلم الكامل مجاني • التوفر الإقليمي قد يختلف",
+        author = "Wendy Jo Carlton",
+        country = "الولايات المتحدة"
+    ),
+
+    CatalogEntry(
+        title = "Upon Waking",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2025",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/upon-waking-2025"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • التوفر قد يتغير",
+        ageRating = "18+ حسب صفحة Plex",
+        author = "Max Rissman",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "OML • مكتبة 89 فيلماً Sapphic",
+        category = "Lesbian / Sapphic • دليل مصادر",
+        contentType = "كتالوج مصدر",
+        language = "متعدد",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://omlhq.com/watch/films/"),
+        source = "OML • فهرس متجدد يذكر 89 عملاً روائياً • طرق الإتاحة تختلف حسب العنوان والمنطقة"
+    ),
+    CatalogEntry(
+        title = "OML • 51 فيلماً قصيراً مجانياً",
+        category = "Lesbian / Sapphic • أفلام قصيرة",
+        contentType = "كتالوج مصدر",
+        language = "متعدد",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://omlhq.com/watch/free/"),
+        source = "OML • 51 عملاً قصيراً • الصفحة تسجل روابط المشاهدة المجانية للولايات المتحدة وقد تتطلب إعلانات أو تسجيل دخول"
+    ),
+
+    // Short sapphic films are kept separate from full-length features.
+    CatalogEntry(
+        title = "Two People Exchanging Saliva",
+        category = "Lesbian / Sapphic • أفلام قصيرة",
+        contentType = "فيلم قصير",
+        language = null,
+        year = "2024",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-short-films/two-people-exchanging-saliva"),
+        source = "Flicker • فيلم قصير كامل مجاني دون تسجيل",
+        author = "Alexandre Singh, Natalie Musteata",
+        country = "فرنسا والولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Sister Wives",
+        category = "Lesbian / Sapphic • أفلام قصيرة",
+        contentType = "فيلم قصير",
+        language = null,
+        year = "2024",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-short-films/sister-wives"),
+        source = "Flicker • فيلم قصير كامل مجاني دون تسجيل",
+        author = "Louisa Connolly-Burnham",
+        country = "المملكة المتحدة"
+    ),
+    CatalogEntry(
+        title = "Unaligned",
+        category = "Lesbian / Sapphic • أفلام قصيرة",
+        contentType = "فيلم قصير",
+        language = null,
+        year = "2019",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-short-films/unaligned"),
+        source = "Flicker • فيلم قصير كامل مجاني دون تسجيل",
+        author = "Marko Grujic",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Balcony",
+        category = "Lesbian / Sapphic • أفلام قصيرة",
+        contentType = "فيلم قصير",
+        language = null,
+        year = "2015",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-short-films/balcony"),
+        source = "Flicker • فيلم قصير كامل مجاني دون تسجيل",
+        author = "Toby Fell-Holden",
+        country = "المملكة المتحدة"
+    ),
+    CatalogEntry(
+        title = "Sew Into You",
+        category = "Lesbian / Sapphic • أفلام قصيرة",
+        contentType = "فيلم قصير",
+        language = null,
+        year = "2024",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-short-films/sew-into-you"),
+        source = "Flicker • فيلم قصير كامل مجاني دون تسجيل",
+        author = "Emma Josephson",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Pretend",
+        category = "Lesbian / Sapphic • أفلام قصيرة",
+        contentType = "فيلم قصير",
+        language = null,
+        year = "2019",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-short-films/pretend"),
+        source = "Flicker • فيلم قصير كامل مجاني دون تسجيل",
+        author = "Ariel Kuo",
+        country = "الولايات المتحدة"
+    )
+)
+
 private const val CATALOG_CACHE_FILE = "cinemora-catalog-cache.json"
 private const val CATALOG_REFRESH_INTERVAL_HOURS = 6L
 private const val CATALOG_REFRESH_WORK_NAME = "cinemora-periodic-catalog-refresh"
@@ -105,19 +603,21 @@ private fun catalogEntryFromJson(value: org.json.JSONObject): CatalogEntry? {
     }
     if (streams.isEmpty()) return null
     fun nullable(key: String) = value.optString(key).takeIf { it.isNotBlank() && it != "null" }
-    return CatalogEntry(
-        title = title,
-        category = value.optString("category", "متنوع"),
-        contentType = value.optString("contentType", "فيلم"),
-        language = nullable("language"),
-        year = nullable("year"),
-        logoUrl = nullable("logoUrl"),
-        streamUrls = streams,
-        source = value.optString("source", "محفوظ محلياً"),
-        license = nullable("license"),
-        author = nullable("author"),
-        ageRating = nullable("ageRating"),
-        country = nullable("country")
+    return restoreVintageShelfEntry(
+        CatalogEntry(
+            title = title,
+            category = value.optString("category", "متنوع"),
+            contentType = value.optString("contentType", "فيلم"),
+            language = nullable("language"),
+            year = nullable("year"),
+            logoUrl = nullable("logoUrl"),
+            streamUrls = streams,
+            source = value.optString("source", "محفوظ محلياً"),
+            license = nullable("license"),
+            author = nullable("author"),
+            ageRating = nullable("ageRating"),
+            country = nullable("country")
+        )
     )
 }
 
@@ -304,7 +804,10 @@ private fun enrichWithImdaM18(
     val officialRating = currentRating ?: ratings[normalizeFilmTitle(entry.title)]
     if (officialRating.isNullOrBlank()) entry
     else entry.copy(
-        category = "الأعمال الناضجة +18",
+        // Keep the dedicated Vintage shelf label; otherwise the standalone tab becomes empty.
+        category = if (entry.category == VINTAGE_MATURE_CATEGORY)
+            VINTAGE_MATURE_CATEGORY
+        else "الأعمال الناضجة +18",
         ageRating = officialRating
     )
 }
@@ -344,6 +847,32 @@ private val VINTAGE_MATURE_CATALOG = listOf(
         author = "Eliseo Subiela",
         ageRating = "18+ (تصنيف RTVE الإسباني)",
         country = "الأرجنتين"
+    ),
+    CatalogEntry(
+        title = "Dios los cría (1991)",
+        category = VINTAGE_MATURE_CATEGORY,
+        contentType = "فيلم",
+        language = "الإسبانية",
+        year = "1991",
+        logoUrl = "https://img.rtve.es/v/6672916/square/?h=400",
+        streamUrls = listOf("https://www.rtve.es/play/videos/cine-de-siempre/dios-cria/6672916/"),
+        source = "RTVE Play • صفحة بث رسمية",
+        author = "Fernando Ayala",
+        ageRating = "18+ (تصنيف RTVE الإسباني)",
+        country = "الأرجنتين"
+    ),
+    CatalogEntry(
+        title = "Siete mil días juntos (1994)",
+        category = VINTAGE_MATURE_CATEGORY,
+        contentType = "فيلم",
+        language = "الإسبانية",
+        year = "1994",
+        logoUrl = "https://img.rtve.es/v/5747665/square/?h=400",
+        streamUrls = listOf("https://www.rtve.es/play/videos/cine-de-siempre/siete-mil-dias-juntos/5747665/"),
+        source = "RTVE Play • صفحة بث رسمية",
+        author = "Fernando Fernán Gómez",
+        ageRating = "18+ (تصنيف RTVE الإسباني)",
+        country = "إسبانيا"
     ),
     CatalogEntry(
         title = "Night Journey (1977) • 야행",
@@ -398,6 +927,20 @@ private val VINTAGE_MATURE_CATALOG = listOf(
         country = "كوريا الجنوبية"
     )
 )
+
+private fun restoreVintageShelfEntry(entry: CatalogEntry): CatalogEntry {
+    val reference = VINTAGE_MATURE_CATALOG.firstOrNull { candidate ->
+        candidate.streamUrls.any { it in entry.streamUrls } ||
+            normalizeFilmTitle(candidate.title) == normalizeFilmTitle(entry.title)
+    } ?: return entry
+
+    // Migrate old cache rows whose Vintage category was replaced by the generic 18+ label.
+    return entry.copy(
+        category = VINTAGE_MATURE_CATEGORY,
+        ageRating = entry.ageRating?.takeIf(::isConfirmed18Rating) ?: reference.ageRating,
+        country = entry.country?.takeIf(String::isNotBlank) ?: reference.country
+    )
+}
 
 private data class FullCatalogLoad(
     val regularResults: List<Pair<String, Result<List<CatalogEntry>>>>,
@@ -898,6 +1441,16 @@ private fun matchesCinematicSection(entry: CatalogEntry, section: String): Boole
         "الأعمال الناضجة +18" ->
             isConfirmed18Rating(entry.ageRating) &&
                 !isExplicitAdultMetadata(entry.title, entry.category)
+        "Lesbian / Sapphic" ->
+            includes(entry.title, "lesbian", "sapphic", "wlw", "queer women") ||
+                includes(entry.category, "lesbian", "sapphic", "wlw", "queer women") ||
+                includes(entry.source, "lesbian", "sapphic", "wlw", "queer women")
+        "Lesbian +18" ->
+            (includes(entry.title, "lesbian", "sapphic", "wlw") ||
+                includes(entry.category, "lesbian", "sapphic", "wlw") ||
+                includes(entry.source, "lesbian", "sapphic", "wlw")) &&
+                (isConfirmed18Rating(entry.ageRating) ||
+                    isExplicitAdultMetadata(entry.title, entry.category))
         VINTAGE_MATURE_CATEGORY ->
             entry.category == VINTAGE_MATURE_CATEGORY &&
                 isConfirmed18Rating(entry.ageRating) &&
@@ -1057,7 +1610,7 @@ class CinemoraCatalogRefreshWorker(
 
         val regularResults = fetchCatalogSources(PLAYLIST_SOURCES + customSources)
         val channelResults = fetchCatalogSources(channelSources)
-        val matureResults = fetchCatalogSources(matureSources, includeExplicit = false)
+        val matureResults = fetchCatalogSources(matureSources, includeExplicit = true)
         val commons = withContext(Dispatchers.IO) { loadWikimediaPublicDomainFilms() }
         val imdaRatings = withContext(Dispatchers.IO) { loadImdaM18Ratings(context) }
 
@@ -1082,7 +1635,7 @@ class CinemoraCatalogRefreshWorker(
             .filterNot { deletionKey(it) in deletedKeys }
         val channels = mergeCatalogEntries(previous.channels, freshChannels)
             .filterNot { deletionKey(it) in deletedKeys }
-        val mature = mergeCatalogEntries(previous.mature, freshMature)
+        val mature = mergeCatalogEntries(previous.mature, freshMature, SAPPHIC_FREE_CATALOG)
             .filterNot { deletionKey(it) in deletedKeys }
 
         val succeeded = (regularResults + channelResults + matureResults).any { it.second.isSuccess } ||
@@ -1203,9 +1756,9 @@ fun CinemoraRoot() {
                 val channelResults = channelSources.map { source ->
                     async { source.name to fetchPlaylistEntries(source) }
                 }.awaitAll()
-                // The private shelf is for non-explicit mature material only.
+                // Private sources can contain all maturity levels and stay behind the PIN-protected shelf.
                 val adultResults = adultSources.map { source ->
-                    async { source.name to fetchPlaylistEntries(source, includeExplicit = false) }
+                    async { source.name to fetchPlaylistEntries(source, includeExplicit = true) }
                 }.awaitAll()
                 val commons = async { loadWikimediaPublicDomainFilms() }.await()
                 FullCatalogLoad(results, channelResults, adultResults, commons.items, commons.diagnostic)
@@ -1262,6 +1815,7 @@ fun CinemoraRoot() {
             }.filterNot { deletionKey(it) in deletedCatalogKeys }
             adultCatalog = mergeCatalogEntries(
                 adultCatalog,
+                SAPPHIC_FREE_CATALOG,
                 loadResult.adultResults.filter { it.second.isSuccess }
                     .flatMap { it.second.getOrDefault(emptyList()) }
             ).filter { entry ->
@@ -1511,11 +2065,12 @@ private fun CinemoraHomeScreen(
     exportMessage: String?,
     onPlayCatalog: (CatalogEntry) -> Unit
 ) {
+    var showDirectTester by rememberSaveable { mutableStateOf(false) }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Column(
             Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp).padding(top = 24.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+                .padding(horizontal = 18.dp).padding(top = 18.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1524,30 +2079,71 @@ private fun CinemoraHomeScreen(
                     Text("عالمك السينمائي بلا حدود", color = Muted, fontSize = 12.sp)
                 }
                 Spacer(Modifier.weight(1f))
+                TextButton(onClick = { showDirectTester = !showDirectTester }) {
+                    Text(if (showDirectTester) "إخفاء الاختبار" else "اختبار رابط",
+                        color = Gold, fontSize = 11.sp)
+                }
                 Surface(color = Color(0xFF29251E), shape = RoundedCornerShape(50.dp)) {
-                    Text("0.6.0 • تطوير", color = Gold, fontSize = 10.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                    Text("0.6.6 • تجربة", color = Gold, fontSize = 10.sp,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp))
                 }
             }
+
+            if (showDirectTester) {
+                Card(
+                    Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Panel)
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text("اختبار رابط تملك حق الوصول إليه", color = Ivory,
+                            fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text("يدعم المشغّل روابط MP4 وHLS وDASH المباشرة المتوافقة.",
+                            color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
+                        OutlinedTextField(
+                            value = streamUrl, onValueChange = onStreamUrlChange,
+                            modifier = Modifier.fillMaxWidth(), singleLine = true,
+                            label = { Text("رابط الفيديو أو البث") },
+                            placeholder = { Text("https://example.com/video.mp4") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Ivory, unfocusedTextColor = Ivory,
+                                focusedBorderColor = Gold, unfocusedBorderColor = Border,
+                                focusedLabelColor = Gold, cursorColor = Gold
+                            ),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        if (validationMessage != null) {
+                            Text(validationMessage, color = Color(0xFFFF8F86), fontSize = 11.sp)
+                        }
+                        Button(
+                            onClick = onPlay,
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
+                        ) { Text("فتح المشغّل", fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+
             Box(
-                Modifier.fillMaxWidth().height(208.dp).clip(RoundedCornerShape(24.dp))
+                Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(20.dp))
                     .background(Brush.linearGradient(listOf(
                         Color(0xFF3B2D1D), Color(0xFF211C20), Color(0xFF101117)
-                    ))).padding(22.dp)
+                    ))).padding(18.dp)
             ) {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-                    Surface(color = Color(0x33D8B77A), shape = RoundedCornerShape(50.dp)) {
-                        Text("مساحتك لاكتشاف السينما", color = Gold, fontSize = 11.sp,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Text("كل الأنواع.\\nكل الحكايات.", color = Ivory, fontSize = 30.sp,
-                            lineHeight = 38.sp, fontWeight = FontWeight.Bold)
-                        Text("FILMS • SERIES • OPEN CINEMA", color = Gold,
-                            fontSize = 10.sp, letterSpacing = 1.3.sp)
+                    Text("مساحة اكتشاف واحدة", color = Gold, fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("أفلام ومسلسلات\nوسينما Vintage", color = Ivory,
+                            fontSize = 23.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold)
+                        Text("استكشف • شاهد • احفظ", color = Gold,
+                            fontSize = 10.sp, letterSpacing = 1.1.sp)
                     }
                 }
             }
+
             CatalogSection(
                 items = catalogItems,
                 newItems = newCatalogItems,
@@ -1579,48 +2175,13 @@ private fun CinemoraHomeScreen(
                 onPlay = onPlayCatalog
             )
 
-            Card(
-                Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = Panel)
-            ) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("اختبر المشغّل برابط تملك حق الوصول إليه",
-                        color = Ivory, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text("يمكنك تجربة رابط MP4 أو HLS أو DASH مباشر داخل مشغّل سينيمورا.",
-                        color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
-                    OutlinedTextField(
-                        value = streamUrl, onValueChange = onStreamUrlChange,
-                        modifier = Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text("رابط الفيديو أو البث") },
-                        placeholder = { Text("https://example.com/video.mp4") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Ivory, unfocusedTextColor = Ivory,
-                            focusedBorderColor = Gold, unfocusedBorderColor = Border,
-                            focusedLabelColor = Gold, cursorColor = Gold
-                        ),
-                        shape = RoundedCornerShape(14.dp)
-                    )
-                    if (validationMessage != null) {
-                        Text(validationMessage, color = Color(0xFFFF8F86), fontSize = 12.sp)
-                    }
-                    Button(
-                        onClick = onPlay,
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
-                    ) {
-                        Text("فتح المشغّل", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
             Text("CINEMORA  •  MADE FOR THE BIG MOMENTS", color = Color(0xFF77746E),
                 fontSize = 9.sp, letterSpacing = 1.1.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth())
         }
     }
 }
+
 
 @Composable
 private fun CatalogSection(
@@ -1662,8 +2223,11 @@ private fun CatalogSection(
     var page by rememberSaveable { mutableIntStateOf(0) }
     var playlistUrl by rememberSaveable { mutableStateOf("") }
     var playlistMessage by rememberSaveable { mutableStateOf<String?>(null) }
-    var showChannelsSection by rememberSaveable { mutableStateOf(false) }
     var showPrivateSection by remember { mutableStateOf(false) }
+    var categoryMenuExpanded by remember { mutableStateOf(false) }
+    var countryMenuExpanded by remember { mutableStateOf(false) }
+    var statusMenuExpanded by remember { mutableStateOf(false) }
+    var moreMenuExpanded by remember { mutableStateOf(false) }
     var showPrivateGate by rememberSaveable { mutableStateOf(false) }
     var enteredPrivatePin by rememberSaveable { mutableStateOf("") }
     var privatePinError by rememberSaveable { mutableStateOf<String?>(null) }
@@ -1679,12 +2243,22 @@ private fun CatalogSection(
 
     LaunchedEffect(selectedShelf) {
         countryFilter = "كل الدول"
+        categoryFilter = "كل التصنيفات"
+        statusFilter = "كل الحالات"
+        typeFilter = when (selectedShelf) {
+            "الأفلام", "Vintage 18+" -> "أفلام"
+            "المسلسلات" -> "مسلسلات"
+            else -> "الكل"
+        }
+        page = 0
     }
 
     val shelfItems = when (selectedShelf) {
+        "إدارة M3U" -> emptyList()
         "القائمة الجديدة" -> newItems
         "الأفلام" -> items.filter { it.contentType == "فيلم" }
         "المسلسلات" -> items.filter { it.contentType == "مسلسل" }
+        "Vintage 18+" -> items.filter { matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY) }
         "القنوات" -> channels
         "القسم الخاص" -> if (showPrivateSection) privateItems else emptyList()
         else -> items
@@ -1706,14 +2280,15 @@ private fun CatalogSection(
         "أفلام الحروب",
         "الغرب الأمريكي",
         "الأعمال الناضجة +18",
-        VINTAGE_MATURE_CATEGORY
+        "Lesbian / Sapphic",
+        "Lesbian +18"
     )
-    val categories = remember(shelfItems) {
+    val categories = remember(shelfItems, selectedShelf) {
         val available = (shelfItems.map { it.category }.filter {
-            it.isNotBlank() && it != "متنوع"
+            it.isNotBlank() && it != "متنوع" && it != VINTAGE_MATURE_CATEGORY
         } + cinematicSections).distinct()
-        listOf("الأعمال الناضجة +18", VINTAGE_MATURE_CATEGORY) +
-            available.filterNot { it == "الأعمال الناضجة +18" || it == VINTAGE_MATURE_CATEGORY }.sorted()
+        listOf("الأعمال الناضجة +18") +
+            available.filterNot { it == "الأعمال الناضجة +18" }.sorted()
     }
     val statusSnapshot = playbackStatuses.toMap()
     val statusCounts = Triple(
@@ -1751,29 +2326,128 @@ private fun CatalogSection(
         page = 0
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text("CINEMORA", color = Gold, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
-                Text("عالم الأفلام والمسلسلات", color = Ivory, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val primaryShelves = listOf("المكتبة", "الأفلام", "المسلسلات", "Vintage 18+")
+        if (selectedShelf in primaryShelves) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box {
+                    TextButton(
+                        onClick = { moreMenuExpanded = true },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Text("المزيد  ▾", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    DropdownMenu(
+                        expanded = moreMenuExpanded,
+                        onDismissRequest = { moreMenuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("التلفزيون") },
+                            onClick = {
+                                selectedShelf = "القنوات"
+                                page = 0
+                                moreMenuExpanded = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("إدارة قوائم M3U") },
+                            onClick = {
+                                selectedShelf = "إدارة M3U"
+                                page = 0
+                                moreMenuExpanded = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("وصل حديثاً") },
+                            onClick = {
+                                selectedShelf = "القائمة الجديدة"
+                                page = 0
+                                moreMenuExpanded = false
+                            }
+                        )
+                        if (!showPrivateSection) {
+                            DropdownMenuItem(
+                                text = { Text("المكتبة الخاصة  🔒") },
+                                onClick = {
+                                    enteredPrivatePin = ""
+                                    privatePinError = null
+                                    showPrivateGate = true
+                                    moreMenuExpanded = false
+                                }
+                            )
+                        } else {
+                            DropdownMenuItem(
+                                text = { Text("قفل المكتبة الخاصة") },
+                                onClick = {
+                                    showPrivateSection = false
+                                    if (selectedShelf == "القسم الخاص") selectedShelf = "المكتبة"
+                                    moreMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+                ScrollableTabRow(
+                    selectedTabIndex = primaryShelves.indexOf(selectedShelf),
+                    modifier = Modifier.weight(1f),
+                    containerColor = Ink,
+                    contentColor = Gold,
+                    edgePadding = 2.dp
+                ) {
+                    primaryShelves.forEach { tab ->
+                        Tab(
+                            selected = selectedShelf == tab,
+                            onClick = {
+                                selectedShelf = tab
+                                page = 0
+                                typeFilter = when (tab) {
+                                    "الأفلام", "Vintage 18+" -> "أفلام"
+                                    "المسلسلات" -> "مسلسلات"
+                                    else -> "الكل"
+                                }
+                            },
+                            text = { Text(tab, fontSize = 12.sp, maxLines = 1) }
+                        )
+                    }
+                }
             }
-            Text("🎞", color = Gold, fontSize = 30.sp)
+        } else {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        when (selectedShelf) {
+                            "القنوات" -> "التلفزيون"
+                            "القائمة الجديدة" -> "وصل حديثاً"
+                            "إدارة M3U" -> "إدارة قوائم M3U"
+                            "القسم الخاص" -> "المكتبة الخاصة"
+                            else -> selectedShelf
+                        },
+                        color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold
+                    )
+                    Text("مساحة مستقلة لإدارة هذا القسم.", color = Muted, fontSize = 10.sp)
+                }
+                TextButton(onClick = { selectedShelf = "المكتبة"; page = 0 }) {
+                    Text("العودة للمكتبة", color = Gold, fontSize = 11.sp)
+                }
+            }
         }
-        Text("مكتبتك السينمائية: أفلام ومسلسلات وقنوات، مع قوائم قابلة للإضافة والحذف واختبار التشغيل.",
-            color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            SummaryPill("أفلام " + items.count { it.contentType == "فيلم" })
-            SummaryPill("مسلسلات " + items.count { it.contentType == "مسلسل" })
-            SummaryPill("+18 " + items.count { isConfirmed18Rating(it.ageRating) && !isExplicitAdultMetadata(it.title, it.category) })
-            SummaryPill("جديد " + newItems.size)
-            if (showChannelsSection) SummaryPill("قنوات " + channels.size)
+
+        if (selectedShelf in primaryShelves) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                SummaryPill("أفلام " + items.count { it.contentType == "فيلم" })
+                SummaryPill("مسلسلات " + items.count { it.contentType == "مسلسل" })
+                SummaryPill("Vintage " + items.count { matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY) })
+                SummaryPill("جديد " + newItems.size)
+            }
         }
 
         val featuredEntry = items.firstOrNull()
@@ -1781,30 +2455,9 @@ private fun CatalogSection(
             FeaturedCatalogCard(entry = featuredEntry, onPlay = onPlay)
         }
 
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            (listOf("المكتبة", "الأفلام", "المسلسلات", "القائمة الجديدة") +
-                (if (showChannelsSection) listOf("القنوات") else emptyList()) +
-                (if (showPrivateSection) listOf("القسم الخاص") else emptyList())).forEach { tab ->
-                FilterChip(
-                    selected = selectedShelf == tab,
-                    onClick = {
-                        selectedShelf = tab
-                        page = 0
-                        typeFilter = when (tab) {
-                            "الأفلام" -> "أفلام"
-                            "المسلسلات" -> "مسلسلات"
-                            else -> "الكل"
-                        }
-                    },
-                    label = { Text(tab) }
-                )
-            }
-        }
         if (selectedShelf == "الأفلام" || selectedShelf == "المكتبة" ||
-            selectedShelf == "المسلسلات" || selectedShelf == "القسم الخاص") {
+            selectedShelf == "المسلسلات" || selectedShelf == "Vintage 18+" ||
+            selectedShelf == "القسم الخاص") {
             Card(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -1818,116 +2471,112 @@ private fun CatalogSection(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("اكتشف واختر", color = Gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text("تصفّح هذه المكتبة", color = Gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.weight(1f))
                         Text(shelfItems.size.toString() + " عنوان", color = Muted, fontSize = 10.sp)
                     }
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it; page = 0 },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("ابحث بالعنوان أو السنة أو اللغة") },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Ivory, unfocusedTextColor = Ivory,
-                    focusedBorderColor = Gold, unfocusedBorderColor = Border,
-                    focusedLabelColor = Gold, cursorColor = Gold
-                ),
-                shape = RoundedCornerShape(14.dp)
-            )
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf("الكل", "أفلام", "مسلسلات").forEach { option ->
-                    FilterChip(
-                        selected = typeFilter == option,
-                        onClick = { typeFilter = option; page = 0 },
-                        label = { Text(option) }
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it; page = 0 },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("ابحث بالاسم أو السنة أو الدولة") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Ivory, unfocusedTextColor = Ivory,
+                            focusedBorderColor = Gold, unfocusedBorderColor = Border,
+                            focusedLabelColor = Gold, cursorColor = Gold
+                        ),
+                        shape = RoundedCornerShape(12.dp)
                     )
-                }
-            }
-            if (categories.isNotEmpty()) {
-                Text("التصنيف", color = Ivory, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = categoryFilter == "كل التصنيفات",
-                        onClick = { categoryFilter = "كل التصنيفات"; page = 0 },
-                        label = { Text("كل التصنيفات") }
-                    )
-                    categories.forEach { category ->
-                        FilterChip(
-                            selected = categoryFilter == category,
-                            onClick = { categoryFilter = category; page = 0 },
-                            label = {
-                                val count = shelfItems.count { matchesCinematicSection(it, category) }
-                                Text(if (category in cinematicSections) "$category ($count)" else category)
+                    val availableCountries = shelfItems.mapNotNull { it.country?.takeIf(String::isNotBlank) }
+                        .distinct().sorted()
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (selectedShelf != "Vintage 18+") {
+                            Box(Modifier.weight(1.15f)) {
+                                OutlinedButton(
+                                    onClick = { categoryMenuExpanded = true },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 8.dp)
+                                ) { Text("التصنيف", fontSize = 10.sp, maxLines = 1) }
+                                DropdownMenu(
+                                    expanded = categoryMenuExpanded,
+                                    onDismissRequest = { categoryMenuExpanded = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("كل التصنيفات") },
+                                        onClick = { categoryFilter = "كل التصنيفات"; categoryMenuExpanded = false; page = 0 }
+                                    )
+                                    categories.forEach { category ->
+                                        val count = shelfItems.count { matchesCinematicSection(it, category) }
+                                        DropdownMenuItem(
+                                            text = { Text(category + " (" + count + ")", fontSize = 12.sp) },
+                                            onClick = { categoryFilter = category; categoryMenuExpanded = false; page = 0 }
+                                        )
+                                    }
+                                }
                             }
-                        )
+                        }
+                        if (availableCountries.isNotEmpty()) {
+                            Box(Modifier.weight(1f)) {
+                                OutlinedButton(
+                                    onClick = { countryMenuExpanded = true },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 8.dp)
+                                ) { Text(if (countryFilter == "كل الدول") "الدولة" else countryFilter, fontSize = 10.sp, maxLines = 1) }
+                                DropdownMenu(
+                                    expanded = countryMenuExpanded,
+                                    onDismissRequest = { countryMenuExpanded = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("كل الدول") },
+                                        onClick = { countryFilter = "كل الدول"; countryMenuExpanded = false; page = 0 }
+                                    )
+                                    availableCountries.forEach { country ->
+                                        val count = shelfItems.count { it.country == country }
+                                        DropdownMenuItem(
+                                            text = { Text(country + " (" + count + ")") },
+                                            onClick = { countryFilter = country; countryMenuExpanded = false; page = 0 }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Box(Modifier.weight(1f)) {
+                            OutlinedButton(
+                                onClick = { statusMenuExpanded = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 8.dp)
+                            ) { Text(if (statusFilter == "كل الحالات") "حالة التشغيل" else statusFilter, fontSize = 10.sp, maxLines = 1) }
+                            DropdownMenu(
+                                expanded = statusMenuExpanded,
+                                onDismissRequest = { statusMenuExpanded = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("كل الحالات") },
+                                    onClick = { statusFilter = "كل الحالات"; statusMenuExpanded = false; page = 0 }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("يعمل " + statusCounts.first) },
+                                    onClick = { statusFilter = "يعمل"; statusMenuExpanded = false; page = 0 }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("لم يُختبر " + statusCounts.third) },
+                                    onClick = { statusFilter = "لم يُختبر"; statusMenuExpanded = false; page = 0 }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("لا يعمل " + statusCounts.second) },
+                                    onClick = { statusFilter = "لا يعمل"; statusMenuExpanded = false; page = 0 }
+                                )
+                            }
+                        }
                     }
-                }
-            }
-            val availableCountries = shelfItems.mapNotNull { it.country?.takeIf(String::isNotBlank) }
-                .distinct().sorted()
-            if (availableCountries.isNotEmpty()) {
-                Text("الدولة", color = Ivory, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = countryFilter == "كل الدول",
-                        onClick = { countryFilter = "كل الدول"; page = 0 },
-                        label = { Text("كل الدول") }
-                    )
-                    availableCountries.forEach { country ->
-                        FilterChip(
-                            selected = countryFilter == country,
-                            onClick = { countryFilter = country; page = 0 },
-                            label = { Text(country + " (" + shelfItems.count { it.country == country } + ")") }
-                        )
-                    }
-                }
-            }
 
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = {
-                    showChannelsSection = !showChannelsSection
-                    if (showChannelsSection) selectedShelf = "القنوات"
-                    else if (selectedShelf == "القنوات") selectedShelf = "المكتبة"
-                },
-                modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
-            ) { Text(if (showChannelsSection) "إخفاء القنوات" else "إظهار القنوات") }
-            if (!showPrivateSection) {
-                OutlinedButton(
-                    onClick = {
-                        enteredPrivatePin = ""
-                        privatePinError = null
-                        showPrivateGate = true
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
-                ) { Text("فتح القسم الخاص 🔒") }
-            } else {
-                OutlinedButton(
-                    onClick = {
-                        showPrivateSection = false
-                        if (selectedShelf == "القسم الخاص") selectedShelf = "المكتبة"
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFFA39A))
-                ) { Text("إخفاء القسم الخاص") }
-            }
-        }
-
         Button(
             onClick = onLoad,
             enabled = !isLoading,
@@ -1952,16 +2601,16 @@ private fun CatalogSection(
             Text("جارٍ تجهيز روابط التشغيل داخل المشغّل…", color = Gold, fontSize = 12.sp)
         }
 
-        if (selectedShelf == "القائمة الجديدة") {
+        if (selectedShelf == "إدارة M3U") {
             Card(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = Panel)
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("القائمة الجديدة", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text("إدارة قوائم M3U للأفلام", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Text(
-                        "تظهر هنا العناوين التي اكتُشفت في آخر تحديث، منفصلة عن المكتبة الأساسية.",
+                        "أضف قوائم الأفلام واحذفها أو حدّثها هنا. تبقى هذه الأدوات منفصلة عن تصفح الأفلام والعناوين الجديدة.",
                         color = Muted, fontSize = 11.sp, lineHeight = 17.sp
                     )
                     OutlinedTextField(
@@ -1992,7 +2641,7 @@ private fun CatalogSection(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
-                    ) { Text("إضافة إلى القائمة الجديدة") }
+                    ) { Text("إضافة قائمة أفلام M3U") }
                     if (playlistMessage != null) {
                         Text(playlistMessage.orEmpty(), color = Gold, fontSize = 11.sp, lineHeight = 17.sp)
                     }
@@ -2006,16 +2655,6 @@ private fun CatalogSection(
                         urls = customPlaylistUrls,
                         onRemove = onRemovePlaylist
                     )
-                    if (newItems.isNotEmpty()) {
-                        Button(
-                            onClick = onClearNewItems,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF292A31), contentColor = Gold
-                            )
-                        ) { Text("مسح شارة الجديد بعد مراجعة القائمة") }
-                    }
                 }
             }
         }
@@ -2082,9 +2721,15 @@ private fun CatalogSection(
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text("المكتبة الخاصة", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Text(
-                        "أضف قائمة M3U خاصة تملك حق الوصول إليها. تبقى هذه القائمة منفصلة عن البحث والمكتبة العامة، ويُقفل هذا التبويب عند إعادة فتح التطبيق.",
+                        "قوائم مخفية خلف رمز الدخول. يمكنك إضافة محتوى Lesbian / Sapphic بجميع التصنيفات العمرية؛ لن يظهر في المكتبة العامة أو نتائجها.",
                         color = Muted, fontSize = 11.sp, lineHeight = 17.sp
                     )
+                    Text(
+                        "أفلام مجانية منشورة من قنوات أصحاب الحقوق، تعمل داخل مشغّل Cinemora. لا تحتاج إلى اشتراك؛ قد تظهر إعلانات YouTube وقد تختلف الإتاحة حسب البلد.",
+                        color = Muted, fontSize = 11.sp, lineHeight = 17.sp
+                    )
+                    Text("المضاف حالياً: ONE FOUR THREE • Time Was • The Truth About Jane",
+                        color = Gold, fontSize = 11.sp, lineHeight = 17.sp)
                     OutlinedTextField(
                         value = playlistUrl,
                         onValueChange = { playlistUrl = it; playlistMessage = null },
@@ -2182,16 +2827,25 @@ private fun CatalogSection(
         if (exportMessage != null) {
             Text(exportMessage, color = Gold, fontSize = 11.sp)
         }
-        if (shelfItems.isEmpty()) {
+        if (selectedShelf != "إدارة M3U" && shelfItems.isEmpty()) {
             Text(
                 when (selectedShelf) {
                     "القنوات" -> "لا توجد قنوات في هذا التبويب بعد. حدّث قائمة IPTV أو أضف قائمة قنوات خاصة بك."
                     "القسم الخاص" -> "القسم الخاص فارغ. أضف قائمة M3U تملك حق استخدامها ثم حدّث المصادر."
+                    "Vintage 18+" -> "لا توجد عناوين Vintage في هذه المكتبة حالياً. لا نضيف إلى هذا القسم إلا عملاً يحمل تصنيفاً عمرياً محلياً موثقاً ومصدراً مسجلاً."
                     else -> "حمّل المصادر لعرض الأعمال المتاحة."
                 },
                 color = Muted, fontSize = 12.sp
             )
-        } else {
+        } else if (selectedShelf != "إدارة M3U") {
+            if (selectedShelf == "القائمة الجديدة" && newItems.isNotEmpty()) {
+                OutlinedButton(
+                    onClick = onClearNewItems,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Border)
+                ) { Text("إخفاء العناوين الجديدة بعد مراجعتها") }
+            }
             OutlinedButton(
                 onClick = { onExportM3u(filtered) },
                 modifier = Modifier.fillMaxWidth(),
@@ -2210,30 +2864,8 @@ private fun CatalogSection(
                     color = Gold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
                 )
             }
-            Text("حالة التشغيل", color = Ivory, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        Text("«يعمل» تعني أن مشغل هذا الهاتف عرض الصورة وتقدم الزمن في آخر اختبار؛ وقد يتغير توفر الرابط لاحقاً.",
-            color = Muted, fontSize = 10.sp, lineHeight = 16.sp)
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                listOf("كل الحالات", "يعمل", "لم يُختبر", "لا يعمل").forEach { value ->
-                    FilterChip(
-                        selected = statusFilter == value,
-                        onClick = { statusFilter = value; page = 0 },
-                        label = {
-                            Text(
-                                when (value) {
-                                    "يعمل" -> value + " " + statusCounts.first
-                                    "لا يعمل" -> value + " " + statusCounts.second
-                                    "لم يُختبر" -> value + " " + statusCounts.third
-                                    else -> value
-                                }
-                            )
-                        }
-                    )
-                }
-            }
+            Text("حالة التشغيل مبنية على آخر اختبار لهذا الرابط على جهازك، وقد تتغير لاحقاً.",
+                color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
             Text(
                 "النتائج: " + filtered.size + " • الصفحة " + (currentPage + 1) + " من " + pages,
                 color = Muted, fontSize = 11.sp
@@ -2242,6 +2874,8 @@ private fun CatalogSection(
                 Text(
                     if (selectedShelf == "القائمة الجديدة" && newItems.isEmpty())
                         "لا توجد إضافات جديدة الآن. أضف قائمة مرخّصة أو حدّث المصادر."
+                    else if (selectedShelf == "Vintage 18+")
+                        "لا توجد عناوين Vintage مطابقة للفلاتر الحالية. يعرض هذا القسم فقط الأعمال ذات التصنيف العمري المحلي الموثق والمصدر المسجل."
                     else if (categoryFilter == "الأعمال الناضجة +18")
                         "لم نعثر بعد على عناوين لها رابط تشغيل في المكتبة ومطابقة مؤكدة مع تصنيف M18 أو 18+. سيبقى هذا القسم منفصلاً ولن نملأه بعناوين أو روابط غير متحققة."
                     else "لا توجد نتائج تطابق البحث أو التصنيفات وحالة التشغيل.",

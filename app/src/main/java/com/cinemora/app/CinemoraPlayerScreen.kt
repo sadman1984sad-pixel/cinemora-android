@@ -52,7 +52,23 @@ private fun extractSupportedProviderPage(rawUrl: String?): String? {
     val value = rawUrl?.takeIf { it.startsWith("https://") } ?: return null
     val uri = runCatching { Uri.parse(value) }.getOrNull() ?: return null
     val host = uri.host.orEmpty().lowercase(Locale.ROOT)
-    return value.takeIf { host == "rtve.es" || host.endsWith(".rtve.es") }
+    return value.takeIf {
+        host == "rtve.es" || host.endsWith(".rtve.es") ||
+            host == "watch.plex.tv" ||
+            host == "flickermagazine.art" || host.endsWith(".flickermagazine.art") ||
+            host == "omlhq.com" || host.endsWith(".omlhq.com")
+    }
+}
+private fun providerDisplayName(rawUrl: String?): String {
+    val host = runCatching { Uri.parse(rawUrl.orEmpty()).host.orEmpty().lowercase(Locale.ROOT) }
+        .getOrDefault("")
+    return when {
+        host == "rtve.es" || host.endsWith(".rtve.es") -> "RTVE Play"
+        host == "watch.plex.tv" -> "Plex"
+        host == "flickermagazine.art" || host.endsWith(".flickermagazine.art") -> "Flicker"
+        host == "omlhq.com" || host.endsWith(".omlhq.com") -> "OML"
+        else -> "المنصة الأصلية"
+    }
 }
 
 private fun extractYouTubeVideoId(rawUrl: String?): String? {
@@ -215,6 +231,8 @@ private fun CinemoraYouTubeSurface(
                 settings.setSupportZoom(false)
                 webChromeClient = WebChromeClient()
                 webViewClient = WebViewClient()
+                CookieManager.getInstance().setAcceptCookie(true)
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                 addJavascriptInterface(object {
                     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -230,8 +248,10 @@ private fun CinemoraYouTubeSurface(
                 }, "CinemoraBridge")
                 webViewRef.value = this
                 loadDataWithBaseURL(
-                    "https://www.youtube.com",
-                    youtubeEmbedHtml(videoId),
+                    // Identify the embedding Android app using its actual package ID.
+                    // The preview build has a distinct applicationId suffix.
+                    "https://" + viewContext.packageName + "/",
+                    youtubeEmbedHtml(videoId, "https://" + viewContext.packageName),
                     "text/html",
                     "UTF-8",
                     null
@@ -245,11 +265,12 @@ private fun CinemoraYouTubeSurface(
     )
 }
 
-private fun youtubeEmbedHtml(videoId: String): String = """
+private fun youtubeEmbedHtml(videoId: String, appOrigin: String): String = """
 <!doctype html>
 <html>
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <style>
 html,body,#player{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}
 </style>
@@ -263,12 +284,13 @@ function onYouTubeIframeAPIReady() {
     width:'100%',
     height:'100%',
     videoId:'$videoId',
-    playerVars:{autoplay:1,controls:1,fs:0,playsinline:1,rel:0,iv_load_policy:3},
+    playerVars:{autoplay:0,controls:1,fs:1,playsinline:1,rel:0,iv_load_policy:3,origin:'$appOrigin'},
     events:{
       'onStateChange':function(event){
         if(event.data === YT.PlayerState.PLAYING){CinemoraBridge.onPlaying();}
       },
-      'onError':function(event){CinemoraBridge.onError(String(event.data));}
+      'onError':function(event){CinemoraBridge.onError(String(event.data));},
+      'onAutoplayBlocked':function(){CinemoraBridge.onError('AUTOPLAY_BLOCKED');}
     }
   });
 }
@@ -386,6 +408,9 @@ fun CinemoraPlayerScreen(
     }
     val providerPageUrl = remember(urls) {
         urls.firstNotNullOfOrNull(::extractSupportedProviderPage)
+    }
+    val providerName = remember(providerPageUrl) {
+        providerDisplayName(providerPageUrl)
     }
 
     val subtitleFilePicker = rememberLauncherForActivityResult(
@@ -723,18 +748,24 @@ fun CinemoraPlayerScreen(
                     onYouTubeError = { code ->
                         hasRenderedFirstFrame = false
                         isBuffering = false
-                        errorMessage = "تعذّر التضمين داخل التطبيق (YouTube $code). قد يتطلب الفيديو التحقق من العمر أو تسجيل الدخول؛ افتحه من YouTube الرسمي."
+                        errorMessage = when (code) {
+                            "152", "153" -> "رفض YouTube طلب المشغل لأن هوية الصفحة أو HTTP Referer لم تصلا بالشكل المطلوب. تم تحديث عنوان أصل المشغل؛ أعد المحاولة، وإذا استمر الخطأ فقد يمنع مالك الفيديو التضمين."
+                            "101", "150" -> "مالك الفيديو منع تشغيله داخل المشغلات المضمنة. افتحه من YouTube الرسمي."
+                            "100" -> "الفيديو محذوف أو خاص أو غير متاح."
+                            "AUTOPLAY_BLOCKED" -> "المتصفح منع التشغيل التلقائي؛ اضغط زر التشغيل داخل الفيديو."
+                            else -> "تعذّر التضمين داخل التطبيق (YouTube $code). قد يتطلب الفيديو التحقق من العمر أو تسجيل الدخول؛ افتحه من YouTube الرسمي."
+                        }
                         statusMessage = "تعذر تشغيل مصدر YouTube المضمن."
                         onPlaybackResult(false)
                     },
                     onProviderPageReady = {
                         isBuffering = false
                         errorMessage = null
-                        statusMessage = "فتحت صفحة RTVE Play الرسمية. اضغط تشغيل داخل مشغل الموقع؛ لم يُسجَّل التشغيل كاختبار ناجح تلقائياً."
+                        statusMessage = "فتحت صفحة " + providerName + " الرسمية. اضغط تشغيل داخل مشغل الموقع؛ لم يُسجَّل التشغيل كاختبار ناجح تلقائياً."
                     },
                     onProviderError = { detail ->
                         isBuffering = false
-                        errorMessage = "تعذّر فتح صفحة الأرشيف الرسمية: " + detail
+                        errorMessage = "تعذّر فتح صفحة " + providerName + ": " + detail
                         statusMessage = "قد تحتاج الصفحة إلى المتصفح الرسمي أو تكون مقيدة جغرافياً."
                     }
                 )
@@ -812,7 +843,7 @@ fun CinemoraPlayerScreen(
                         Text(
                             when {
                                 youtubeVideoId != null -> "مشغل YouTube الرسمي مضمّن داخل CINEMORA"
-                                providerPageUrl != null -> "صفحة RTVE Play الرسمية داخل CINEMORA"
+                                providerPageUrl != null -> "صفحة " + providerName + " داخل CINEMORA"
                                 else -> "تشغيل مباشر داخل تطبيق CINEMORA"
                             },
                             color = Color(0xFFAAA7A0),
@@ -842,18 +873,24 @@ fun CinemoraPlayerScreen(
                         onYouTubeError = { code ->
                             hasRenderedFirstFrame = false
                             isBuffering = false
-                            errorMessage = "تعذّر التضمين داخل التطبيق (YouTube $code). قد يتطلب الفيديو التحقق من العمر أو تسجيل الدخول؛ افتحه من YouTube الرسمي."
+                            errorMessage = when (code) {
+                            "152", "153" -> "رفض YouTube طلب المشغل لأن هوية الصفحة أو HTTP Referer لم تصلا بالشكل المطلوب. تم تحديث عنوان أصل المشغل؛ أعد المحاولة، وإذا استمر الخطأ فقد يمنع مالك الفيديو التضمين."
+                            "101", "150" -> "مالك الفيديو منع تشغيله داخل المشغلات المضمنة. افتحه من YouTube الرسمي."
+                            "100" -> "الفيديو محذوف أو خاص أو غير متاح."
+                            "AUTOPLAY_BLOCKED" -> "المتصفح منع التشغيل التلقائي؛ اضغط زر التشغيل داخل الفيديو."
+                            else -> "تعذّر التضمين داخل التطبيق (YouTube $code). قد يتطلب الفيديو التحقق من العمر أو تسجيل الدخول؛ افتحه من YouTube الرسمي."
+                        }
                             statusMessage = "تعذر تشغيل مصدر YouTube المضمن."
                             onPlaybackResult(false)
                         },
                         onProviderPageReady = {
                             isBuffering = false
                             errorMessage = null
-                            statusMessage = "فتحت صفحة RTVE Play الرسمية. اضغط تشغيل داخل مشغل الموقع؛ لم يُسجَّل التشغيل كاختبار ناجح تلقائياً."
+                            statusMessage = "فتحت صفحة " + providerName + " الرسمية. اضغط تشغيل داخل مشغل الموقع؛ لم يُسجَّل التشغيل كاختبار ناجح تلقائياً."
                         },
                         onProviderError = { detail ->
                             isBuffering = false
-                            errorMessage = "تعذّر فتح صفحة الأرشيف الرسمية: " + detail
+                            errorMessage = "تعذّر فتح صفحة " + providerName + ": " + detail
                             statusMessage = "قد تحتاج الصفحة إلى المتصفح الرسمي أو تكون مقيدة جغرافياً."
                         }
                     )
@@ -918,7 +955,7 @@ fun CinemoraPlayerScreen(
                     Text(
                         when {
                             youtubeVideoId != null -> "مصدر YouTube الرسمي"
-                            providerPageUrl != null -> "صفحة RTVE Play الرسمية"
+                            providerPageUrl != null -> "صفحة " + providerName
                             else -> "المصدر ${(currentSourceIndex + 1).coerceAtMost(urls.filter { it.startsWith("https://") || it.startsWith("http://") }.distinct().size.coerceAtLeast(1))} / ${urls.filter { it.startsWith("https://") || it.startsWith("http://") }.distinct().size.coerceAtLeast(1)}"
                         },
                         color = Color(0xFFAAA7A0),
@@ -976,7 +1013,7 @@ fun CinemoraPlayerScreen(
                                 ) {
                                     Text(
                                         if (youtubeVideoId != null) "فتح الفيلم في YouTube الرسمي"
-                                        else "فتح صفحة RTVE Play في المتصفح"
+                                        else "فتح صفحة " + providerName + " في المتصفح"
                                     )
                                 }
                             }
@@ -1050,7 +1087,7 @@ fun CinemoraPlayerScreen(
                     )
                 } else {
                     Text(
-                        "خيارات الترجمة، إن توفرت، تظهر داخل مشغل منصة RTVE الرسمية.",
+                        "خيارات الترجمة، إن توفرت، تظهر داخل مشغل المنصة.",
                         color = Color(0xFFAAA7A0), fontSize = 10.sp, lineHeight = 15.sp
                     )
                 }
