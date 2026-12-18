@@ -657,6 +657,24 @@ fun CinemoraRoot() {
             true
         }
     }
+    val removePlaylist: (String) -> Unit = { value ->
+        val updated = customPlaylistUrls.filterNot { it == value }
+        customPlaylistUrls = updated
+        playlistPrefs.edit().putStringSet("urls", updated.toSet()).apply()
+        loadCatalog()
+    }
+    val removeChannelPlaylist: (String) -> Unit = { value ->
+        val updated = channelPlaylistUrls.filterNot { it == value }
+        channelPlaylistUrls = updated
+        channelPrefs.edit().putStringSet("urls", updated.toSet()).apply()
+        loadCatalog()
+    }
+    val removeAdultPlaylist: (String) -> Unit = { value ->
+        val updated = adultPlaylistUrls.filterNot { it == value }
+        adultPlaylistUrls = updated
+        adultPrefs.edit().putStringSet("urls", updated.toSet()).apply()
+        loadCatalog()
+    }
     val setAdultPin: (String) -> Unit = { pin ->
         val hash = digestPin(pin)
         adultPinHash = hash
@@ -665,7 +683,12 @@ fun CinemoraRoot() {
 
     LaunchedEffect(Unit) {
         val lastRefresh = statusPrefs.getLong("last_catalog_refresh", 0L)
-        if (System.currentTimeMillis() - lastRefresh >= 24L * 60L * 60L * 1000L) {
+        // The catalogue itself is not cached in memory across app launches.
+        // Always load on a fresh process so the shelves do not appear empty
+        // when the previous successful refresh was less than 24 hours ago.
+        if (catalog.isEmpty() ||
+            System.currentTimeMillis() - lastRefresh >= 24L * 60L * 60L * 1000L
+        ) {
             loadCatalog()
         }
     }
@@ -715,6 +738,9 @@ fun CinemoraRoot() {
             customPlaylistCount = customPlaylistUrls.size,
             channelPlaylistCount = channelPlaylistUrls.size + CHANNEL_PLAYLIST_SOURCES.size,
             privatePlaylistCount = adultPlaylistUrls.size,
+            customPlaylistUrls = customPlaylistUrls,
+            channelPlaylistUrls = channelPlaylistUrls,
+            privatePlaylistUrls = adultPlaylistUrls,
             privatePinHash = adultPinHash,
             catalogLoading = loading,
             catalogError = catalogError,
@@ -723,6 +749,9 @@ fun CinemoraRoot() {
             onAddPlaylist = addPlaylist,
             onAddChannelPlaylist = addChannelPlaylist,
             onAddPrivatePlaylist = addAdultPlaylist,
+            onRemovePlaylist = removePlaylist,
+            onRemoveChannelPlaylist = removeChannelPlaylist,
+            onRemovePrivatePlaylist = removeAdultPlaylist,
             onSetPrivatePin = setAdultPin,
             onClearNewItems = {
                 newCatalogKeys = emptySet()
@@ -800,6 +829,9 @@ private fun CinemoraHomeScreen(
     customPlaylistCount: Int,
     channelPlaylistCount: Int,
     privatePlaylistCount: Int,
+    customPlaylistUrls: List<String>,
+    channelPlaylistUrls: List<String>,
+    privatePlaylistUrls: List<String>,
     privatePinHash: String,
     catalogLoading: Boolean,
     catalogError: String?,
@@ -808,6 +840,9 @@ private fun CinemoraHomeScreen(
     onAddPlaylist: (String) -> Boolean,
     onAddChannelPlaylist: (String) -> Boolean,
     onAddPrivatePlaylist: (String) -> Boolean,
+    onRemovePlaylist: (String) -> Unit,
+    onRemoveChannelPlaylist: (String) -> Unit,
+    onRemovePrivatePlaylist: (String) -> Unit,
     onSetPrivatePin: (String) -> Unit,
     onClearNewItems: () -> Unit,
     onDeleteCatalogItem: (CatalogEntry) -> Unit,
@@ -861,6 +896,9 @@ private fun CinemoraHomeScreen(
                 customPlaylistCount = customPlaylistCount,
                 channelPlaylistCount = channelPlaylistCount,
                 privatePlaylistCount = privatePlaylistCount,
+                customPlaylistUrls = customPlaylistUrls,
+                channelPlaylistUrls = channelPlaylistUrls,
+                privatePlaylistUrls = privatePlaylistUrls,
                 privatePinHash = privatePinHash,
                 isLoading = catalogLoading,
                 error = catalogError,
@@ -869,6 +907,9 @@ private fun CinemoraHomeScreen(
                 onAddPlaylist = onAddPlaylist,
                 onAddChannelPlaylist = onAddChannelPlaylist,
                 onAddPrivatePlaylist = onAddPrivatePlaylist,
+                onRemovePlaylist = onRemovePlaylist,
+                onRemoveChannelPlaylist = onRemoveChannelPlaylist,
+                onRemovePrivatePlaylist = onRemovePrivatePlaylist,
                 onSetPrivatePin = onSetPrivatePin,
                 onClearNewItems = onClearNewItems,
                 onDeleteItem = onDeleteCatalogItem,
@@ -930,6 +971,9 @@ private fun CatalogSection(
     customPlaylistCount: Int,
     channelPlaylistCount: Int,
     privatePlaylistCount: Int,
+    customPlaylistUrls: List<String>,
+    channelPlaylistUrls: List<String>,
+    privatePlaylistUrls: List<String>,
     privatePinHash: String,
     isLoading: Boolean,
     error: String?,
@@ -938,6 +982,9 @@ private fun CatalogSection(
     onAddPlaylist: (String) -> Boolean,
     onAddChannelPlaylist: (String) -> Boolean,
     onAddPrivatePlaylist: (String) -> Boolean,
+    onRemovePlaylist: (String) -> Unit,
+    onRemoveChannelPlaylist: (String) -> Unit,
+    onRemovePrivatePlaylist: (String) -> Unit,
     onSetPrivatePin: (String) -> Unit,
     onClearNewItems: () -> Unit,
     onDeleteItem: (CatalogEntry) -> Unit,
@@ -953,7 +1000,7 @@ private fun CatalogSection(
     var page by rememberSaveable { mutableIntStateOf(0) }
     var playlistUrl by rememberSaveable { mutableStateOf("") }
     var playlistMessage by rememberSaveable { mutableStateOf<String?>(null) }
-    var showChannelsSection by remember { mutableStateOf(false) }
+    var showChannelsSection by rememberSaveable { mutableStateOf(false) }
     var showPrivateSection by remember { mutableStateOf(false) }
     var showPrivateGate by rememberSaveable { mutableStateOf(false) }
     var enteredPrivatePin by rememberSaveable { mutableStateOf("") }
@@ -1124,6 +1171,11 @@ private fun CatalogSection(
                             " • أضف فقط قوائم تملك حق استخدامها أو يصرّح مصدرها بإعادة تشغيلها.",
                         color = Muted, fontSize = 10.sp, lineHeight = 16.sp
                     )
+                    SavedPlaylistsPanel(
+                        title = "إدارة قوائم الأفلام الإضافية",
+                        urls = customPlaylistUrls,
+                        onRemove = onRemovePlaylist
+                    )
                     if (newItems.isNotEmpty()) {
                         Button(
                             onClick = onClearNewItems,
@@ -1179,6 +1231,11 @@ private fun CatalogSection(
                     ) { Text("حفظ قائمة القنوات") }
                     Text("قوائم القنوات المحفوظة: " + channelPlaylistCount,
                         color = Muted, fontSize = 10.sp)
+                    SavedPlaylistsPanel(
+                        title = "إدارة قوائم القنوات المضافة",
+                        urls = channelPlaylistUrls,
+                        onRemove = onRemoveChannelPlaylist
+                    )
                     if (playlistMessage != null) {
                         Text(playlistMessage.orEmpty(), color = Gold, fontSize = 11.sp)
                     }
@@ -1227,6 +1284,11 @@ private fun CatalogSection(
                     ) { Text("حفظ القائمة الخاصة") }
                     Text("قوائمك الخاصة المحفوظة: " + privatePlaylistCount,
                         color = Muted, fontSize = 10.sp)
+                    SavedPlaylistsPanel(
+                        title = "إدارة القوائم الخاصة",
+                        urls = privatePlaylistUrls,
+                        onRemove = onRemovePrivatePlaylist
+                    )
                     if (playlistMessage != null) {
                         Text(playlistMessage.orEmpty(), color = Gold, fontSize = 11.sp)
                     }
@@ -1518,5 +1580,54 @@ private fun FormatPill(label: String) {
     Surface(color = Color(0xFF292A31), shape = RoundedCornerShape(12.dp)) {
         Text(label, color = Gold, textAlign = TextAlign.Center, fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+    }
+}
+
+
+@Composable
+private fun SavedPlaylistsPanel(
+    title: String,
+    urls: List<String>,
+    onRemove: (String) -> Unit
+) {
+    if (urls.isEmpty()) return
+
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF202127))
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(title + " • " + urls.size, color = Gold,
+                fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            urls.forEachIndexed { index, url ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text("قائمة " + (index + 1), color = Ivory,
+                            fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            Uri.parse(url).host.orEmpty().ifBlank { "مصدر محفوظ" },
+                            color = Muted, fontSize = 10.sp, maxLines = 1
+                        )
+                    }
+                    TextButton(onClick = { onRemove(url) }) {
+                        Text("حذف القائمة", color = Color(0xFFFF9B91), fontSize = 10.sp)
+                    }
+                }
+                if (index != urls.lastIndex) {
+                    Spacer(Modifier.fillMaxWidth().height(1.dp).background(Border))
+                }
+            }
+        }
     }
 }
