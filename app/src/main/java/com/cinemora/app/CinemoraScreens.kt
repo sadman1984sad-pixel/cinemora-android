@@ -313,6 +313,47 @@ private data class PlaylistSource(
     val categoryOverride: String? = null,
     val allowLicensedArchive: Boolean = false
 )
+private const val VINTAGE_MATURE_CATEGORY = "Vintage 18+ • السينما الناضجة الكلاسيكية"
+
+private val VINTAGE_MATURE_CATALOG = listOf(
+    CatalogEntry(
+        title = "Night Journey (1977) • 야행",
+        category = VINTAGE_MATURE_CATEGORY,
+        contentType = "فيلم",
+        language = "الكورية",
+        year = "1977",
+        logoUrl = "https://img.youtube.com/vi/DnrgRbIL6bY/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=DnrgRbIL6bY"),
+        source = "Korean Film Archive • قناة رسمية",
+        author = "Kim Soo-yong",
+        ageRating = "19+ (كوريا الجنوبية)"
+    ),
+    CatalogEntry(
+        title = "A Student Boarder (1966) • 하숙생",
+        category = VINTAGE_MATURE_CATEGORY,
+        contentType = "فيلم",
+        language = "الكورية",
+        year = "1966",
+        logoUrl = "https://img.youtube.com/vi/UmQfRqau3yg/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=UmQfRqau3yg"),
+        source = "Korean Film Archive • قناة رسمية",
+        author = "Jeong Jin-woo",
+        ageRating = "19+ (كوريا الجنوبية)"
+    ),
+    CatalogEntry(
+        title = "The Pollen of Flowers (1972) • 화분",
+        category = VINTAGE_MATURE_CATEGORY,
+        contentType = "فيلم",
+        language = "الكورية",
+        year = "1972",
+        logoUrl = "https://img.youtube.com/vi/jLvJBBHSRaw/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=jLvJBBHSRaw"),
+        source = "Korean Film Archive • قناة رسمية",
+        author = "Ha Gil-jong",
+        ageRating = "19+ (كوريا الجنوبية)"
+    )
+)
+
 private data class FullCatalogLoad(
     val regularResults: List<Pair<String, Result<List<CatalogEntry>>>>,
     val channelResults: List<Pair<String, Result<List<CatalogEntry>>>>,
@@ -730,10 +771,14 @@ private fun isConfirmed18Rating(value: String?): Boolean {
         ?.let { compact.removePrefix(it).trim(':', '(', ')') }
         ?: compact
     if (normalized.startsWith("x18")) return false
-    return normalized in setOf(
+    val is19Plus = Regex("""^(?:19(?:\+|plus|andover|yearsandover|$)|19\+\(.*)$""")
+        .containsMatchIn(normalized)
+    val koreanAdultRating = normalized.startsWith("청소년관람불가")
+    val isM18 = normalized.startsWith("m18")
+    return is19Plus || koreanAdultRating || isM18 || normalized in setOf(
         "18", "18+", "18plus", "18andover", "18yearsandover",
         "r18", "r18+", "r18plus", "restricted18", "restricted(r18+)",
-        "18certificate", "certificate18", "m18", "m18mature18"
+        "18certificate", "certificate18"
     )
 }
 
@@ -803,6 +848,10 @@ private fun matchesCinematicSection(entry: CatalogEntry, section: String): Boole
         }
         "الأعمال الناضجة +18" ->
             isConfirmed18Rating(entry.ageRating) &&
+                !isExplicitAdultMetadata(entry.title, entry.category)
+        VINTAGE_MATURE_CATEGORY ->
+            entry.category == VINTAGE_MATURE_CATEGORY &&
+                isConfirmed18Rating(entry.ageRating) &&
                 !isExplicitAdultMetadata(entry.title, entry.category)
         else -> entry.category == section
     }
@@ -962,7 +1011,7 @@ class CinemoraCatalogRefreshWorker(
 
         val previous = readCatalogCache(context) ?: PersistedCatalog(emptyList(), emptyList(), emptyList())
         val freshRegular = enrichWithImdaM18(
-            OPEN_FILM_CATALOG + commons.items +
+            OPEN_FILM_CATALOG + VINTAGE_MATURE_CATALOG + commons.items +
                 regularResults.filter { it.second.isSuccess }.flatMap { it.second.getOrDefault(emptyList()) },
             imdaRatings
         )
@@ -1599,14 +1648,15 @@ private fun CatalogSection(
         "أفلام قصيرة",
         "أفلام الحروب",
         "الغرب الأمريكي",
-        "الأعمال الناضجة +18"
+        "الأعمال الناضجة +18",
+        VINTAGE_MATURE_CATEGORY
     )
     val categories = remember(shelfItems) {
         val available = (shelfItems.map { it.category }.filter {
             it.isNotBlank() && it != "متنوع"
         } + cinematicSections).distinct()
-        listOf("الأعمال الناضجة +18") +
-            available.filterNot { it == "الأعمال الناضجة +18" }.sorted()
+        listOf("الأعمال الناضجة +18", VINTAGE_MATURE_CATEGORY) +
+            available.filterNot { it == "الأعمال الناضجة +18" || it == VINTAGE_MATURE_CATEGORY }.sorted()
     }
     val statusSnapshot = playbackStatuses.toMap()
     val statusCounts = Triple(
