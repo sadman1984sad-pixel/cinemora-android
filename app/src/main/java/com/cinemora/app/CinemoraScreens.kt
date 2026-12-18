@@ -145,7 +145,8 @@ private val SAPPHIC_FREE_CATALOG = listOf(
         language = null,
         year = "2024",
         logoUrl = null,
-        streamUrls = listOf("https://www.flickermagazine.art/watch-films/witchy-ways"),
+        logoUrl = "https://img.youtube.com/vi/gTUCVgmsmYg/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=gTUCVgmsmYg"),
         source = "Flicker • الفيلم كامل مجاني دون تسجيل • صفحة العرض الرسمية",
         author = "Jane Clark",
         country = "الولايات المتحدة"
@@ -157,7 +158,8 @@ private val SAPPHIC_FREE_CATALOG = listOf(
         language = null,
         year = "2018",
         logoUrl = null,
-        streamUrls = listOf("https://www.flickermagazine.art/watch-films/jules-of-light-and-dark"),
+        logoUrl = "https://img.youtube.com/vi/o7aiFFvdT24/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=o7aiFFvdT24"),
         source = "Flicker • الفيلم كامل مجاني دون تسجيل • صفحة العرض الرسمية",
         author = "Daniel Laabs",
         country = "الولايات المتحدة"
@@ -169,7 +171,8 @@ private val SAPPHIC_FREE_CATALOG = listOf(
         language = null,
         year = "2010",
         logoUrl = null,
-        streamUrls = listOf("https://www.flickermagazine.art/watch-films/elena-undone"),
+        logoUrl = "https://img.youtube.com/vi/sWdWZ4QLWqA/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=sWdWZ4QLWqA"),
         source = "Flicker • الفيلم كامل مجاني دون تسجيل • صفحة العرض الرسمية",
         author = "Nicole Conn",
         country = "الولايات المتحدة"
@@ -181,7 +184,8 @@ private val SAPPHIC_FREE_CATALOG = listOf(
         language = null,
         year = "2014",
         logoUrl = null,
-        streamUrls = listOf("https://www.flickermagazine.art/watch-films/happy-end"),
+        logoUrl = "https://img.youtube.com/vi/y8YTcURZzIw/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=y8YTcURZzIw"),
         source = "Flicker • الفيلم كامل مجاني دون تسجيل • صفحة العرض الرسمية",
         author = "Petra Clever",
         country = "ألمانيا"
@@ -393,6 +397,19 @@ private val SAPPHIC_FREE_CATALOG = listOf(
         streamUrls = listOf("https://watch.plex.tv/fr/movie/more-beautiful-for-having-been-broken-2019"),
         source = "Plex France • مشاهدة مجانية مع إعلانات • قد تتغير الإتاحة",
         author = "Nicole Conn"
+    ),
+
+    CatalogEntry(
+        title = "Hannah Free",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2009",
+        logoUrl = null,
+        streamUrls = listOf("https://omlhq.com/watch/films/hannah-free/"),
+        source = "OML • الفيلم الكامل مجاني • التوفر الإقليمي قد يختلف",
+        author = "Wendy Jo Carlton",
+        country = "الولايات المتحدة"
     ),
 
     // Short sapphic films are kept separate from full-length features.
