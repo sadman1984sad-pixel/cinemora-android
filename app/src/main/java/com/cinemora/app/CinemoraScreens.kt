@@ -1381,6 +1381,61 @@ private val OPEN_FILM_CATALOG = listOf(
         country = "كندا"
     ),
     CatalogEntry(
+        title = "Revry • أفلام وقنوات LGBTQ+ مجانية",
+        category = "LGBTQ+ • مكتبة وقنوات",
+        contentType = "مكتبة",
+        language = "الإنجليزية • محتوى دولي",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://www.revry.tv/watch-revry"),
+        source = "Revry • آلاف المواد المجانية المدعومة بالإعلانات وخمس قنوات مباشرة • التوفر يختلف حسب البلد",
+        country = "دولي • يتوفر عبر بعض شركاء البث في فرنسا"
+    ),
+    CatalogEntry(
+        title = "Quiver Distribution Movies • أفلام كاملة مجانية",
+        category = "سينما مستقلة • مكتبة موزع رسمي",
+        contentType = "مكتبة",
+        language = "الإنجليزية • عناوين مترجمة حسب الفيديو",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://www.youtube.com/@QuiverDistributionMovies"),
+        source = "Quiver Distribution • قناة YouTube موثقة للموزع • قوائم أفلام طويلة كاملة مجانية",
+        country = "الولايات المتحدة • دولي"
+    ),
+    CatalogEntry(
+        title = "FilmRise Movies • مكتبة أفلام مجانية",
+        category = "سينما مستقلة • مكتبة موزع رسمي",
+        contentType = "مكتبة",
+        language = "الإنجليزية • ترجمات CC بحسب الفيديو",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://www.youtube.com/@FilmRiseMovies"),
+        source = "FilmRise • قناة موثقة لموزع مرخص • أفلام كاملة مجانية مع الإعلانات",
+        country = "الولايات المتحدة • دولي"
+    ),
+    CatalogEntry(
+        title = "Mosfilm International • أفلام كلاسيكية مترجمة",
+        category = "كلاسيكيات السينما الروسية",
+        contentType = "مكتبة",
+        language = "الروسية • قنوات دولية بترجمات منها العربية",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://www.youtube.com/@Mosfilm_eng"),
+        source = "Mosfilm • قناة الاستوديو الرسمية • مكتبة أفلام كلاسيكية بترجمات متعددة",
+        country = "روسيا"
+    ),
+    CatalogEntry(
+        title = "BFI Replay • آلاف الأفلام الأرشيفية المجانية",
+        category = "أرشيف السينما البريطانية",
+        contentType = "مكتبة",
+        language = "الإنجليزية",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://replay.bfi.org.uk/"),
+        source = "BFI Replay • آلاف الأفلام والبرامج الأرشيفية مجاناً • بعض العناوين متاحة داخل المكتبات فقط",
+        country = "المملكة المتحدة • قيود إقليمية"
+    ),
+    CatalogEntry(
         title = "Plex • فهرس الأفلام المجانية",
         category = "مكتبات أفلام مجانية",
         contentType = "مكتبة",
