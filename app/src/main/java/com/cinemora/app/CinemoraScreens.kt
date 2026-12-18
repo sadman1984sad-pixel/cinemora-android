@@ -1712,7 +1712,7 @@ private fun CatalogSection(
         ) {
             SummaryPill("أفلام " + items.count { it.contentType == "فيلم" })
             SummaryPill("مسلسلات " + items.count { it.contentType == "مسلسل" })
-            SummaryPill("+18 " + items.count { it.category == "الأعمال الناضجة +18" })
+            SummaryPill("+18 " + items.count { isConfirmed18Rating(it.ageRating) && !isExplicitAdultMetadata(it.title, it.category) })
             SummaryPill("جديد " + newItems.size)
             if (showChannelsSection) SummaryPill("قنوات " + channels.size)
         }
