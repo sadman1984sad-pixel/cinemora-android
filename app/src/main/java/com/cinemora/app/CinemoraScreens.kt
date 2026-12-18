@@ -707,6 +707,17 @@ private val SAPPHIC_FREE_CATALOG = listOf(
         country = "تختلف الإتاحة حسب المنطقة"
     ),
     CatalogEntry(
+        title = "Lesflicks • أفلام قصيرة مجانية مختارة",
+        category = "Lesbian / Sapphic • مختارات مجانية",
+        contentType = "مكتبة",
+        language = "الإنجليزية • محتوى دولي",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://www.lesflicks.com/categories/free-to-watch"),
+        source = "Lesflicks • صفحة مجانية لعناوين مختارة دون اشتراك • المكتبة الكاملة مدفوعة",
+        country = "دولي • الإتاحة حسب حقوق العنوان"
+    ),
+    CatalogEntry(
         title = "Red Coral Universe • دليل 76 عنوان LGBTQ+",
         category = "LGBTQ+ • دليل مكتبة",
         contentType = "مكتبة",
