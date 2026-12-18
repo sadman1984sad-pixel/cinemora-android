@@ -426,6 +426,19 @@ fun CinemoraRoot() {
     var pendingExport by remember { mutableStateOf("") }
     var exportMessage by rememberSaveable { mutableStateOf<String?>(null) }
 
+    var streamUrl by rememberSaveable { mutableStateOf("") }
+    var selectedTitle by rememberSaveable { mutableStateOf("مصدر مباشر") }
+    var selectedUrls by remember { mutableStateOf(emptyList<String>()) }
+    var selectedDiagnostic by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedCatalogKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var resolvingCatalogItem by remember { mutableStateOf(false) }
+    var showPlayer by rememberSaveable { mutableStateOf(false) }
+    var validationMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    var catalog by remember { mutableStateOf(emptyList<CatalogEntry>()) }
+    var loading by remember { mutableStateOf(false) }
+    var catalogError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("audio/x-mpegurl")
     ) { uri ->
@@ -443,19 +456,6 @@ fun CinemoraRoot() {
             }
         }
     }
-
-    var streamUrl by rememberSaveable { mutableStateOf("") }
-    var selectedTitle by rememberSaveable { mutableStateOf("مصدر مباشر") }
-    var selectedUrls by remember { mutableStateOf(emptyList<String>()) }
-    var selectedDiagnostic by rememberSaveable { mutableStateOf<String?>(null) }
-    var selectedCatalogKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var resolvingCatalogItem by remember { mutableStateOf(false) }
-    var showPlayer by rememberSaveable { mutableStateOf(false) }
-    var validationMessage by rememberSaveable { mutableStateOf<String?>(null) }
-    var catalog by remember { mutableStateOf(emptyList<CatalogEntry>()) }
-    var loading by remember { mutableStateOf(false) }
-    var catalogError by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
 
     val loadCatalog: () -> Unit = {
         scope.launch {
@@ -608,7 +608,7 @@ fun CinemoraRoot() {
             onExportM3u = { entries ->
                 pendingExport = buildM3uExport(entries)
                 exportMessage = null
-                exportLauncher.launch("CINEMORA-$"+"{entries.size}-items.m3u")
+                exportLauncher.launch("CINEMORA-" + entries.size + "-items.m3u")
             },
             exportMessage = exportMessage,
             onPlayCatalog = { entry ->
@@ -644,8 +644,8 @@ private fun buildM3uExport(entries: List<CatalogEntry>): String = buildString {
         val safeGroup = entry.category.replace("\\", " ").replace("\"", "'")
             .replace("\r", " ").replace("\n", " ").trim()
         entry.streamUrls.distinct().forEachIndexed { index, url ->
-            val title = if (entry.streamUrls.size > 1) "$"+"safeTitle ($"+"{index + 1})" else safeTitle
-            appendLine("#EXTINF:-1 group-title=\"$"+"safeGroup\",$"+"title")
+            val title = if (entry.streamUrls.size > 1) safeTitle + " (" + (index + 1) + ")" else safeTitle
+            appendLine("#EXTINF:-1 group-title=\"" + safeGroup + "\"," + title)
             appendLine(url)
         }
     }
@@ -719,6 +719,9 @@ private fun CinemoraHomeScreen(
                 onLoad = onLoadCatalog,
                 onAddPlaylist = onAddPlaylist,
                 onClearNewItems = onClearNewItems,
+                onDeleteItem = onDeleteCatalogItem,
+                onExportM3u = onExportM3u,
+                exportMessage = exportMessage,
                 onPlay = onPlayCatalog
             )
 
