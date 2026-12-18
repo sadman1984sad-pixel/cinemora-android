@@ -807,8 +807,12 @@ private fun isConfirmed18Rating(value: String?): Boolean {
         .containsMatchIn(normalized)
     val koreanAdultRating = normalized.startsWith("청소년관람불가")
     val isM18 = normalized.startsWith("m18")
-    return is19Plus || koreanAdultRating || isM18 || normalized in setOf(
-        "18", "18+", "18plus", "18andover", "18yearsandover",
+    val is18Plus = normalized == "18" ||
+        normalized.startsWith("18+") ||
+        normalized.startsWith("18plus") ||
+        normalized.startsWith("18andover") ||
+        normalized.startsWith("18yearsandover")
+    return is19Plus || koreanAdultRating || isM18 || is18Plus || normalized in setOf(
         "r18", "r18+", "r18plus", "restricted18", "restricted(r18+)",
         "18certificate", "certificate18"
     )
