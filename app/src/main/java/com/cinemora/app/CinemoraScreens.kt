@@ -420,6 +420,31 @@ private val SAPPHIC_FREE_CATALOG = listOf(
         country = "كندا"
     ),
     CatalogEntry(
+        title = "A Date for Mad Mary",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2016",
+        logoUrl = "https://img.youtube.com/vi/LBau3QWKJpU/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=LBau3QWKJpU"),
+        source = "Wolfe Video • قناة رسمية • فيلم كامل مجاني",
+        author = "Darren Thornton",
+        country = "أيرلندا"
+    ),
+    CatalogEntry(
+        title = "All About E",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2015",
+        logoUrl = "https://img.youtube.com/vi/8OMpXn_KHQw/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=8OMpXn_KHQw"),
+        source = "Wolfe Video • قناة رسمية • فيلم كامل مجاني",
+        author = "Louise Wadley",
+        ageRating = "TV-MA",
+        country = "أستراليا"
+    ),
+    CatalogEntry(
         title = "Hannah Free",
         category = "Lesbian / Sapphic",
         contentType = "فيلم",
