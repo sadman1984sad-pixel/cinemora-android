@@ -1097,7 +1097,6 @@ private fun CatalogSection(
                 )
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (selectedShelf == "الأفلام" || selectedShelf == "المكتبة" || selectedShelf == "المسلسلات") {
             Card(
                 Modifier.fillMaxWidth(),
@@ -1165,7 +1164,7 @@ private fun CatalogSection(
                 }
             }
         }
-
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = {
                     showChannelsSection = !showChannelsSection
