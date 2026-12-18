@@ -102,11 +102,14 @@ private fun isExplicitAdultMetadata(title: String, metadata: String): Boolean {
     val explicitWords = includes(
         value,
         "porn", "pornography", "pornographic", "explicit sex",
+        "sexually explicit", "sexual explicit",
         "إباحي", "إباحية", "جنس صريح", "محتوى جنسي صريح"
     )
-    val blockedLabel = Regex("""(?i)(?:^|[\s|,;])(?:hardcore|xxx)(?:$|[\s|,;])""")
+    val explicitRating = Regex("""(?i)\\bx\\s*[-_ ]?\\s*18\\+?\\b""")
         .containsMatchIn(value)
-    return explicitWords || blockedLabel
+    val blockedLabel = Regex("""(?i)(?:^|[\\s|,;])(?:hardcore|xxx)(?:$|[\\s|,;])""")
+        .containsMatchIn(value)
+    return explicitWords || explicitRating || blockedLabel
 }
 
 private val PLAYLIST_SOURCES = listOf(
@@ -405,16 +408,30 @@ private fun includes(value: String, vararg words: String): Boolean =
     words.any { value.contains(it, ignoreCase = true) }
 
 private fun isConfirmed18Rating(value: String?): Boolean {
-    // Accept common official R18+ / 18+ spellings, but never treat X18+ as ordinary mature content.
-    val normalized = value.orEmpty()
+    // Recognize common 18+ certificates; never classify X18+ as ordinary mature content.
+    val compact = value.orEmpty()
         .trim()
         .lowercase(Locale.ROOT)
         .replace(Regex("[\\s._-]+"), "")
-    if (normalized.startsWith("x18")) return false
+    if (compact.startsWith("x18")) return false
+    val systemPrefixes = listOf("rated", "certificate", "bbfc", "fsk", "uk", "gb", "de")
+    val normalized = systemPrefixes.firstOrNull { compact.startsWith(it) }
+        ?.let { compact.removePrefix(it).trim(':', '(', ')') }
+        ?: compact
     return normalized in setOf(
         "18", "18+", "18plus", "18andover", "18yearsandover",
-        "r18", "r18+", "restricted18", "restricted(r18+)"
+        "r18", "r18+", "r18plus", "restricted18", "restricted(r18+)"
     )
+}
+
+private fun readAgeRating(metadata: String): String? {
+    val ratingKeys = listOf(
+        "x-age-rating", "age-rating", "age_rating", "tvg-rating",
+        "mpaa-rating", "content-rating", "parental-rating",
+        "certificate", "classification"
+    )
+    val values = ratingKeys.mapNotNull { key -> readAttribute(metadata, key) }
+    return values.firstOrNull(::isConfirmed18Rating) ?: values.firstOrNull()
 }
 
 private fun classifyCategory(
@@ -509,9 +526,7 @@ private fun parseM3u(
             val group = readAttribute(metadata, "group-title")
             val declared = (readAttribute(metadata, "x-type")
                 ?: readAttribute(metadata, "tvg-type")).orEmpty()
-            val ageRating = readAttribute(metadata, "x-age-rating")
-                ?: readAttribute(metadata, "age-rating")
-                ?: readAttribute(metadata, "content-rating")
+            val ageRating = readAgeRating(metadata)
             val type = when {
                 declared.equals("series", true) || declared.equals("tvshow", true) -> "مسلسل"
                 declared.equals("movie", true) || declared.equals("film", true) -> "فيلم"
@@ -688,7 +703,7 @@ fun CinemoraRoot() {
                 PlaylistSource("قائمة قنوات مضافة " + (index + 1), url, "قناة")
             }
             val adultSources = adultPlaylistUrls.distinct().mapIndexed { index, url ->
-                PlaylistSource("قائمة خاصة " + (index + 1), url, "محتوى خاص")
+                PlaylistSource("قائمة خاصة " + (index + 1), url, "فيلم")
             }
             val loadResult = withContext(Dispatchers.IO) {
                 val results = allSources.map { source ->
@@ -1243,7 +1258,8 @@ private fun CatalogSection(
                 )
             }
         }
-        if (selectedShelf == "الأفلام" || selectedShelf == "المكتبة" || selectedShelf == "المسلسلات") {
+        if (selectedShelf == "الأفلام" || selectedShelf == "المكتبة" ||
+            selectedShelf == "المسلسلات" || selectedShelf == "القسم الخاص") {
             Card(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
