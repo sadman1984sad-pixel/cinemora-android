@@ -297,7 +297,16 @@ fun CinemoraPlayerScreen(
     }
 
     BackHandler(enabled = true) {
-        if (expandedVideo) expandedVideo = false else onBack()
+        when {
+            showSubtitleLanguageDialog -> {
+                showSubtitleLanguageDialog = false
+                pendingSubtitleUri = null
+                pendingSubtitleMime = null
+            }
+            showSubtitleDialog -> showSubtitleDialog = false
+            expandedVideo -> expandedVideo = false
+            else -> onBack()
+        }
     }
 
     if (showSubtitleDialog) {
