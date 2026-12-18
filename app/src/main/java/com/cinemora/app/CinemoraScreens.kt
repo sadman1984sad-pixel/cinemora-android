@@ -420,7 +420,8 @@ private fun isConfirmed18Rating(value: String?): Boolean {
     if (normalized.startsWith("x18")) return false
     return normalized in setOf(
         "18", "18+", "18plus", "18andover", "18yearsandover",
-        "r18", "r18+", "r18plus", "restricted18", "restricted(r18+)"
+        "r18", "r18+", "r18plus", "restricted18", "restricted(r18+)",
+        "18certificate", "certificate18"
     )
 }
 
