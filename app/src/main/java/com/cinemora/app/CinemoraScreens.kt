@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -587,6 +588,7 @@ fun CinemoraRoot() {
                 .apply()
             newCatalogItems = merged.filter { catalogKey(it) in updatedNewKeys }
             catalog = merged
+            statusPrefs.edit().putLong("last_catalog_refresh", System.currentTimeMillis()).apply()
             channelCatalog = loadResult.channelResults
                 .filter { it.second.isSuccess }
                 .flatMap { it.second.getOrDefault(emptyList()) }
@@ -616,20 +618,47 @@ fun CinemoraRoot() {
 
     val addPlaylist: (String) -> Boolean = { raw ->
         val value = raw.trim()
-        val uri = runCatching { Uri.parse(value) }.getOrNull()
-        val path = uri?.path.orEmpty().lowercase(Locale.ROOT)
-        val valid = uri != null &&
-            uri.scheme == "https" &&
-            !uri.host.isNullOrBlank() &&
-            (path.endsWith(".m3u") || path.endsWith(".m3u8")) &&
-            !isBlockedArchiveUrl(value)
-        if (!valid || customPlaylistUrls.contains(value)) {
+        if (!isValidPlaylistUrl(value) || customPlaylistUrls.contains(value)) {
             false
         } else {
             val updated = (customPlaylistUrls + value).distinct()
             customPlaylistUrls = updated
             playlistPrefs.edit().putStringSet("urls", updated.toMutableSet()).apply()
             true
+        }
+    }
+    val addChannelPlaylist: (String) -> Boolean = { raw ->
+        val value = raw.trim()
+        if (!isValidPlaylistUrl(value) || channelPlaylistUrls.contains(value)) {
+            false
+        } else {
+            val updated = (channelPlaylistUrls + value).distinct()
+            channelPlaylistUrls = updated
+            channelPrefs.edit().putStringSet("urls", updated.toMutableSet()).apply()
+            true
+        }
+    }
+    val addAdultPlaylist: (String) -> Boolean = { raw ->
+        val value = raw.trim()
+        if (!isValidPlaylistUrl(value) || adultPlaylistUrls.contains(value)) {
+            false
+        } else {
+            val updated = (adultPlaylistUrls + value).distinct()
+            adultPlaylistUrls = updated
+            adultPrefs.edit().putStringSet("urls", updated.toMutableSet()).apply()
+            true
+        }
+    }
+    val setAdultPin: (String) -> Unit = { pin ->
+        val hash = digestPin(pin)
+        adultPinHash = hash
+        privacyPrefs.edit().putString("pin_hash", hash).apply()
+    }
+
+    LaunchedEffect(Unit) {
+        val lastRefresh = statusPrefs.getLong("last_catalog_refresh", 0L)
+        if (System.currentTimeMillis() - lastRefresh >= 24L * 60L * 60L * 1000L) {
+            loadCatalog()
         }
     }
 
@@ -672,13 +701,21 @@ fun CinemoraRoot() {
             },
             catalogItems = catalog,
             newCatalogItems = newCatalogItems,
+            channelItems = channelCatalog,
+            privateItems = adultCatalog,
             playbackStatuses = playbackStatuses,
             customPlaylistCount = customPlaylistUrls.size,
+            channelPlaylistCount = channelPlaylistUrls.size + CHANNEL_PLAYLIST_SOURCES.size,
+            privatePlaylistCount = adultPlaylistUrls.size,
+            privatePinHash = adultPinHash,
             catalogLoading = loading,
             catalogError = catalogError,
             catalogResolving = resolvingCatalogItem,
             onLoadCatalog = loadCatalog,
             onAddPlaylist = addPlaylist,
+            onAddChannelPlaylist = addChannelPlaylist,
+            onAddPrivatePlaylist = addAdultPlaylist,
+            onSetPrivatePin = setAdultPin,
             onClearNewItems = {
                 newCatalogKeys = emptySet()
                 newCatalogItems = emptyList()
@@ -746,13 +783,21 @@ private fun CinemoraHomeScreen(
     onPlay: () -> Unit,
     catalogItems: List<CatalogEntry>,
     newCatalogItems: List<CatalogEntry>,
+    channelItems: List<CatalogEntry>,
+    privateItems: List<CatalogEntry>,
     playbackStatuses: Map<String, String>,
     customPlaylistCount: Int,
+    channelPlaylistCount: Int,
+    privatePlaylistCount: Int,
+    privatePinHash: String,
     catalogLoading: Boolean,
     catalogError: String?,
     catalogResolving: Boolean,
     onLoadCatalog: () -> Unit,
     onAddPlaylist: (String) -> Boolean,
+    onAddChannelPlaylist: (String) -> Boolean,
+    onAddPrivatePlaylist: (String) -> Boolean,
+    onSetPrivatePin: (String) -> Unit,
     onClearNewItems: () -> Unit,
     onDeleteCatalogItem: (CatalogEntry) -> Unit,
     onExportM3u: (List<CatalogEntry>) -> Unit,
@@ -773,7 +818,7 @@ private fun CinemoraHomeScreen(
                 }
                 Spacer(Modifier.weight(1f))
                 Surface(color = Color(0xFF29251E), shape = RoundedCornerShape(50.dp)) {
-                    Text("0.5.0 • تطوير", color = Gold, fontSize = 10.sp,
+                    Text("0.6.0 • تطوير", color = Gold, fontSize = 10.sp,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                 }
             }
@@ -799,13 +844,21 @@ private fun CinemoraHomeScreen(
             CatalogSection(
                 items = catalogItems,
                 newItems = newCatalogItems,
+                channels = channelItems,
+                privateItems = privateItems,
                 playbackStatuses = playbackStatuses,
                 customPlaylistCount = customPlaylistCount,
+                channelPlaylistCount = channelPlaylistCount,
+                privatePlaylistCount = privatePlaylistCount,
+                privatePinHash = privatePinHash,
                 isLoading = catalogLoading,
                 error = catalogError,
                 isResolving = catalogResolving,
                 onLoad = onLoadCatalog,
                 onAddPlaylist = onAddPlaylist,
+                onAddChannelPlaylist = onAddChannelPlaylist,
+                onAddPrivatePlaylist = onAddPrivatePlaylist,
+                onSetPrivatePin = onSetPrivatePin,
                 onClearNewItems = onClearNewItems,
                 onDeleteItem = onDeleteCatalogItem,
                 onExportM3u = onExportM3u,
@@ -860,13 +913,21 @@ private fun CinemoraHomeScreen(
 private fun CatalogSection(
     items: List<CatalogEntry>,
     newItems: List<CatalogEntry>,
+    channels: List<CatalogEntry>,
+    privateItems: List<CatalogEntry>,
     playbackStatuses: Map<String, String>,
     customPlaylistCount: Int,
+    channelPlaylistCount: Int,
+    privatePlaylistCount: Int,
+    privatePinHash: String,
     isLoading: Boolean,
     error: String?,
     isResolving: Boolean,
     onLoad: () -> Unit,
     onAddPlaylist: (String) -> Boolean,
+    onAddChannelPlaylist: (String) -> Boolean,
+    onAddPrivatePlaylist: (String) -> Boolean,
+    onSetPrivatePin: (String) -> Unit,
     onClearNewItems: () -> Unit,
     onDeleteItem: (CatalogEntry) -> Unit,
     onExportM3u: (List<CatalogEntry>) -> Unit,
