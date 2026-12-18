@@ -62,7 +62,11 @@ private fun extractSupportedProviderPage(rawUrl: String?): String? {
             host == "nfb.ca" || host.endsWith(".nfb.ca") ||
             host == "youtube.com" || host.endsWith(".youtube.com") ||
             host == "fuse.tv" || host.endsWith(".fuse.tv") ||
-            host == "france.tv" || host.endsWith(".france.tv")
+            host == "france.tv" || host.endsWith(".france.tv") ||
+            host == "bfi.org.uk" || host.endsWith(".bfi.org.uk") ||
+            host == "sling.com" || host.endsWith(".sling.com") ||
+            host == "lesflicks.com" || host.endsWith(".lesflicks.com") ||
+            host == "tellofilms.com" || host.endsWith(".tellofilms.com")
     }
 }
 private fun providerDisplayName(rawUrl: String?): String {
@@ -79,6 +83,10 @@ private fun providerDisplayName(rawUrl: String?): String {
         host == "youtube.com" || host.endsWith(".youtube.com") -> "YouTube"
         host == "fuse.tv" || host.endsWith(".fuse.tv") -> "OUTflix Movies"
         host == "france.tv" || host.endsWith(".france.tv") -> "France.tv"
+        host == "bfi.org.uk" || host.endsWith(".bfi.org.uk") -> "BFI Replay"
+        host == "sling.com" || host.endsWith(".sling.com") -> "Sling Freestream"
+        host == "lesflicks.com" || host.endsWith(".lesflicks.com") -> "Lesflicks"
+        host == "tellofilms.com" || host.endsWith(".tellofilms.com") -> "Tello Films"
         else -> "المنصة الأصلية"
     }
 }
