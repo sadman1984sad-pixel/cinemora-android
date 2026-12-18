@@ -69,6 +69,50 @@ private data class CatalogEntry(
     val country: String? = null
 )
 
+
+// Free, rights-holder-published YouTube films. These stay in the PIN-protected
+// library and use Cinemora's existing in-app YouTube WebView player.
+private val SAPPHIC_FREE_CATALOG = listOf(
+    CatalogEntry(
+        title = "ONE FOUR THREE • Lesbian Feature Film",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2024",
+        logoUrl = "https://img.youtube.com/vi/ZORBo7euIOs/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=ZORBo7euIOs"),
+        source = "Wicked Winters Films • قناة صاحبة الحقوق • مجاني بإعلانات",
+        author = "Jade Winters",
+        ageRating = "يُراجع تصنيف الفيديو في YouTube",
+        country = "المملكة المتحدة"
+    ),
+    CatalogEntry(
+        title = "Time Was • Lesbian Supernatural Feature Film",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2025",
+        logoUrl = "https://img.youtube.com/vi/OqczST1rj80/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=OqczST1rj80"),
+        source = "Wicked Winters Films • قناة صاحبة الحقوق • مجاني بإعلانات",
+        author = "Jade Winters",
+        ageRating = "يُراجع تصنيف الفيديو في YouTube",
+        country = "المملكة المتحدة"
+    ),
+    CatalogEntry(
+        title = "The Truth About Jane",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2000",
+        logoUrl = "https://img.youtube.com/vi/A2fMsgPhbog/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=A2fMsgPhbog"),
+        source = "Retro Film Vault • قناة رسمية • مجاني بإعلانات",
+        ageRating = "يُراجع تصنيف الفيديو في YouTube",
+        country = "الولايات المتحدة"
+    )
+)
+
 private const val CATALOG_CACHE_FILE = "cinemora-catalog-cache.json"
 private const val CATALOG_REFRESH_INTERVAL_HOURS = 6L
 private const val CATALOG_REFRESH_WORK_NAME = "cinemora-periodic-catalog-refresh"
@@ -1125,7 +1169,7 @@ class CinemoraCatalogRefreshWorker(
             .filterNot { deletionKey(it) in deletedKeys }
         val channels = mergeCatalogEntries(previous.channels, freshChannels)
             .filterNot { deletionKey(it) in deletedKeys }
-        val mature = mergeCatalogEntries(previous.mature, freshMature)
+        val mature = mergeCatalogEntries(previous.mature, freshMature, SAPPHIC_FREE_CATALOG)
             .filterNot { deletionKey(it) in deletedKeys }
 
         val succeeded = (regularResults + channelResults + matureResults).any { it.second.isSuccess } ||
@@ -1305,6 +1349,7 @@ fun CinemoraRoot() {
             }.filterNot { deletionKey(it) in deletedCatalogKeys }
             adultCatalog = mergeCatalogEntries(
                 adultCatalog,
+                SAPPHIC_FREE_CATALOG,
                 loadResult.adultResults.filter { it.second.isSuccess }
                     .flatMap { it.second.getOrDefault(emptyList()) }
             ).filter { entry ->
@@ -2073,24 +2118,6 @@ private fun CatalogSection(
                         "أضف قوائم الأفلام واحذفها أو حدّثها هنا. تبقى هذه الأدوات منفصلة عن تصفح الأفلام والعناوين الجديدة.",
                         color = Muted, fontSize = 11.sp, lineHeight = 17.sp
                     )
-                    Text("دليل مصادر Lesbian / Sapphic", color = Gold, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Text("افتح كتالوجات المصادر الرسمية؛ قد تتطلب بعض العناوين اشتراكاً أو تكون مقيدة جغرافياً.",
-                        color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
-                    OutlinedButton(
-                        onClick = { uriHandler.openUri("https://tubitv.com/category/queer_women_in_focus") },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
-                    ) { Text("Tubi • Queer Women in Focus") }
-                    OutlinedButton(
-                        onClick = { uriHandler.openUri("https://watch.peccadillo.film/collection/lesbian-films/") },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
-                    ) { Text("Peccadillo Player • Lesbian Films") }
-                    OutlinedButton(
-                        onClick = { uriHandler.openUri("https://www.tellofilms.com/products/polarized") },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
-                    ) { Text("Tello Films • Sapphic Cinema") }
                     OutlinedTextField(
                         value = playlistUrl,
                         onValueChange = { playlistUrl = it; playlistMessage = null },
@@ -2196,13 +2223,18 @@ private fun CatalogSection(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = Panel)
             ) {
-                val uriHandler = LocalUriHandler.current
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text("المكتبة الخاصة", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Text(
                         "قوائم مخفية خلف رمز الدخول. يمكنك إضافة محتوى Lesbian / Sapphic بجميع التصنيفات العمرية؛ لن يظهر في المكتبة العامة أو نتائجها.",
                         color = Muted, fontSize = 11.sp, lineHeight = 17.sp
                     )
+                    Text(
+                        "أفلام مجانية منشورة من قنوات أصحاب الحقوق، تعمل داخل مشغّل Cinemora. لا تحتاج إلى اشتراك؛ قد تظهر إعلانات YouTube وقد تختلف الإتاحة حسب البلد.",
+                        color = Muted, fontSize = 11.sp, lineHeight = 17.sp
+                    )
+                    Text("المضاف حالياً: ONE FOUR THREE • Time Was • The Truth About Jane",
+                        color = Gold, fontSize = 11.sp, lineHeight = 17.sp)
                     OutlinedTextField(
                         value = playlistUrl,
                         onValueChange = { playlistUrl = it; playlistMessage = null },
