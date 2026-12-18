@@ -1498,11 +1498,12 @@ private fun CinemoraHomeScreen(
     exportMessage: String?,
     onPlayCatalog: (CatalogEntry) -> Unit
 ) {
+    var showDirectTester by rememberSaveable { mutableStateOf(false) }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Column(
             Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp).padding(top = 24.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+                .padding(horizontal = 18.dp).padding(top = 18.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1511,30 +1512,71 @@ private fun CinemoraHomeScreen(
                     Text("عالمك السينمائي بلا حدود", color = Muted, fontSize = 12.sp)
                 }
                 Spacer(Modifier.weight(1f))
+                TextButton(onClick = { showDirectTester = !showDirectTester }) {
+                    Text(if (showDirectTester) "إخفاء الاختبار" else "اختبار رابط",
+                        color = Gold, fontSize = 11.sp)
+                }
                 Surface(color = Color(0xFF29251E), shape = RoundedCornerShape(50.dp)) {
-                    Text("0.6.0 • تطوير", color = Gold, fontSize = 10.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                    Text("0.6.6 • تجربة", color = Gold, fontSize = 10.sp,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp))
                 }
             }
+
+            if (showDirectTester) {
+                Card(
+                    Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Panel)
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text("اختبار رابط تملك حق الوصول إليه", color = Ivory,
+                            fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text("يدعم المشغّل روابط MP4 وHLS وDASH المباشرة المتوافقة.",
+                            color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
+                        OutlinedTextField(
+                            value = streamUrl, onValueChange = onStreamUrlChange,
+                            modifier = Modifier.fillMaxWidth(), singleLine = true,
+                            label = { Text("رابط الفيديو أو البث") },
+                            placeholder = { Text("https://example.com/video.mp4") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Ivory, unfocusedTextColor = Ivory,
+                                focusedBorderColor = Gold, unfocusedBorderColor = Border,
+                                focusedLabelColor = Gold, cursorColor = Gold
+                            ),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        if (validationMessage != null) {
+                            Text(validationMessage, color = Color(0xFFFF8F86), fontSize = 11.sp)
+                        }
+                        Button(
+                            onClick = onPlay,
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
+                        ) { Text("فتح المشغّل", fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+
             Box(
-                Modifier.fillMaxWidth().height(208.dp).clip(RoundedCornerShape(24.dp))
+                Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(20.dp))
                     .background(Brush.linearGradient(listOf(
                         Color(0xFF3B2D1D), Color(0xFF211C20), Color(0xFF101117)
-                    ))).padding(22.dp)
+                    ))).padding(18.dp)
             ) {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-                    Surface(color = Color(0x33D8B77A), shape = RoundedCornerShape(50.dp)) {
-                        Text("مساحتك لاكتشاف السينما", color = Gold, fontSize = 11.sp,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Text("كل الأنواع.\\nكل الحكايات.", color = Ivory, fontSize = 30.sp,
-                            lineHeight = 38.sp, fontWeight = FontWeight.Bold)
-                        Text("FILMS • SERIES • OPEN CINEMA", color = Gold,
-                            fontSize = 10.sp, letterSpacing = 1.3.sp)
+                    Text("مساحة اكتشاف واحدة", color = Gold, fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("أفلام ومسلسلات\nوسينما Vintage", color = Ivory,
+                            fontSize = 23.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold)
+                        Text("استكشف • شاهد • احفظ", color = Gold,
+                            fontSize = 10.sp, letterSpacing = 1.1.sp)
                     }
                 }
             }
+
             CatalogSection(
                 items = catalogItems,
                 newItems = newCatalogItems,
@@ -1566,48 +1608,13 @@ private fun CinemoraHomeScreen(
                 onPlay = onPlayCatalog
             )
 
-            Card(
-                Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = Panel)
-            ) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("اختبر المشغّل برابط تملك حق الوصول إليه",
-                        color = Ivory, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text("يمكنك تجربة رابط MP4 أو HLS أو DASH مباشر داخل مشغّل سينيمورا.",
-                        color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
-                    OutlinedTextField(
-                        value = streamUrl, onValueChange = onStreamUrlChange,
-                        modifier = Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text("رابط الفيديو أو البث") },
-                        placeholder = { Text("https://example.com/video.mp4") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Ivory, unfocusedTextColor = Ivory,
-                            focusedBorderColor = Gold, unfocusedBorderColor = Border,
-                            focusedLabelColor = Gold, cursorColor = Gold
-                        ),
-                        shape = RoundedCornerShape(14.dp)
-                    )
-                    if (validationMessage != null) {
-                        Text(validationMessage, color = Color(0xFFFF8F86), fontSize = 12.sp)
-                    }
-                    Button(
-                        onClick = onPlay,
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
-                    ) {
-                        Text("فتح المشغّل", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
             Text("CINEMORA  •  MADE FOR THE BIG MOMENTS", color = Color(0xFF77746E),
                 fontSize = 9.sp, letterSpacing = 1.1.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth())
         }
     }
 }
+
 
 @Composable
 private fun CatalogSection(
@@ -1649,8 +1656,11 @@ private fun CatalogSection(
     var page by rememberSaveable { mutableIntStateOf(0) }
     var playlistUrl by rememberSaveable { mutableStateOf("") }
     var playlistMessage by rememberSaveable { mutableStateOf<String?>(null) }
-    var showChannelsSection by rememberSaveable { mutableStateOf(false) }
+    var showChannelsSection by rememberSaveable { mutableStateOf(true) }
     var showPrivateSection by remember { mutableStateOf(false) }
+    var categoryMenuExpanded by remember { mutableStateOf(false) }
+    var countryMenuExpanded by remember { mutableStateOf(false) }
+    var statusMenuExpanded by remember { mutableStateOf(false) }
     var showPrivateGate by rememberSaveable { mutableStateOf(false) }
     var enteredPrivatePin by rememberSaveable { mutableStateOf("") }
     var privatePinError by rememberSaveable { mutableStateOf<String?>(null) }
@@ -1666,12 +1676,21 @@ private fun CatalogSection(
 
     LaunchedEffect(selectedShelf) {
         countryFilter = "كل الدول"
+        categoryFilter = "كل التصنيفات"
+        statusFilter = "كل الحالات"
+        typeFilter = when (selectedShelf) {
+            "الأفلام", "Vintage 18+" -> "أفلام"
+            "المسلسلات" -> "مسلسلات"
+            else -> "الكل"
+        }
+        page = 0
     }
 
     val shelfItems = when (selectedShelf) {
         "القائمة الجديدة" -> newItems
         "الأفلام" -> items.filter { it.contentType == "فيلم" }
         "المسلسلات" -> items.filter { it.contentType == "مسلسل" }
+        "Vintage 18+" -> items.filter { matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY) }
         "القنوات" -> channels
         "القسم الخاص" -> if (showPrivateSection) privateItems else emptyList()
         else -> items
@@ -1692,15 +1711,14 @@ private fun CatalogSection(
         "أفلام قصيرة",
         "أفلام الحروب",
         "الغرب الأمريكي",
-        "الأعمال الناضجة +18",
-        VINTAGE_MATURE_CATEGORY
+        "الأعمال الناضجة +18"
     )
-    val categories = remember(shelfItems) {
+    val categories = remember(shelfItems, selectedShelf) {
         val available = (shelfItems.map { it.category }.filter {
-            it.isNotBlank() && it != "متنوع"
+            it.isNotBlank() && it != "متنوع" && it != VINTAGE_MATURE_CATEGORY
         } + cinematicSections).distinct()
-        listOf("الأعمال الناضجة +18", VINTAGE_MATURE_CATEGORY) +
-            available.filterNot { it == "الأعمال الناضجة +18" || it == VINTAGE_MATURE_CATEGORY }.sorted()
+        listOf("الأعمال الناضجة +18") +
+            available.filterNot { it == "الأعمال الناضجة +18" }.sorted()
     }
     val statusSnapshot = playbackStatuses.toMap()
     val statusCounts = Triple(
@@ -1738,29 +1756,95 @@ private fun CatalogSection(
         page = 0
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text("CINEMORA", color = Gold, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
-                Text("عالم الأفلام والمسلسلات", color = Ivory, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val primaryShelves = listOf("المكتبة", "الأفلام", "المسلسلات", "Vintage 18+")
+        if (selectedShelf in primaryShelves) {
+            TabRow(
+                selectedTabIndex = primaryShelves.indexOf(selectedShelf),
+                containerColor = Ink,
+                contentColor = Gold
+            ) {
+                primaryShelves.forEach { tab ->
+                    Tab(
+                        selected = selectedShelf == tab,
+                        onClick = {
+                            selectedShelf = tab
+                            page = 0
+                            typeFilter = when (tab) {
+                                "الأفلام", "Vintage 18+" -> "أفلام"
+                                "المسلسلات" -> "مسلسلات"
+                                else -> "الكل"
+                            }
+                        },
+                        text = { Text(tab, fontSize = 11.sp, maxLines = 1) }
+                    )
+                }
             }
-            Text("🎞", color = Gold, fontSize = 30.sp)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = { selectedShelf = "القنوات"; page = 0 },
+                    modifier = Modifier.weight(1f)
+                ) { Text("التلفزيون", color = Gold, fontSize = 11.sp) }
+                TextButton(
+                    onClick = { selectedShelf = "القائمة الجديدة"; page = 0 },
+                    modifier = Modifier.weight(1f)
+                ) { Text("قوائم M3U", color = Gold, fontSize = 11.sp) }
+                if (!showPrivateSection) {
+                    TextButton(
+                        onClick = {
+                            enteredPrivatePin = ""
+                            privatePinError = null
+                            showPrivateGate = true
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("خاص 🔒", color = Gold, fontSize = 11.sp) }
+                } else {
+                    TextButton(
+                        onClick = {
+                            showPrivateSection = false
+                            if (selectedShelf == "القسم الخاص") selectedShelf = "المكتبة"
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("قفل الخاص", color = Color(0xFFFFA39A), fontSize = 11.sp) }
+                }
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        when (selectedShelf) {
+                            "القنوات" -> "التلفزيون"
+                            "القائمة الجديدة" -> "قوائمك ومصادرك"
+                            "القسم الخاص" -> "المكتبة الخاصة"
+                            else -> selectedShelf
+                        },
+                        color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold
+                    )
+                    Text("مساحة مستقلة لإدارة هذا القسم.", color = Muted, fontSize = 10.sp)
+                }
+                TextButton(onClick = { selectedShelf = "المكتبة"; page = 0 }) {
+                    Text("العودة للمكتبة", color = Gold, fontSize = 11.sp)
+                }
+            }
         }
-        Text("مكتبتك السينمائية: أفلام ومسلسلات وقنوات، مع قوائم قابلة للإضافة والحذف واختبار التشغيل.",
-            color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            SummaryPill("أفلام " + items.count { it.contentType == "فيلم" })
-            SummaryPill("مسلسلات " + items.count { it.contentType == "مسلسل" })
-            SummaryPill("+18 " + items.count { isConfirmed18Rating(it.ageRating) && !isExplicitAdultMetadata(it.title, it.category) })
-            SummaryPill("جديد " + newItems.size)
-            if (showChannelsSection) SummaryPill("قنوات " + channels.size)
+
+        if (selectedShelf in primaryShelves) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                SummaryPill("أفلام " + items.count { it.contentType == "فيلم" })
+                SummaryPill("مسلسلات " + items.count { it.contentType == "مسلسل" })
+                SummaryPill("Vintage " + items.count { matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY) })
+                SummaryPill("جديد " + newItems.size)
+            }
         }
 
         val featuredEntry = items.firstOrNull()
@@ -1768,29 +1852,9 @@ private fun CatalogSection(
             FeaturedCatalogCard(entry = featuredEntry, onPlay = onPlay)
         }
 
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            (listOf("المكتبة", "الأفلام", "المسلسلات", "القائمة الجديدة") +
-                (if (showChannelsSection) listOf("القنوات") else emptyList()) +
-                (if (showPrivateSection) listOf("القسم الخاص") else emptyList())).forEach { tab ->
-                FilterChip(
-                    selected = selectedShelf == tab,
-                    onClick = {
-                        selectedShelf = tab
-                        page = 0
-                        typeFilter = when (tab) {
-                            "الأفلام" -> "أفلام"
-                            "المسلسلات" -> "مسلسلات"
-                            else -> "الكل"
-                        }
-                    },
-                    label = { Text(tab) }
-                )
-            }
-        }
         if (selectedShelf == "الأفلام" || selectedShelf == "المكتبة" ||
+            selectedShelf == "المسلسلات" || selectedShelf == "Vintage 18+" ||
+            selectedShelf == "القسم الخاص") {        if (selectedShelf == "الأفلام" || selectedShelf == "المكتبة" ||
             selectedShelf == "المسلسلات" || selectedShelf == "القسم الخاص") {
             Card(
                 Modifier.fillMaxWidth(),
@@ -1805,80 +1869,108 @@ private fun CatalogSection(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("اكتشف واختر", color = Gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text("تصفّح هذه المكتبة", color = Gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.weight(1f))
                         Text(shelfItems.size.toString() + " عنوان", color = Muted, fontSize = 10.sp)
                     }
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it; page = 0 },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("ابحث بالعنوان أو السنة أو اللغة") },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Ivory, unfocusedTextColor = Ivory,
-                    focusedBorderColor = Gold, unfocusedBorderColor = Border,
-                    focusedLabelColor = Gold, cursorColor = Gold
-                ),
-                shape = RoundedCornerShape(14.dp)
-            )
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf("الكل", "أفلام", "مسلسلات").forEach { option ->
-                    FilterChip(
-                        selected = typeFilter == option,
-                        onClick = { typeFilter = option; page = 0 },
-                        label = { Text(option) }
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it; page = 0 },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("ابحث بالاسم أو السنة أو الدولة") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Ivory, unfocusedTextColor = Ivory,
+                            focusedBorderColor = Gold, unfocusedBorderColor = Border,
+                            focusedLabelColor = Gold, cursorColor = Gold
+                        ),
+                        shape = RoundedCornerShape(12.dp)
                     )
-                }
-            }
-            if (categories.isNotEmpty()) {
-                Text("التصنيف", color = Ivory, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = categoryFilter == "كل التصنيفات",
-                        onClick = { categoryFilter = "كل التصنيفات"; page = 0 },
-                        label = { Text("كل التصنيفات") }
-                    )
-                    categories.forEach { category ->
-                        FilterChip(
-                            selected = categoryFilter == category,
-                            onClick = { categoryFilter = category; page = 0 },
-                            label = {
-                                val count = shelfItems.count { matchesCinematicSection(it, category) }
-                                Text(if (category in cinematicSections) "$category ($count)" else category)
+                    val availableCountries = shelfItems.mapNotNull { it.country?.takeIf(String::isNotBlank) }
+                        .distinct().sorted()
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (selectedShelf != "Vintage 18+") {
+                            Box(Modifier.weight(1.15f)) {
+                                OutlinedButton(
+                                    onClick = { categoryMenuExpanded = true },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 8.dp)
+                                ) { Text("التصنيف", fontSize = 10.sp, maxLines = 1) }
+                                DropdownMenu(
+                                    expanded = categoryMenuExpanded,
+                                    onDismissRequest = { categoryMenuExpanded = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("كل التصنيفات") },
+                                        onClick = { categoryFilter = "كل التصنيفات"; categoryMenuExpanded = false; page = 0 }
+                                    )
+                                    categories.forEach { category ->
+                                        val count = shelfItems.count { matchesCinematicSection(it, category) }
+                                        DropdownMenuItem(
+                                            text = { Text(category + " (" + count + ")", fontSize = 12.sp) },
+                                            onClick = { categoryFilter = category; categoryMenuExpanded = false; page = 0 }
+                                        )
+                                    }
+                                }
                             }
-                        )
+                        }
+                        if (availableCountries.isNotEmpty()) {
+                            Box(Modifier.weight(1f)) {
+                                OutlinedButton(
+                                    onClick = { countryMenuExpanded = true },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 8.dp)
+                                ) { Text(if (countryFilter == "كل الدول") "الدولة" else countryFilter, fontSize = 10.sp, maxLines = 1) }
+                                DropdownMenu(
+                                    expanded = countryMenuExpanded,
+                                    onDismissRequest = { countryMenuExpanded = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("كل الدول") },
+                                        onClick = { countryFilter = "كل الدول"; countryMenuExpanded = false; page = 0 }
+                                    )
+                                    availableCountries.forEach { country ->
+                                        val count = shelfItems.count { it.country == country }
+                                        DropdownMenuItem(
+                                            text = { Text(country + " (" + count + ")") },
+                                            onClick = { countryFilter = country; countryMenuExpanded = false; page = 0 }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Box(Modifier.weight(1f)) {
+                            OutlinedButton(
+                                onClick = { statusMenuExpanded = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 8.dp)
+                            ) { Text(if (statusFilter == "كل الحالات") "حالة التشغيل" else statusFilter, fontSize = 10.sp, maxLines = 1) }
+                            DropdownMenu(
+                                expanded = statusMenuExpanded,
+                                onDismissRequest = { statusMenuExpanded = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("كل الحالات") },
+                                    onClick = { statusFilter = "كل الحالات"; statusMenuExpanded = false; page = 0 }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("يعمل " + statusCounts.first) },
+                                    onClick = { statusFilter = "يعمل"; statusMenuExpanded = false; page = 0 }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("لم يُختبر " + statusCounts.third) },
+                                    onClick = { statusFilter = "لم يُختبر"; statusMenuExpanded = false; page = 0 }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("لا يعمل " + statusCounts.second) },
+                                    onClick = { statusFilter = "لا يعمل"; statusMenuExpanded = false; page = 0 }
+                                )
+                            }
+                        }
                     }
-                }
-            }
-            val availableCountries = shelfItems.mapNotNull { it.country?.takeIf(String::isNotBlank) }
-                .distinct().sorted()
-            if (availableCountries.isNotEmpty()) {
-                Text("الدولة", color = Ivory, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = countryFilter == "كل الدول",
-                        onClick = { countryFilter = "كل الدول"; page = 0 },
-                        label = { Text("كل الدول") }
-                    )
-                    availableCountries.forEach { country ->
-                        FilterChip(
-                            selected = countryFilter == country,
-                            onClick = { countryFilter = country; page = 0 },
-                            label = { Text(country + " (" + shelfItems.count { it.country == country } + ")") }
-                        )
-                    }
-                }
-            }
 
                 }
             }
@@ -2197,30 +2289,8 @@ private fun CatalogSection(
                     color = Gold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
                 )
             }
-            Text("حالة التشغيل", color = Ivory, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        Text("«يعمل» تعني أن مشغل هذا الهاتف عرض الصورة وتقدم الزمن في آخر اختبار؛ وقد يتغير توفر الرابط لاحقاً.",
-            color = Muted, fontSize = 10.sp, lineHeight = 16.sp)
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                listOf("كل الحالات", "يعمل", "لم يُختبر", "لا يعمل").forEach { value ->
-                    FilterChip(
-                        selected = statusFilter == value,
-                        onClick = { statusFilter = value; page = 0 },
-                        label = {
-                            Text(
-                                when (value) {
-                                    "يعمل" -> value + " " + statusCounts.first
-                                    "لا يعمل" -> value + " " + statusCounts.second
-                                    "لم يُختبر" -> value + " " + statusCounts.third
-                                    else -> value
-                                }
-                            )
-                        }
-                    )
-                }
-            }
+            Text("حالة التشغيل مبنية على آخر اختبار لهذا الرابط على جهازك، وقد تتغير لاحقاً.",
+                color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
             Text(
                 "النتائج: " + filtered.size + " • الصفحة " + (currentPage + 1) + " من " + pages,
                 color = Muted, fontSize = 11.sp
@@ -2229,6 +2299,8 @@ private fun CatalogSection(
                 Text(
                     if (selectedShelf == "القائمة الجديدة" && newItems.isEmpty())
                         "لا توجد إضافات جديدة الآن. أضف قائمة مرخّصة أو حدّث المصادر."
+                    else if (selectedShelf == "Vintage 18+")
+                        "لا توجد عناوين Vintage مطابقة للفلاتر الحالية. يعرض هذا القسم فقط الأعمال ذات التصنيف العمري المحلي الموثق والمصدر المسجل."
                     else if (categoryFilter == "الأعمال الناضجة +18")
                         "لم نعثر بعد على عناوين لها رابط تشغيل في المكتبة ومطابقة مؤكدة مع تصنيف M18 أو 18+. سيبقى هذا القسم منفصلاً ولن نملأه بعناوين أو روابط غير متحققة."
                     else "لا توجد نتائج تطابق البحث أو التصنيفات وحالة التشغيل.",
