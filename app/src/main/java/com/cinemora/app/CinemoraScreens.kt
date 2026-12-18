@@ -149,6 +149,61 @@ private val PLAYLIST_SOURCES = listOf(
         "فيلم", categoryOverride = "الرعب والغموض", allowLicensedArchive = true
     ),
     PlaylistSource(
+        "Nexonic VOD • الكوميديا",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/comedy.m3u",
+        "فيلم", categoryOverride = "الكوميديا", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • المغامرات",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/adventure.m3u",
+        "فيلم", categoryOverride = "أكشن ومغامرات", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الرسوم المتحركة",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/animation.m3u",
+        "فيلم", categoryOverride = "أنيميشن وأنمي", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الجريمة",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/crime.m3u",
+        "فيلم", categoryOverride = "الجريمة والتحقيق", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الأفلام الوثائقية",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/documentary.m3u",
+        "فيلم", categoryOverride = "أفلام وثائقية", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • العائلة",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/family.m3u",
+        "فيلم", categoryOverride = "أفلام عائلية", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الأفلام الموسيقية",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/musical.m3u",
+        "فيلم", categoryOverride = "أفلام موسيقية", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الفيلم نوار",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/noir.m3u",
+        "فيلم", categoryOverride = "فيلم نوار", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الأفلام القصيرة",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/short.m3u",
+        "فيلم", categoryOverride = "أفلام قصيرة", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الحروب",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/war.m3u",
+        "فيلم", categoryOverride = "أفلام الحروب", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • الغرب الأمريكي",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/western.m3u",
+        "فيلم", categoryOverride = "الغرب الأمريكي", allowLicensedArchive = true
+    ),
+    PlaylistSource(
         "Nexonic VOD • الأفلام الصامتة",
         "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/silent.m3u",
         "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
@@ -176,6 +231,11 @@ private val PLAYLIST_SOURCES = listOf(
     PlaylistSource(
         "Nexonic VOD • كلاسيكيات الستينيات",
         "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1960s.m3u",
+        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
+    ),
+    PlaylistSource(
+        "Nexonic VOD • كلاسيكيات السبعينيات",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1970s.m3u",
         "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
     )
 )
@@ -1181,6 +1241,17 @@ private fun CatalogSection(
         "الخيال العلمي والفانتازيا",
         "الرعب والغموض",
         "الكلاسيكيات والأفلام القديمة",
+        "الكوميديا",
+        "أكشن ومغامرات",
+        "أنيميشن وأنمي",
+        "الجريمة والتحقيق",
+        "أفلام وثائقية",
+        "أفلام عائلية",
+        "أفلام موسيقية",
+        "فيلم نوار",
+        "أفلام قصيرة",
+        "أفلام الحروب",
+        "الغرب الأمريكي",
         "الأعمال الناضجة +18"
     )
     val categories = remember(shelfItems) {
