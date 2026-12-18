@@ -1602,10 +1602,11 @@ private fun CatalogSection(
         "الأعمال الناضجة +18"
     )
     val categories = remember(shelfItems) {
-        (shelfItems.map { it.category }.filter {
+        val available = (shelfItems.map { it.category }.filter {
             it.isNotBlank() && it != "متنوع"
-        } + cinematicSections)
-            .distinct().sorted()
+        } + cinematicSections).distinct()
+        listOf("الأعمال الناضجة +18") +
+            available.filterNot { it == "الأعمال الناضجة +18" }.sorted()
     }
     val statusSnapshot = playbackStatuses.toMap()
     val statusCounts = Triple(
@@ -1651,6 +1652,7 @@ private fun CatalogSection(
         ) {
             SummaryPill("أفلام " + items.count { it.contentType == "فيلم" })
             SummaryPill("مسلسلات " + items.count { it.contentType == "مسلسل" })
+            SummaryPill("+18 " + items.count { it.category == "الأعمال الناضجة +18" })
             SummaryPill("جديد " + newItems.size)
             if (showChannelsSection) SummaryPill("قنوات " + channels.size)
         }
@@ -2100,7 +2102,7 @@ private fun CatalogSection(
                     if (selectedShelf == "القائمة الجديدة" && newItems.isEmpty())
                         "لا توجد إضافات جديدة الآن. أضف قائمة مرخّصة أو حدّث المصادر."
                     else if (categoryFilter == "الأعمال الناضجة +18")
-                        "لا توجد عناوين تحمل تصنيفاً عمرياً 18+ موثقاً في المصادر الحالية؛ لم نضع أفلاماً في هذا القسم بالتخمين."
+                        "لم نعثر بعد على عناوين لها رابط تشغيل في المكتبة ومطابقة مؤكدة مع تصنيف M18 أو 18+. سيبقى هذا القسم منفصلاً ولن نملأه بعناوين أو روابط غير متحققة."
                     else "لا توجد نتائج تطابق البحث أو التصنيفات وحالة التشغيل.",
                     color = Muted, fontSize = 13.sp
                 )
