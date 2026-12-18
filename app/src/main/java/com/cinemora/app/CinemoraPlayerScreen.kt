@@ -231,6 +231,8 @@ private fun CinemoraYouTubeSurface(
                 settings.setSupportZoom(false)
                 webChromeClient = WebChromeClient()
                 webViewClient = WebViewClient()
+                CookieManager.getInstance().setAcceptCookie(true)
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                 addJavascriptInterface(object {
                     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -246,7 +248,9 @@ private fun CinemoraYouTubeSurface(
                 }, "CinemoraBridge")
                 webViewRef.value = this
                 loadDataWithBaseURL(
-                    "https://com.cinemora.app",
+                    // YouTube requires a real HTTPS document origin/Referer for embedded
+                    // playback. The former synthetic app origin caused error 152/153.
+                    "https://www.youtube.com/",
                     youtubeEmbedHtml(videoId),
                     "text/html",
                     "UTF-8",
@@ -279,7 +283,7 @@ function onYouTubeIframeAPIReady() {
     width:'100%',
     height:'100%',
     videoId:'$videoId',
-    playerVars:{autoplay:0,controls:1,fs:1,playsinline:1,rel:0,iv_load_policy:3,origin:'https://com.cinemora.app'},
+    playerVars:{autoplay:0,controls:1,fs:1,playsinline:1,rel:0,iv_load_policy:3,origin:'https://www.youtube.com'},
     events:{
       'onStateChange':function(event){
         if(event.data === YT.PlayerState.PLAYING){CinemoraBridge.onPlaying();}
