@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -930,6 +931,16 @@ private fun matchesCinematicSection(entry: CatalogEntry, section: String): Boole
         "الأعمال الناضجة +18" ->
             isConfirmed18Rating(entry.ageRating) &&
                 !isExplicitAdultMetadata(entry.title, entry.category)
+        "Lesbian / Sapphic" ->
+            includes(entry.title, "lesbian", "sapphic", "wlw", "queer women") ||
+                includes(entry.category, "lesbian", "sapphic", "wlw", "queer women") ||
+                includes(entry.source, "lesbian", "sapphic", "wlw", "queer women")
+        "Lesbian +18" ->
+            (includes(entry.title, "lesbian", "sapphic", "wlw") ||
+                includes(entry.category, "lesbian", "sapphic", "wlw") ||
+                includes(entry.source, "lesbian", "sapphic", "wlw")) &&
+                (isConfirmed18Rating(entry.ageRating) ||
+                    isExplicitAdultMetadata(entry.title, entry.category))
         VINTAGE_MATURE_CATEGORY ->
             entry.category == VINTAGE_MATURE_CATEGORY &&
                 isConfirmed18Rating(entry.ageRating) &&
@@ -1089,7 +1100,7 @@ class CinemoraCatalogRefreshWorker(
 
         val regularResults = fetchCatalogSources(PLAYLIST_SOURCES + customSources)
         val channelResults = fetchCatalogSources(channelSources)
-        val matureResults = fetchCatalogSources(matureSources, includeExplicit = false)
+        val matureResults = fetchCatalogSources(matureSources, includeExplicit = true)
         val commons = withContext(Dispatchers.IO) { loadWikimediaPublicDomainFilms() }
         val imdaRatings = withContext(Dispatchers.IO) { loadImdaM18Ratings(context) }
 
@@ -1235,9 +1246,9 @@ fun CinemoraRoot() {
                 val channelResults = channelSources.map { source ->
                     async { source.name to fetchPlaylistEntries(source) }
                 }.awaitAll()
-                // The private shelf is for non-explicit mature material only.
+                // Private sources can contain all maturity levels and stay behind the PIN-protected shelf.
                 val adultResults = adultSources.map { source ->
-                    async { source.name to fetchPlaylistEntries(source, includeExplicit = false) }
+                    async { source.name to fetchPlaylistEntries(source, includeExplicit = true) }
                 }.awaitAll()
                 val commons = async { loadWikimediaPublicDomainFilms() }.await()
                 FullCatalogLoad(results, channelResults, adultResults, commons.items, commons.diagnostic)
@@ -1756,7 +1767,9 @@ private fun CatalogSection(
         "أفلام قصيرة",
         "أفلام الحروب",
         "الغرب الأمريكي",
-        "الأعمال الناضجة +18"
+        "الأعمال الناضجة +18",
+        "Lesbian / Sapphic",
+        "Lesbian +18"
     )
     val categories = remember(shelfItems, selectedShelf) {
         val available = (shelfItems.map { it.category }.filter {
@@ -2060,6 +2073,24 @@ private fun CatalogSection(
                         "أضف قوائم الأفلام واحذفها أو حدّثها هنا. تبقى هذه الأدوات منفصلة عن تصفح الأفلام والعناوين الجديدة.",
                         color = Muted, fontSize = 11.sp, lineHeight = 17.sp
                     )
+                    Text("دليل مصادر Lesbian / Sapphic", color = Gold, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text("افتح كتالوجات المصادر الرسمية؛ قد تتطلب بعض العناوين اشتراكاً أو تكون مقيدة جغرافياً.",
+                        color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
+                    OutlinedButton(
+                        onClick = { uriHandler.openUri("https://tubitv.com/category/queer_women_in_focus") },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
+                    ) { Text("Tubi • Queer Women in Focus") }
+                    OutlinedButton(
+                        onClick = { uriHandler.openUri("https://watch.peccadillo.film/collection/lesbian-films/") },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
+                    ) { Text("Peccadillo Player • Lesbian Films") }
+                    OutlinedButton(
+                        onClick = { uriHandler.openUri("https://www.tellofilms.com/products/polarized") },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
+                    ) { Text("Tello Films • Sapphic Cinema") }
                     OutlinedTextField(
                         value = playlistUrl,
                         onValueChange = { playlistUrl = it; playlistMessage = null },
@@ -2165,10 +2196,11 @@ private fun CatalogSection(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = Panel)
             ) {
+                val uriHandler = LocalUriHandler.current
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text("المكتبة الخاصة", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Text(
-                        "أضف قائمة M3U خاصة تملك حق الوصول إليها. تبقى هذه القائمة منفصلة عن البحث والمكتبة العامة، ويُقفل هذا التبويب عند إعادة فتح التطبيق.",
+                        "قوائم مخفية خلف رمز الدخول. يمكنك إضافة محتوى Lesbian / Sapphic بجميع التصنيفات العمرية؛ لن يظهر في المكتبة العامة أو نتائجها.",
                         color = Muted, fontSize = 11.sp, lineHeight = 17.sp
                     )
                     OutlinedTextField(
