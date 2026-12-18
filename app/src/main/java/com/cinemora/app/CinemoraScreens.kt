@@ -588,7 +588,11 @@ fun CinemoraRoot() {
                 .apply()
             newCatalogItems = merged.filter { catalogKey(it) in updatedNewKeys }
             catalog = merged
-            statusPrefs.edit().putLong("last_catalog_refresh", System.currentTimeMillis()).apply()
+            val anySourceLoaded = (results + loadResult.channelResults + loadResult.adultResults)
+                .any { it.second.isSuccess } || loadResult.commonsItems.isNotEmpty()
+            if (anySourceLoaded) {
+                statusPrefs.edit().putLong("last_catalog_refresh", System.currentTimeMillis()).apply()
+            }
             channelCatalog = loadResult.channelResults
                 .filter { it.second.isSuccess }
                 .flatMap { it.second.getOrDefault(emptyList()) }
@@ -990,7 +994,9 @@ private fun CatalogSection(
     val pages = ((filtered.size + pageSize - 1) / pageSize).coerceAtLeast(1)
     val currentPage = page.coerceIn(0, pages - 1)
     val pageItems = filtered.drop(currentPage * pageSize).take(pageSize)
-    LaunchedEffect(items.size, newItems.size, selectedShelf, statusFilter) { page = 0 }
+    LaunchedEffect(items.size, newItems.size, channels.size, privateItems.size, selectedShelf, statusFilter) {
+        page = 0
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("مساحة سينيمورا", color = Ivory, fontSize = 21.sp, fontWeight = FontWeight.Bold)
