@@ -1014,8 +1014,8 @@ private fun CatalogSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             (listOf("المكتبة", "القائمة الجديدة") +
-                if (showChannelsSection) listOf("القنوات") else emptyList() +
-                if (showPrivateSection) listOf("القسم الخاص") else emptyList()).forEach { tab ->
+                (if (showChannelsSection) listOf("القنوات") else emptyList()) +
+                (if (showPrivateSection) listOf("القسم الخاص") else emptyList())).forEach { tab ->
                 FilterChip(
                     selected = selectedShelf == tab,
                     onClick = { selectedShelf = tab; page = 0 },
