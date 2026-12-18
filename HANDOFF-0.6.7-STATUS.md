@@ -12,6 +12,18 @@
 - APK سُلّم للمستخدم باسم `CINEMORA-0.6.7-preview.apk`، بحزمة معاينة تحمل اللاحقة `.preview`.
 - SHA-256 المذكور عند التسليم: `7d5999549ef8548430f69e5347c12436bc2d4a03206a772d6c5db1b72f405260`.
 
+## مرشح 0.6.8 — إصلاح إحالة YouTube
+
+- فرع التجربة: `feature/0.6.8-youtube-referrer`، مبني على رأس 0.6.7 دون تعديل الفرع المرجعي.
+- طلب الدمج: PR #8، هدفه `feature/0.6.7-free-catalog-player-fallback`، مفتوح وغير مدمج.
+- رقم المعاينة: 0.6.8 / versionCode=18 / applicationIdSuffix `.preview068` حتى تُثبت بجوار معاينة 0.6.7 دون استبدالها؛ بياناتها المحلية منفصلة ولا تُرحّل تلقائياً.
+- تعديل المشغل: استخدام iframe صريح موجود مسبقاً، مع `enablejsapi=1` و`origin` المرتبط بمعرّف التطبيق، وإضافة `referrerpolicy="strict-origin-when-cross-origin"` على الإطار نفسه.
+- فُصلت رسالة الخطأ 152 عن 153؛ لا يُفترض أن 152 يعني حظراً من مالك الفيديو، ولا يعلن التطبيق نجاح التشغيل عند تحميل المشغل فقط.
+- GitHub Actions run #306 بدأ على التزام الكود الأول للفرع؛ يجب فحص أحدث بناء بعد آخر تعديل في الفرع قبل تسليم APK.
+- لم يُختبر التشغيل على هاتف Android بعد. هذا التعديل مرشح لمعالجة مشكلة الإحالة فقط ولا يضمن كل مقاطع YouTube.
+- Plex يبقى صفحة منصة رسمية داخل WebView مع خيار فتح خارجي؛ لا تُعامل صفحة Plex على أنها رابط فيديو مباشر أو على أنها تعمل قبل اختبار بدء الصورة والصوت.
+
+##
 ## ما أُنجز في 0.6.7
 - توسعة دليل المصادر العامة: TV5MONDE+، Plex، France.tv، RTVE Somos Cine، Korean Film Archive، NFB، Revry، Quiver Distribution Movies، FilmRise Movies، Mosfilm International، BFI Replay.
 - مصادر/أدلة خاصة أو ذات صلة LGBTQ+: Red Coral Universe، Mattioli Productions، OUTflix Movies، Lesflicks Free to Watch (مختارات مجانية فقط)، إضافة إلى العناوين المختارة الموثقة في الكتالوج.
