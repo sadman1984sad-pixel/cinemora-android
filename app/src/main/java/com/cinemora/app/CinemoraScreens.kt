@@ -5,6 +5,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -1650,6 +1653,11 @@ private fun CatalogSection(
             if (showChannelsSection) SummaryPill("قنوات " + channels.size)
         }
 
+        val featuredEntry = items.firstOrNull()
+        if (selectedShelf == "المكتبة" && featuredEntry != null) {
+            FeaturedCatalogCard(entry = featuredEntry, onPlay = onPlay)
+        }
+
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -2095,72 +2103,27 @@ private fun CatalogSection(
                     color = Muted, fontSize = 13.sp
                 )
             } else {
-                pageItems.forEach { entry ->
-                    val status = statusSnapshot[catalogKey(entry)]
-                    Card(
+                Text(
+                    if (categoryFilter == "الأعمال الناضجة +18") "الأعمال الناضجة المصنّفة M18 / 18+"
+                    else "الأفلام المتاحة",
+                    color = Ivory, fontSize = 16.sp, fontWeight = FontWeight.Bold
+                )
+                pageItems.chunked(2).forEach { pair ->
+                    Row(
                         Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(17.dp),
-                        colors = CardDefaults.cardColors(containerColor = Panel)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(13.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Column(
-                                Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Text(
-                                    entry.title, color = Ivory, fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    entry.contentType + " • " + entry.category +
-                                        (entry.year?.let { " • " + it } ?: ""),
-                                    color = Muted, fontSize = 11.sp
-                                )
-                                entry.language?.takeIf { it.isNotBlank() }?.let {
-                                    Text("اللغة: " + it, color = Muted, fontSize = 10.sp)
-                                }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                                ) {
-                                    StatusPill(status)
-                                    Text(entry.source, color = Color(0xFF8C897F), fontSize = 9.sp)
-                                }
-                                entry.author?.takeIf { it.isNotBlank() }?.let {
-                                    Text("المؤلف/الجهة: " + it, color = Color(0xFF8C897F), fontSize = 9.sp)
-                                }
-                                entry.ageRating?.takeIf { it.isNotBlank() }?.let {
-                                    Text("التصنيف العمري: " + it, color = Gold, fontSize = 10.sp)
-                                }
-                                entry.license?.takeIf { it.isNotBlank() }?.let {
-                                    Text("الترخيص: " + it, color = Color(0xFF8C897F), fontSize = 9.sp)
-                                }
-                            }
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(7.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Button(
-                                    onClick = { onPlay(entry) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Gold, contentColor = Ink
-                                    )
-                                ) {
-                                    Text("تشغيل", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                                TextButton(
-                                    onClick = { onDeleteItem(entry) },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                                ) {
-                                    Text("حذف نهائي", color = Color(0xFFFF9B91), fontSize = 10.sp)
-                                }
-                            }
+                        pair.forEach { entry ->
+                            CinematicPosterCard(
+                                entry = entry,
+                                status = statusSnapshot[catalogKey(entry)],
+                                modifier = Modifier.weight(1f),
+                                onPlay = { onPlay(entry) },
+                                onDelete = { onDeleteItem(entry) }
+                            )
                         }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -2183,6 +2146,155 @@ private fun CatalogSection(
                         disabledContainerColor = Color(0xFF202127), disabledContentColor = Muted
                     )
                 ) { Text("التالي") }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun FeaturedCatalogCard(
+    entry: CatalogEntry,
+    onPlay: (CatalogEntry) -> Unit
+) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Panel)
+    ) {
+        Box(Modifier.fillMaxWidth().height(205.dp)) {
+            if (!entry.logoUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = entry.logoUrl,
+                    contentDescription = entry.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.linearGradient(listOf(Color(0xFF302516), Color(0xFF111217), Color(0xFF3B2A17)))
+                    )
+                )
+            }
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        listOf(Color(0x22000000), Color(0xEE090A0E))
+                    )
+                )
+            )
+            Column(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("اختيار سينيمورا", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    entry.title,
+                    color = Ivory,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+                Text(
+                    (entry.year ?: "") + " • " + entry.category,
+                    color = Color(0xFFE0D7C8),
+                    fontSize = 11.sp,
+                    maxLines = 1
+                )
+                Button(
+                    onClick = { onPlay(entry) },
+                    shape = RoundedCornerShape(50.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
+                ) { Text("شاهد الآن  ▶", fontWeight = FontWeight.Bold) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CinematicPosterCard(
+    entry: CatalogEntry,
+    status: String?,
+    modifier: Modifier = Modifier,
+    onPlay: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Card(
+        modifier,
+        shape = RoundedCornerShape(15.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF121318))
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Box(
+                Modifier.fillMaxWidth().height(165.dp).background(Color(0xFF252128))
+            ) {
+                if (!entry.logoUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = entry.logoUrl,
+                        contentDescription = entry.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            Brush.verticalGradient(listOf(Color(0xFF43301B), Color(0xFF18151A), Color(0xFF090A0E)))
+                        ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("CINEMORA", color = Gold, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+                if (isConfirmed18Rating(entry.ageRating)) {
+                    Surface(
+                        Modifier.align(Alignment.TopStart).padding(7.dp),
+                        color = Color(0xFF7E292B),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text("+18", color = Color.White, fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp))
+                    }
+                }
+                Surface(
+                    Modifier.align(Alignment.BottomEnd).padding(6.dp),
+                    color = Color(0xDD111216),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(statusText(status), color = statusColor(status), fontSize = 9.sp,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
+                }
+            }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 7.dp)) {
+                Text(
+                    entry.title,
+                    color = Ivory,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    minLines = 2
+                )
+                Text(
+                    (entry.year ?: "—") + " • " + entry.category,
+                    color = Gold,
+                    fontSize = 9.sp,
+                    maxLines = 1
+                )
+                if (!entry.ageRating.isNullOrBlank()) {
+                    Text(entry.ageRating, color = Muted, fontSize = 9.sp, maxLines = 1)
+                }
+                Button(
+                    onClick = onPlay,
+                    modifier = Modifier.fillMaxWidth().padding(top = 5.dp),
+                    shape = RoundedCornerShape(9.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink),
+                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp)
+                ) { Text("▶ تشغيل", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                TextButton(
+                    onClick = onDelete,
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(vertical = 0.dp)
+                ) { Text("حذف", color = Color(0xFFFF9B91), fontSize = 10.sp) }
             }
         }
     }
