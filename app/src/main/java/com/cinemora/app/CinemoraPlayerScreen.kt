@@ -59,7 +59,10 @@ private fun extractSupportedProviderPage(rawUrl: String?): String? {
             host == "omlhq.com" || host.endsWith(".omlhq.com") ||
             host == "redcoraluniverse.com" || host.endsWith(".redcoraluniverse.com") ||
             host == "tv5mondeplus.com" || host.endsWith(".tv5mondeplus.com") ||
-            host == "nfb.ca" || host.endsWith(".nfb.ca")
+            host == "nfb.ca" || host.endsWith(".nfb.ca") ||
+            host == "youtube.com" || host.endsWith(".youtube.com") ||
+            host == "fuse.tv" || host.endsWith(".fuse.tv") ||
+            host == "france.tv" || host.endsWith(".france.tv")
     }
 }
 private fun providerDisplayName(rawUrl: String?): String {
@@ -73,6 +76,9 @@ private fun providerDisplayName(rawUrl: String?): String {
         host == "redcoraluniverse.com" || host.endsWith(".redcoraluniverse.com") -> "Red Coral Universe"
         host == "tv5mondeplus.com" || host.endsWith(".tv5mondeplus.com") -> "TV5MONDE+"
         host == "nfb.ca" || host.endsWith(".nfb.ca") -> "NFB"
+        host == "youtube.com" || host.endsWith(".youtube.com") -> "YouTube"
+        host == "fuse.tv" || host.endsWith(".fuse.tv") -> "OUTflix Movies"
+        host == "france.tv" || host.endsWith(".france.tv") -> "France.tv"
         else -> "المنصة الأصلية"
     }
 }
