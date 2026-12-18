@@ -296,7 +296,9 @@ fun CinemoraPlayerScreen(
         }
     }
 
-    BackHandler(enabled = expandedVideo) { expandedVideo = false }
+    BackHandler(enabled = true) {
+        if (expandedVideo) expandedVideo = false else onBack()
+    }
 
     if (showSubtitleDialog) {
         val refreshTracks = tracksVersion
