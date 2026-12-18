@@ -1634,6 +1634,10 @@ private fun CatalogSection(
         }
     }
 
+    LaunchedEffect(selectedShelf) {
+        countryFilter = "كل الدول"
+    }
+
     val shelfItems = when (selectedShelf) {
         "القائمة الجديدة" -> newItems
         "الأفلام" -> items.filter { it.contentType == "فيلم" }
