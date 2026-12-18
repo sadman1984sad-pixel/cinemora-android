@@ -105,9 +105,9 @@ private fun isExplicitAdultMetadata(title: String, metadata: String): Boolean {
         "sexually explicit", "sexual explicit",
         "إباحي", "إباحية", "جنس صريح", "محتوى جنسي صريح"
     )
-    val explicitRating = Regex("""(?i)\\bx\\s*[-_ ]?\\s*18\\+?\\b""")
+    val explicitRating = Regex("""(?i)\bx\s*[-_ ]?\s*18\+?\b""")
         .containsMatchIn(value)
-    val blockedLabel = Regex("""(?i)(?:^|[\\s|,;])(?:hardcore|xxx)(?:$|[\\s|,;])""")
+    val blockedLabel = Regex("""(?i)(?:^|[\s|,;])(?:hardcore|xxx)(?:$|[\s|,;])""")
         .containsMatchIn(value)
     return explicitWords || explicitRating || blockedLabel
 }
@@ -413,11 +413,11 @@ private fun isConfirmed18Rating(value: String?): Boolean {
         .trim()
         .lowercase(Locale.ROOT)
         .replace(Regex("[\\s._-]+"), "")
-    if (compact.startsWith("x18")) return false
     val systemPrefixes = listOf("rated", "certificate", "bbfc", "fsk", "uk", "gb", "de")
     val normalized = systemPrefixes.firstOrNull { compact.startsWith(it) }
         ?.let { compact.removePrefix(it).trim(':', '(', ')') }
         ?: compact
+    if (normalized.startsWith("x18")) return false
     return normalized in setOf(
         "18", "18+", "18plus", "18andover", "18yearsandover",
         "r18", "r18+", "r18plus", "restricted18", "restricted(r18+)"
