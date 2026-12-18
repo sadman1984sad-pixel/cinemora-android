@@ -52,7 +52,21 @@ private fun extractSupportedProviderPage(rawUrl: String?): String? {
     val value = rawUrl?.takeIf { it.startsWith("https://") } ?: return null
     val uri = runCatching { Uri.parse(value) }.getOrNull() ?: return null
     val host = uri.host.orEmpty().lowercase(Locale.ROOT)
-    return value.takeIf { host == "rtve.es" || host.endsWith(".rtve.es") }
+    return value.takeIf {
+        host == "rtve.es" || host.endsWith(".rtve.es") ||
+            host == "watch.plex.tv" ||
+            host == "flickermagazine.art" || host.endsWith(".flickermagazine.art")
+    }
+}
+private fun providerDisplayName(rawUrl: String?): String {
+    val host = runCatching { Uri.parse(rawUrl.orEmpty()).host.orEmpty().lowercase(Locale.ROOT) }
+        .getOrDefault("")
+    return when {
+        host == "rtve.es" || host.endsWith(".rtve.es") -> "RTVE Play"
+        host == "watch.plex.tv" -> "Plex"
+        host == "flickermagazine.art" || host.endsWith(".flickermagazine.art") -> "Flicker"
+        else -> "المنصة الأصلية"
+    }
 }
 
 private fun extractYouTubeVideoId(rawUrl: String?): String? {
@@ -386,6 +400,9 @@ fun CinemoraPlayerScreen(
     }
     val providerPageUrl = remember(urls) {
         urls.firstNotNullOfOrNull(::extractSupportedProviderPage)
+    }
+    val providerName = remember(providerPageUrl) {
+        providerDisplayName(providerPageUrl)
     }
 
     val subtitleFilePicker = rememberLauncherForActivityResult(
@@ -730,11 +747,11 @@ fun CinemoraPlayerScreen(
                     onProviderPageReady = {
                         isBuffering = false
                         errorMessage = null
-                        statusMessage = "فتحت صفحة RTVE Play الرسمية. اضغط تشغيل داخل مشغل الموقع؛ لم يُسجَّل التشغيل كاختبار ناجح تلقائياً."
+                        statusMessage = "فتحت صفحة " + providerName + " الرسمية. اضغط تشغيل داخل مشغل الموقع؛ لم يُسجَّل التشغيل كاختبار ناجح تلقائياً."
                     },
                     onProviderError = { detail ->
                         isBuffering = false
-                        errorMessage = "تعذّر فتح صفحة الأرشيف الرسمية: " + detail
+                        errorMessage = "تعذّر فتح صفحة " + providerName + ": " + detail
                         statusMessage = "قد تحتاج الصفحة إلى المتصفح الرسمي أو تكون مقيدة جغرافياً."
                     }
                 )
@@ -812,7 +829,7 @@ fun CinemoraPlayerScreen(
                         Text(
                             when {
                                 youtubeVideoId != null -> "مشغل YouTube الرسمي مضمّن داخل CINEMORA"
-                                providerPageUrl != null -> "صفحة RTVE Play الرسمية داخل CINEMORA"
+                                providerPageUrl != null -> "صفحة " + providerName + " داخل CINEMORA"
                                 else -> "تشغيل مباشر داخل تطبيق CINEMORA"
                             },
                             color = Color(0xFFAAA7A0),
@@ -849,11 +866,11 @@ fun CinemoraPlayerScreen(
                         onProviderPageReady = {
                             isBuffering = false
                             errorMessage = null
-                            statusMessage = "فتحت صفحة RTVE Play الرسمية. اضغط تشغيل داخل مشغل الموقع؛ لم يُسجَّل التشغيل كاختبار ناجح تلقائياً."
+                            statusMessage = "فتحت صفحة " + providerName + " الرسمية. اضغط تشغيل داخل مشغل الموقع؛ لم يُسجَّل التشغيل كاختبار ناجح تلقائياً."
                         },
                         onProviderError = { detail ->
                             isBuffering = false
-                            errorMessage = "تعذّر فتح صفحة الأرشيف الرسمية: " + detail
+                            errorMessage = "تعذّر فتح صفحة " + providerName + ": " + detail
                             statusMessage = "قد تحتاج الصفحة إلى المتصفح الرسمي أو تكون مقيدة جغرافياً."
                         }
                     )
@@ -918,7 +935,7 @@ fun CinemoraPlayerScreen(
                     Text(
                         when {
                             youtubeVideoId != null -> "مصدر YouTube الرسمي"
-                            providerPageUrl != null -> "صفحة RTVE Play الرسمية"
+                            providerPageUrl != null -> "صفحة " + providerName
                             else -> "المصدر ${(currentSourceIndex + 1).coerceAtMost(urls.filter { it.startsWith("https://") || it.startsWith("http://") }.distinct().size.coerceAtLeast(1))} / ${urls.filter { it.startsWith("https://") || it.startsWith("http://") }.distinct().size.coerceAtLeast(1)}"
                         },
                         color = Color(0xFFAAA7A0),
@@ -976,7 +993,7 @@ fun CinemoraPlayerScreen(
                                 ) {
                                     Text(
                                         if (youtubeVideoId != null) "فتح الفيلم في YouTube الرسمي"
-                                        else "فتح صفحة RTVE Play في المتصفح"
+                                        else "فتح صفحة " + providerName + " في المتصفح"
                                     )
                                 }
                             }
@@ -1050,7 +1067,7 @@ fun CinemoraPlayerScreen(
                     )
                 } else {
                     Text(
-                        "خيارات الترجمة، إن توفرت، تظهر داخل مشغل منصة RTVE الرسمية.",
+                        "خيارات الترجمة، إن توفرت، تظهر داخل مشغل المنصة.",
                         color = Color(0xFFAAA7A0), fontSize = 10.sp, lineHeight = 15.sp
                     )
                 }
