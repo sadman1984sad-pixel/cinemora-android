@@ -387,17 +387,6 @@ private val SAPPHIC_FREE_CATALOG = listOf(
         streamUrls = listOf("https://watch.plex.tv/fr/movie/at-first-glance-2022-1"),
         source = "Plex France • مشاهدة مجانية مع إعلانات • أنطولوجيا أفلام قصيرة"
     ),
-    CatalogEntry(
-        title = "More Beautiful for Having Been Broken",
-        category = "Lesbian / Sapphic",
-        contentType = "فيلم",
-        language = "الإنجليزية",
-        year = "2019",
-        logoUrl = null,
-        streamUrls = listOf("https://watch.plex.tv/fr/movie/more-beautiful-for-having-been-broken-2019"),
-        source = "Plex France • مشاهدة مجانية مع إعلانات • قد تتغير الإتاحة",
-        author = "Nicole Conn"
-    ),
 
     CatalogEntry(
         title = "Hannah Free",
@@ -410,6 +399,40 @@ private val SAPPHIC_FREE_CATALOG = listOf(
         source = "OML • الفيلم الكامل مجاني • التوفر الإقليمي قد يختلف",
         author = "Wendy Jo Carlton",
         country = "الولايات المتحدة"
+    ),
+
+    CatalogEntry(
+        title = "Upon Waking",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2025",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/upon-waking-2025"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • التوفر قد يتغير",
+        ageRating = "18+ حسب صفحة Plex",
+        author = "Max Rissman",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "OML • مكتبة 89 فيلماً Sapphic",
+        category = "Lesbian / Sapphic • دليل مصادر",
+        contentType = "كتالوج مصدر",
+        language = "متعدد",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://omlhq.com/watch/films/"),
+        source = "OML • فهرس متجدد يذكر 89 عملاً روائياً • طرق الإتاحة تختلف حسب العنوان والمنطقة"
+    ),
+    CatalogEntry(
+        title = "OML • 51 فيلماً قصيراً مجانياً",
+        category = "Lesbian / Sapphic • أفلام قصيرة",
+        contentType = "كتالوج مصدر",
+        language = "متعدد",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://omlhq.com/watch/free/"),
+        source = "OML • 51 عملاً قصيراً • الصفحة تسجل روابط المشاهدة المجانية للولايات المتحدة وقد تتطلب إعلانات أو تسجيل دخول"
     ),
 
     // Short sapphic films are kept separate from full-length features.
