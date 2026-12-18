@@ -465,11 +465,16 @@ fun CinemoraRoot() {
                 }
                 .distinctBy { it.streamUrls.firstOrNull() ?: entryKeyFallback(it) }
 
-            val previousKeys = catalog.map(::catalogKey).toSet()
+            val previousKeys = newItemsPrefs
+                .getStringSet("last_catalog_keys", emptySet()).orEmpty()
             val justAddedKeys = merged.filter { catalogKey(it) !in previousKeys }.map(::catalogKey)
             val updatedNewKeys = (newCatalogKeys + justAddedKeys).toSet()
+            val currentCatalogKeys = merged.map(::catalogKey).toMutableSet()
             newCatalogKeys = updatedNewKeys
-            newItemsPrefs.edit().putStringSet("keys", updatedNewKeys.toMutableSet()).apply()
+            newItemsPrefs.edit()
+                .putStringSet("keys", updatedNewKeys.toMutableSet())
+                .putStringSet("last_catalog_keys", currentCatalogKeys)
+                .apply()
             newCatalogItems = merged.filter { catalogKey(it) in updatedNewKeys }
             catalog = merged
 
