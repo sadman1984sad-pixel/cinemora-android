@@ -942,9 +942,18 @@ private fun CatalogSection(
     var page by rememberSaveable { mutableIntStateOf(0) }
     var playlistUrl by rememberSaveable { mutableStateOf("") }
     var playlistMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    var showPrivateSection by rememberSaveable { mutableStateOf(false) }
+    var showPrivateGate by rememberSaveable { mutableStateOf(false) }
+    var enteredPrivatePin by rememberSaveable { mutableStateOf("") }
+    var privatePinError by rememberSaveable { mutableStateOf<String?>(null) }
     val pageSize = 20
 
-    val shelfItems = if (selectedShelf == "القائمة الجديدة") newItems else items
+    val shelfItems = when (selectedShelf) {
+        "القائمة الجديدة" -> newItems
+        "القنوات" -> channels
+        "القسم الخاص" -> privateItems
+        else -> items
+    }
     val categories = remember(shelfItems) {
         (shelfItems.map { it.category }.filter {
             it.isNotBlank() && it != "متنوع"
@@ -982,17 +991,43 @@ private fun CatalogSection(
     LaunchedEffect(items.size, newItems.size, selectedShelf, statusFilter) { page = 0 }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("مكتبة سينيمورا", color = Ivory, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-        Text("اكتشف الأفلام والمسلسلات حسب النوع، ثم راقب نتيجة اختبار التشغيل لكل عنوان.",
+        Text("مساحة سينيمورا", color = Ivory, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text("الأفلام والمسلسلات والقنوات في مكتبات منفصلة، مع اختبار التشغيل وإدارة روابطك.",
             color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
 
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("المكتبة", "القائمة الجديدة").forEach { tab ->
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            (listOf("المكتبة", "القائمة الجديدة", "القنوات") +
+                if (showPrivateSection) listOf("القسم الخاص") else emptyList()).forEach { tab ->
                 FilterChip(
                     selected = selectedShelf == tab,
                     onClick = { selectedShelf = tab; page = 0 },
                     label = { Text(tab) }
                 )
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!showPrivateSection) {
+                OutlinedButton(
+                    onClick = {
+                        enteredPrivatePin = ""
+                        privatePinError = null
+                        showPrivateGate = true
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
+                ) { Text("فتح القسم الخاص 🔒") }
+            } else {
+                OutlinedButton(
+                    onClick = {
+                        showPrivateSection = false
+                        if (selectedShelf == "القسم الخاص") selectedShelf = "المكتبة"
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFFA39A))
+                ) { Text("إخفاء القسم الخاص") }
             }
         }
 
@@ -1077,6 +1112,155 @@ private fun CatalogSection(
                     }
                 }
             }
+        }
+
+        if (selectedShelf == "القنوات") {
+            Card(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = Panel)
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("تلفزيون سينيمورا", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(
+                        "مصدر IPTV عام يتجدد يومياً من iptv-org، مع قوائم إضافية تختارها أنت. وجود القناة لا يعني أن بثها يعمل؛ اختبرها من المشغّل.",
+                        color = Muted, fontSize = 11.sp, lineHeight = 17.sp
+                    )
+                    OutlinedTextField(
+                        value = playlistUrl,
+                        onValueChange = { playlistUrl = it; playlistMessage = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("إضافة رابط قنوات M3U / M3U8") },
+                        placeholder = { Text("https://example.com/channels.m3u") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Ivory, unfocusedTextColor = Ivory,
+                            focusedBorderColor = Gold, unfocusedBorderColor = Border,
+                            focusedLabelColor = Gold, cursorColor = Gold
+                        ),
+                        shape = RoundedCornerShape(13.dp)
+                    )
+                    Button(
+                        onClick = {
+                            val added = onAddChannelPlaylist(playlistUrl)
+                            playlistMessage = if (added) {
+                                playlistUrl = ""
+                                "حُفظت قائمة القنوات. اضغط تحديث المصادر لتحميلها."
+                            } else "الرابط غير صالح أو مكرر. استخدم HTTPS ورابط M3U/M3U8."
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
+                    ) { Text("حفظ قائمة القنوات") }
+                    Text("قوائم القنوات المحفوظة: " + channelPlaylistCount,
+                        color = Muted, fontSize = 10.sp)
+                    if (playlistMessage != null) {
+                        Text(playlistMessage.orEmpty(), color = Gold, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+
+        if (selectedShelf == "القسم الخاص") {
+            Card(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = Panel)
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("المكتبة الخاصة", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(
+                        "أضف قائمة M3U خاصة تملك حق الوصول إليها. تبقى هذه القائمة منفصلة عن البحث والمكتبة العامة، ويُقفل هذا التبويب عند إعادة فتح التطبيق.",
+                        color = Muted, fontSize = 11.sp, lineHeight = 17.sp
+                    )
+                    OutlinedTextField(
+                        value = playlistUrl,
+                        onValueChange = { playlistUrl = it; playlistMessage = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("رابط القائمة الخاصة M3U / M3U8") },
+                        placeholder = { Text("https://example.com/private.m3u") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Ivory, unfocusedTextColor = Ivory,
+                            focusedBorderColor = Gold, unfocusedBorderColor = Border,
+                            focusedLabelColor = Gold, cursorColor = Gold
+                        ),
+                        shape = RoundedCornerShape(13.dp)
+                    )
+                    Button(
+                        onClick = {
+                            val added = onAddPrivatePlaylist(playlistUrl)
+                            playlistMessage = if (added) {
+                                playlistUrl = ""
+                                "حُفظت القائمة الخاصة. اضغط تحديث المصادر لتحميلها."
+                            } else "الرابط غير صالح أو مكرر. استخدم HTTPS ورابط M3U/M3U8."
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
+                    ) { Text("حفظ القائمة الخاصة") }
+                    Text("قوائمك الخاصة المحفوظة: " + privatePlaylistCount,
+                        color = Muted, fontSize = 10.sp)
+                    if (playlistMessage != null) {
+                        Text(playlistMessage.orEmpty(), color = Gold, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+
+        if (showPrivateGate) {
+            AlertDialog(
+                onDismissRequest = { showPrivateGate = false },
+                title = { Text(if (privatePinHash.isBlank()) "إنشاء رمز للقسم الخاص" else "رمز القسم الخاص") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            if (privatePinHash.isBlank()) "أنشئ رمزاً من 4 إلى 8 أرقام لحماية فتح القسم من العرض العابر."
+                            else "أدخل الرمز لفتح القسم الخاص. سيُغلق تلقائياً عند إغلاق التطبيق.",
+                            color = Muted, fontSize = 12.sp
+                        )
+                        OutlinedTextField(
+                            value = enteredPrivatePin,
+                            onValueChange = {
+                                enteredPrivatePin = it.filter(Char::isDigit).take(8)
+                                privatePinError = null
+                            },
+                            singleLine = true,
+                            label = { Text("رمز من 4 إلى 8 أرقام") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
+                        )
+                        if (privatePinError != null) {
+                            Text(privatePinError.orEmpty(), color = Color(0xFFFF8F86), fontSize = 11.sp)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            val validLength = enteredPrivatePin.length in 4..8
+                            val accepted = if (privatePinHash.isBlank()) {
+                                if (validLength) {
+                                    onSetPrivatePin(enteredPrivatePin)
+                                    true
+                                } else false
+                            } else validLength && digestPin(enteredPrivatePin) == privatePinHash
+                            if (accepted) {
+                                showPrivateSection = true
+                                selectedShelf = "القسم الخاص"
+                                page = 0
+                                showPrivateGate = false
+                            } else {
+                                privatePinError = if (validLength) "الرمز غير صحيح." else "أدخل 4 إلى 8 أرقام."
+                            }
+                        }
+                    ) { Text(if (privatePinHash.isBlank()) "حفظ وفتح" else "فتح") }
+                },
+                dismissButton = { TextButton(onClick = { showPrivateGate = false }) { Text("إلغاء") }
+                }
+            )
         }
 
         if (exportMessage != null) {
