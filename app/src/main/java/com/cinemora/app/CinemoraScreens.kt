@@ -1853,8 +1853,7 @@ private fun CatalogSection(
 
         if (selectedShelf == "الأفلام" || selectedShelf == "المكتبة" ||
             selectedShelf == "المسلسلات" || selectedShelf == "Vintage 18+" ||
-            selectedShelf == "القسم الخاص") {        if (selectedShelf == "الأفلام" || selectedShelf == "المكتبة" ||
-            selectedShelf == "المسلسلات" || selectedShelf == "القسم الخاص") {
+            selectedShelf == "القسم الخاص") {
             Card(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
