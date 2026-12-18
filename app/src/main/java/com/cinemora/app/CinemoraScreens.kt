@@ -193,7 +193,7 @@ private fun loadWikimediaPublicDomainFilms(): WikimediaCatalogResult {
                 instanceFollowRedirects = true
                 setRequestProperty(
                     "User-Agent",
-                    "CINEMORA/0.5.0 (Android; https://github.com/sadman1984sad-pixel/cinemora-android)"
+                    "CINEMORA/0.6.0 (Android; https://github.com/sadman1984sad-pixel/cinemora-android)"
                 )
                 setRequestProperty("Accept", "application/json")
             }
