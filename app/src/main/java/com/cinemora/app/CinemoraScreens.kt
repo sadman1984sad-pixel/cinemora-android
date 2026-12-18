@@ -69,7 +69,7 @@ private fun isExplicitAdultMetadata(title: String, metadata: String): Boolean {
     val value = (title + " " + metadata).lowercase(Locale.ROOT)
     val explicitWords = includes(
         value,
-        "pornography", "pornographic", "explicit sex",
+        "porn", "pornography", "pornographic", "explicit sex",
         "إباحي", "إباحية", "جنس صريح", "محتوى جنسي صريح"
     )
     val blockedLabel = Regex("""(?i)(?:^|[\s|,;])(?:hardcore|xxx)(?:$|[\s|,;])""")
@@ -729,9 +729,10 @@ private fun CatalogSection(
 
     val shelfItems = if (selectedShelf == "القائمة الجديدة") newItems else items
     val categories = remember(shelfItems) {
-        shelfItems.map { it.category }.filter {
+        (shelfItems.map { it.category }.filter {
             it.isNotBlank() && it != "متنوع"
-        }.distinct().sorted()
+        } + listOf("رومانسي", "رومانسية ناضجة • غير صريحة"))
+            .distinct().sorted()
     }
     val statusSnapshot = playbackStatuses.toMap()
     val statusCounts = Triple(
