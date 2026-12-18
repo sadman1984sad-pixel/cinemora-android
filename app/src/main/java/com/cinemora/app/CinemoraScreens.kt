@@ -694,6 +694,19 @@ private val SAPPHIC_FREE_CATALOG = listOf(
         country = "الولايات المتحدة"
     ),
     CatalogEntry(
+        title = "OUTflix Movies • قناة أفلام LGBTQ+ مجانية",
+        category = "LGBTQ+ • قناة مجانية",
+        contentType = "مكتبة",
+        language = "الإنجليزية",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://video.fuse.tv/live-tv/outflix-movies"),
+        source = "OUTflix Movies عبر Fuse • قناة مباشرة مجانية مع الإعلانات • التوفر يختلف حسب البلد",
+        author = null,
+        ageRating = "TV-14 (تصنيف القناة، وليس تصنيف كل فيلم)",
+        country = "تختلف الإتاحة حسب المنطقة"
+    ),
+    CatalogEntry(
         title = "Red Coral Universe • دليل 76 عنوان LGBTQ+",
         category = "LGBTQ+ • دليل مكتبة",
         contentType = "مكتبة",
@@ -1322,6 +1335,50 @@ private val OPEN_FILM_CATALOG = listOf(
         streamUrls = listOf("https://www.tv5mondeplus.com/fr/films"),
         source = "TV5MONDE+ • أفلام مجانية مع الإعلانات • لا يتطلب اشتراكاً",
         country = "فرنسا • دولي"
+    ),
+    CatalogEntry(
+        title = "France.tv • مكتبة الأفلام والوثائقيات المجانية",
+        category = "مكتبات أفلام فرنسية",
+        contentType = "مكتبة",
+        language = "الفرنسية",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://www.france.tv/"),
+        source = "France Télévisions • منصة مجانية في فرنسا • بعض البرامج قد تخضع لحقوق إقليمية",
+        country = "فرنسا"
+    ),
+    CatalogEntry(
+        title = "RTVE Play • Somos Cine",
+        category = "السينما الإسبانية",
+        contentType = "مكتبة",
+        language = "الإسبانية",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://www.rtve.es/play/videos/somos-cine/"),
+        source = "RTVE • كتالوج أفلام إسبانية مجاني • قد تختلف الإتاحة خارج إسبانيا",
+        country = "إسبانيا"
+    ),
+    CatalogEntry(
+        title = "Korean Film Archive • 110 أفلام كلاسيكية",
+        category = "كلاسيكيات السينما الآسيوية",
+        contentType = "مكتبة",
+        language = "الكورية • كثير من العناوين بترجمة إنجليزية",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://www.youtube.com/@KoreanFilm"),
+        source = "Korean Film Archive • قناة أرشيف رسمي • أكثر من 110 أفلام كلاسيكية مجانية",
+        country = "كوريا الجنوبية"
+    ),
+    CatalogEntry(
+        title = "National Film Board of Canada • أفلام مجانية",
+        category = "أفلام ووثائقيات كندية",
+        contentType = "مكتبة",
+        language = "الإنجليزية والفرنسية",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://www.nfb.ca/"),
+        source = "NFB Canada • مكتبة أفلام ووثائقيات • تختلف إتاحة المشاهدة حسب العنوان",
+        country = "كندا"
     ),
     CatalogEntry(
         title = "Plex • فهرس الأفلام المجانية",
