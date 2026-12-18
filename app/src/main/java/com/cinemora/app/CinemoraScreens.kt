@@ -72,6 +72,7 @@ private data class CatalogEntry(
 // Free, rights-holder-published YouTube films. These stay in the PIN-protected
 // library and use Cinemora's existing in-app YouTube WebView player.
 private val SAPPHIC_FREE_CATALOG = listOf(
+    // Direct YouTube playback from verified channels or licensed free-movie publishers.
     CatalogEntry(
         title = "ONE FOUR THREE • Lesbian Feature Film",
         category = "Lesbian / Sapphic",
@@ -106,8 +107,365 @@ private val SAPPHIC_FREE_CATALOG = listOf(
         year = "2000",
         logoUrl = "https://img.youtube.com/vi/A2fMsgPhbog/hqdefault.jpg",
         streamUrls = listOf("https://www.youtube.com/watch?v=A2fMsgPhbog"),
-        source = "Retro Film Vault • قناة رسمية • مجاني بإعلانات",
+        source = "Retro Film Vault • قناة موثقة تنشر أفلاماً كاملة مجانية",
         ageRating = "يُراجع تصنيف الفيديو في YouTube",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Tru Love",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2013",
+        logoUrl = "https://img.youtube.com/vi/fMOtNDfgTgg/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=fMOtNDfgTgg"),
+        source = "Wolfe Video • قناة رسمية • فيلم كامل مجاني",
+        author = "Kate Johnston, Shauna MacDonald",
+        ageRating = "يُراجع تصنيف الفيديو في YouTube",
+        country = "كندا"
+    ),
+    CatalogEntry(
+        title = "More Beautiful for Having Been Broken",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2019",
+        logoUrl = "https://img.youtube.com/vi/bCcCvVQv0cw/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=bCcCvVQv0cw"),
+        source = "Bigtime • Free Movies • وصف الناشر يذكر الترخيص",
+        ageRating = "يُراجع تصنيف الفيديو في YouTube",
+        country = "الولايات المتحدة"
+    ),
+
+    // Flicker: full feature films explicitly listed as free to watch without sign-up.
+    CatalogEntry(
+        title = "Witchy Ways",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2024",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-films/witchy-ways"),
+        source = "Flicker • الفيلم كامل مجاني دون تسجيل • صفحة العرض الرسمية",
+        author = "Jane Clark",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Jules of Light and Dark",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2018",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-films/jules-of-light-and-dark"),
+        source = "Flicker • الفيلم كامل مجاني دون تسجيل • صفحة العرض الرسمية",
+        author = "Daniel Laabs",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Elena Undone",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2010",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-films/elena-undone"),
+        source = "Flicker • الفيلم كامل مجاني دون تسجيل • صفحة العرض الرسمية",
+        author = "Nicole Conn",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Happy End?!",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2014",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-films/happy-end"),
+        source = "Flicker • الفيلم كامل مجاني دون تسجيل • صفحة العرض الرسمية",
+        author = "Petra Clever",
+        country = "ألمانيا"
+    ),
+    CatalogEntry(
+        title = "The Journey • Sancharram",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2004",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-films/the-journey-sancharram"),
+        source = "Flicker • الفيلم كامل مجاني دون تسجيل • صفحة العرض الرسمية",
+        author = "Ligy J. Pullappally",
+        country = "الهند"
+    ),
+    CatalogEntry(
+        title = "Along Came Wanda",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2021",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-films/along-came-wanda"),
+        source = "Flicker • الفيلم كامل مجاني دون تسجيل • صفحة العرض الرسمية",
+        author = "Jan Miller Corran",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Thank You For Her",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2024",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-films/thank-you-for-her"),
+        source = "Flicker • الفيلم كامل مجاني دون تسجيل • صفحة العرض الرسمية",
+        author = "Peyton Savington",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Healed",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2023",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-films/healed"),
+        source = "Flicker • الفيلم كامل مجاني دون تسجيل • صفحة العرض الرسمية",
+        author = "Meghan Weinstein",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Summer of Mesa",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2020",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-films/summer-of-mesa"),
+        source = "Flicker • الفيلم كامل مجاني دون تسجيل • صفحة العرض الرسمية",
+        author = "Josh Cox",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Don't Run Away • Nie uciekaj",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2026",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-films/dont-run-away-nie-uciekaj"),
+        source = "Flicker • الفيلم كامل مجاني دون تسجيل • صفحة العرض الرسمية",
+        author = "Wiktoria Dmitruk",
+        country = "بولندا"
+    ),
+
+    // Plex France: title pages marked "Regarder gratuitement"; availability can still change.
+    CatalogEntry(
+        title = "Khameleon",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2024",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/khameleon-2024"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • قد تتغير الإتاحة",
+        author = "Lindsey Cruz, Joe Lujan"
+    ),
+    CatalogEntry(
+        title = "The Box Trap",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2025",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/the-box-trap"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • قد تتغير الإتاحة",
+        author = "Meg Poveromo",
+        ageRating = "R (الولايات المتحدة)"
+    ),
+    CatalogEntry(
+        title = "A Sweetest Kiss",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2018",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/a-sweetest-kiss-2018-1"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • قد تتغير الإتاحة",
+        author = "Nguyen Nguyen"
+    ),
+    CatalogEntry(
+        title = "But I'm a Cheerleader",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "1999",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/but-im-a-cheerleader"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • قد تتغير الإتاحة",
+        author = "Jamie Babbit",
+        ageRating = "R (الولايات المتحدة)"
+    ),
+    CatalogEntry(
+        title = "Signature Move",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2017",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/signature-move"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • قد تتغير الإتاحة",
+        author = "Jennifer Reeder"
+    ),
+    CatalogEntry(
+        title = "The Holiday Club",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2024",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/the-holiday-club-2024"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • قد تتغير الإتاحة",
+        author = "Alexandra Swarens"
+    ),
+    CatalogEntry(
+        title = "Carmilla",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2020",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/carmilla-2020"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • قد تتغير الإتاحة",
+        author = "Emily Harris"
+    ),
+    CatalogEntry(
+        title = "You, Me and Him",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2017",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/you-me-and-him-2017"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • قد تتغير الإتاحة",
+        author = "Daisy Aitkens",
+        ageRating = "TV-MA"
+    ),
+    CatalogEntry(
+        title = "Forbidden Love",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم وثائقي",
+        language = null,
+        year = "1992",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/forbidden-love-the-unashamed-stories-of-lesbian-lives-1992"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • وثائقي",
+        author = "Lynne Fernie, Aerlyn Weissman"
+    ),
+    CatalogEntry(
+        title = "Liz en Septembre",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2014",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/liz-in-september"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • قد تتغير الإتاحة",
+        author = "Fina Torres"
+    ),
+    CatalogEntry(
+        title = "At First Glance",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = null,
+        year = "2022",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/at-first-glance-2022-1"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • أنطولوجيا أفلام قصيرة"
+    ),
+    CatalogEntry(
+        title = "More Beautiful for Having Been Broken",
+        category = "Lesbian / Sapphic",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2019",
+        logoUrl = null,
+        streamUrls = listOf("https://watch.plex.tv/fr/movie/more-beautiful-for-having-been-broken-2019"),
+        source = "Plex France • مشاهدة مجانية مع إعلانات • قد تتغير الإتاحة",
+        author = "Nicole Conn"
+    ),
+
+    // Short sapphic films are kept separate from full-length features.
+    CatalogEntry(
+        title = "Two People Exchanging Saliva",
+        category = "Lesbian / Sapphic • أفلام قصيرة",
+        contentType = "فيلم قصير",
+        language = null,
+        year = "2024",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-short-films/two-people-exchanging-saliva"),
+        source = "Flicker • فيلم قصير كامل مجاني دون تسجيل",
+        author = "Alexandre Singh, Natalie Musteata",
+        country = "فرنسا والولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Sister Wives",
+        category = "Lesbian / Sapphic • أفلام قصيرة",
+        contentType = "فيلم قصير",
+        language = null,
+        year = "2024",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-short-films/sister-wives"),
+        source = "Flicker • فيلم قصير كامل مجاني دون تسجيل",
+        author = "Louisa Connolly-Burnham",
+        country = "المملكة المتحدة"
+    ),
+    CatalogEntry(
+        title = "Unaligned",
+        category = "Lesbian / Sapphic • أفلام قصيرة",
+        contentType = "فيلم قصير",
+        language = null,
+        year = "2019",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-short-films/unaligned"),
+        source = "Flicker • فيلم قصير كامل مجاني دون تسجيل",
+        author = "Marko Grujic",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Balcony",
+        category = "Lesbian / Sapphic • أفلام قصيرة",
+        contentType = "فيلم قصير",
+        language = null,
+        year = "2015",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-short-films/balcony"),
+        source = "Flicker • فيلم قصير كامل مجاني دون تسجيل",
+        author = "Toby Fell-Holden",
+        country = "المملكة المتحدة"
+    ),
+    CatalogEntry(
+        title = "Sew Into You",
+        category = "Lesbian / Sapphic • أفلام قصيرة",
+        contentType = "فيلم قصير",
+        language = null,
+        year = "2024",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-short-films/sew-into-you"),
+        source = "Flicker • فيلم قصير كامل مجاني دون تسجيل",
+        author = "Emma Josephson",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Pretend",
+        category = "Lesbian / Sapphic • أفلام قصيرة",
+        contentType = "فيلم قصير",
+        language = null,
+        year = "2019",
+        logoUrl = null,
+        streamUrls = listOf("https://www.flickermagazine.art/watch-short-films/pretend"),
+        source = "Flicker • فيلم قصير كامل مجاني دون تسجيل",
+        author = "Ariel Kuo",
         country = "الولايات المتحدة"
     )
 )
