@@ -696,7 +696,10 @@ fun CinemoraPlayerScreen(
                             lineHeight = 25.sp
                         )
                         Text(
-                            "تشغيل مباشر داخل تطبيق CINEMORA",
+                            if (youtubeVideoId != null)
+                                "مشغل YouTube الرسمي مضمّن داخل CINEMORA"
+                            else
+                                "تشغيل مباشر داخل تطبيق CINEMORA",
                             color = Color(0xFFAAA7A0),
                             fontSize = 11.sp
                         )
