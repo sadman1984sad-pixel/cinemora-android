@@ -1,6 +1,8 @@
 package com.cinemora.app
 
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -403,6 +405,9 @@ fun CinemoraRoot() {
     val newItemsPrefs = remember(context) {
         context.getSharedPreferences("cinemora-new-catalog", Context.MODE_PRIVATE)
     }
+    val deletedPrefs = remember(context) {
+        context.getSharedPreferences("cinemora-deleted-catalog", Context.MODE_PRIVATE)
+    }
     val playbackStatuses = remember(statusPrefs) {
         mutableStateMapOf<String, String>().apply {
             statusPrefs.all.forEach { (key, value) -> if (value is String) put(key, value) }
@@ -415,6 +420,29 @@ fun CinemoraRoot() {
         mutableStateOf(newItemsPrefs.getStringSet("keys", emptySet()).orEmpty())
     }
     var newCatalogItems by remember { mutableStateOf(emptyList<CatalogEntry>()) }
+    var deletedCatalogKeys by remember(deletedPrefs) {
+        mutableStateOf(deletedPrefs.getStringSet("keys", emptySet()).orEmpty())
+    }
+    var pendingExport by remember { mutableStateOf("") }
+    var exportMessage by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("audio/x-mpegurl")
+    ) { uri ->
+        if (uri != null) {
+            val content = pendingExport
+            scope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val output = context.contentResolver.openOutputStream(uri)
+                            ?: error("تعذر فتح ملف التصدير.")
+                        output.bufferedWriter(Charsets.UTF_8).use { it.write(content) }
+                    }.isSuccess
+                }
+                exportMessage = if (saved) "تم تصدير ملف M3U بنجاح." else "تعذر حفظ ملف M3U."
+            }
+        }
+    }
 
     var streamUrl by rememberSaveable { mutableStateOf("") }
     var selectedTitle by rememberSaveable { mutableStateOf("مصدر مباشر") }
@@ -474,6 +502,7 @@ fun CinemoraRoot() {
                         !isExplicitAdultMetadata(entry.title, entry.category)
                 }
                 .distinctBy { it.streamUrls.firstOrNull() ?: entryKeyFallback(it) }
+                .filterNot { catalogKey(it) in deletedCatalogKeys }
 
             val previousKeys = newItemsPrefs
                 .getStringSet("last_catalog_keys", emptySet()).orEmpty()
@@ -567,6 +596,21 @@ fun CinemoraRoot() {
                 newCatalogItems = emptyList()
                 newItemsPrefs.edit().remove("keys").apply()
             },
+            onDeleteCatalogItem = { entry ->
+                val key = catalogKey(entry)
+                deletedCatalogKeys = deletedCatalogKeys + key
+                deletedPrefs.edit().putStringSet("keys", deletedCatalogKeys.toMutableSet()).apply()
+                catalog = catalog.filterNot { catalogKey(it) == key }
+                newCatalogItems = newCatalogItems.filterNot { catalogKey(it) == key }
+                playbackStatuses.remove(key)
+                statusPrefs.edit().remove(key).apply()
+            },
+            onExportM3u = { entries ->
+                pendingExport = buildM3uExport(entries)
+                exportMessage = null
+                exportLauncher.launch("CINEMORA-$"+"{entries.size}-items.m3u")
+            },
+            exportMessage = exportMessage,
             onPlayCatalog = { entry ->
                 scope.launch {
                     resolvingCatalogItem = true
@@ -591,6 +635,21 @@ fun CinemoraRoot() {
 
 private fun entryKeyFallback(entry: CatalogEntry): String =
     entry.title.trim().lowercase(Locale.ROOT)
+
+private fun buildM3uExport(entries: List<CatalogEntry>): String = buildString {
+    appendLine("#EXTM3U")
+    entries.forEach { entry ->
+        val safeTitle = entry.title.replace("\\", " ").replace("\"", "'")
+            .replace("\r", " ").replace("\n", " ").trim()
+        val safeGroup = entry.category.replace("\\", " ").replace("\"", "'")
+            .replace("\r", " ").replace("\n", " ").trim()
+        entry.streamUrls.distinct().forEachIndexed { index, url ->
+            val title = if (entry.streamUrls.size > 1) "$"+"safeTitle ($"+"{index + 1})" else safeTitle
+            appendLine("#EXTINF:-1 group-title=\"$"+"safeGroup\",$"+"title")
+            appendLine(url)
+        }
+    }
+}
 @Composable
 private fun CinemoraHomeScreen(
     streamUrl: String,
@@ -607,6 +666,9 @@ private fun CinemoraHomeScreen(
     onLoadCatalog: () -> Unit,
     onAddPlaylist: (String) -> Boolean,
     onClearNewItems: () -> Unit,
+    onDeleteCatalogItem: (CatalogEntry) -> Unit,
+    onExportM3u: (List<CatalogEntry>) -> Unit,
+    exportMessage: String?,
     onPlayCatalog: (CatalogEntry) -> Unit
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -715,6 +777,9 @@ private fun CatalogSection(
     onLoad: () -> Unit,
     onAddPlaylist: (String) -> Boolean,
     onClearNewItems: () -> Unit,
+    onDeleteItem: (CatalogEntry) -> Unit,
+    onExportM3u: (List<CatalogEntry>) -> Unit,
+    exportMessage: String?,
     onPlay: (CatalogEntry) -> Unit
 ) {
     var selectedShelf by rememberSaveable { mutableStateOf("المكتبة") }
@@ -862,9 +927,18 @@ private fun CatalogSection(
             }
         }
 
+        if (exportMessage != null) {
+            Text(exportMessage, color = Gold, fontSize = 11.sp)
+        }
         if (items.isEmpty()) {
             Text("حمّل المصادر لعرض الأعمال المتاحة.", color = Muted, fontSize = 12.sp)
         } else {
+            OutlinedButton(
+                onClick = { onExportM3u(filtered) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Border)
+            ) { Text("تصدير النتائج الظاهرة إلى ملف M3U") }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SummaryPill("الإجمالي " + items.size)
                 SummaryPill("يعمل " + items.count { playbackStatuses[catalogKey(it)] == "working" })
@@ -1000,14 +1074,25 @@ private fun CatalogSection(
                                     Text("الترخيص: " + it, color = Color(0xFF8C897F), fontSize = 9.sp)
                                 }
                             }
-                            Button(
-                                onClick = { onPlay(entry) },
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Gold, contentColor = Ink
-                                )
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(7.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text("تشغيل", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Button(
+                                    onClick = { onPlay(entry) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Gold, contentColor = Ink
+                                    )
+                                ) {
+                                    Text("تشغيل", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                                TextButton(
+                                    onClick = { onDeleteItem(entry) },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text("حذف نهائي", color = Color(0xFFFF9B91), fontSize = 10.sp)
+                                }
                             }
                         }
                     }
