@@ -5,9 +5,11 @@ on:
     branches:
       - main
       - "foundation/**"
+      - "feature/**"
   pull_request:
     branches:
       - main
+      - "foundation/**"
 
 permissions:
   contents: read

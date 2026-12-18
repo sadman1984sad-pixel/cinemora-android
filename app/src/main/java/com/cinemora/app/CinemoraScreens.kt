@@ -1,5 +1,6 @@
 package com.cinemora.app
 
+import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -16,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -40,14 +42,47 @@ private val Border = Color(0xFF34343B)
 private data class CatalogEntry(
     val title: String, val category: String, val contentType: String,
     val language: String?, val year: String?, val logoUrl: String?,
-    val streamUrls: List<String>, val source: String, val license: String? = null
+    val streamUrls: List<String>,
+    val source: String,
+    val license: String? = null,
+    val author: String? = null
 )
 private data class PlaylistSource(val name: String, val url: String, val defaultType: String)
 
+private fun catalogKey(entry: CatalogEntry): String =
+    entry.title.trim().lowercase(Locale.ROOT) + "|" +
+        (entry.streamUrls.firstOrNull().orEmpty())
+
+private fun statusText(status: String?): String = when (status) {
+    "working" -> "يعمل"
+    "broken" -> "لا يعمل"
+    else -> "لم يُختبر"
+}
+
+private fun statusColor(status: String?): Color = when (status) {
+    "working" -> Color(0xFF76C99A)
+    "broken" -> Color(0xFFFF8F86)
+    else -> Color(0xFFE0C27F)
+}
+
+private fun isExplicitAdultMetadata(title: String, metadata: String): Boolean {
+    val value = (title + " " + metadata).lowercase(Locale.ROOT)
+    val explicitWords = includes(
+        value,
+        "porn", "pornography", "pornographic", "explicit sex",
+        "إباحي", "إباحية", "جنس صريح", "محتوى جنسي صريح"
+    )
+    val blockedLabel = Regex("""(?i)(?:^|[\s|,;])(?:hardcore|xxx)(?:$|[\s|,;])""")
+        .containsMatchIn(value)
+    return explicitWords || blockedLabel
+}
+
 private val PLAYLIST_SOURCES = listOf(
-    PlaylistSource("Nexonic • قوائم أفلام", "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/movies.m3u", "فيلم"),
-    PlaylistSource("Nexonic • قوائم مسلسلات", "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/series.m3u", "مسلسل"),
-    PlaylistSource("Public Domain • قائمة كلاسيكيات", "https://raw.githubusercontent.com/onlinem3u/publicdomainm3u/main/movies.m3u", "فيلم")
+    PlaylistSource(
+        "Nexonic • الأفلام والوسائط المفتوحة",
+        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/media/all.m3u",
+        "فيلم"
+    )
 )
 
 private fun isBlockedArchiveUrl(value: String): Boolean {
@@ -83,76 +118,120 @@ private val OPEN_FILM_CATALOG = listOf(
     openFilm("Sprite Fright", "https://video.blender.org/download/web-videos/a69d68a5-a0e0-4a80-9d66-49f093c97aaf-720.mp4", "2021", "رعب وتشويق", "CC BY 3.0"),
     openFilm("Charge", "https://video.blender.org/download/web-videos/04da454b-9893-4184-98f3-248d00625efe-1080.mp4", "2022", "خيال علمي وفانتازيا", "CC BY 3.0"),
     openFilm("Wing It!", "https://video.blender.org/download/web-videos/bd0084a5-1d26-4816-ab5e-1bad9e2fb990-1080.mp4", "2023", "أنيميشن وأنمي", "CC BY 3.0"),
-    openFilm("Biscuit: From Stray Dog to Superhero", "https://cdn.jsdelivr.net/gh/dlaneycreative-design/studio-open%40main/biscuit/biscuit-from-stray-dog-to-superhero.mp4", "2026", "عائلي", "CC BY 4.0")
+    openFilm("Biscuit: From Stray Dog to Superhero", "https://cdn.jsdelivr.net/gh/dlaneycreative-design/studio-open%40main/biscuit/biscuit-from-stray-dog-to-superhero.mp4", "2026", "عائلي", "CC BY 4.0"),
+    openFilm("Number, Please", "https://upload.wikimedia.org/wikipedia/commons/d/d7/Number%2C_Please_%281920%29.webm", "1920", "كوميديا", "Public Domain (US)"),
+    openFilm("Moonshine", "https://upload.wikimedia.org/wikipedia/commons/6/6b/Moonshine_%281920%29.webm", "1920", "كوميديا", "Public Domain (US)")
 )
 
-private fun loadWikimediaPublicDomainFilms(): List<CatalogEntry> {
+private data class WikimediaCatalogResult(
+    val items: List<CatalogEntry>,
+    val diagnostic: String?
+)
+
+private fun loadWikimediaPublicDomainFilms(): WikimediaCatalogResult {
     val categories = listOf(
         "Category:Videos of films in the public domain",
         "Category:Videos of films from the United States government"
     )
     val found = mutableListOf<CatalogEntry>()
+    val failures = mutableListOf<String>()
+
     categories.forEach { category ->
-        val uri = Uri.parse("https://commons.wikimedia.org/w/api.php").buildUpon()
-            .appendQueryParameter("action", "query")
-            .appendQueryParameter("generator", "categorymembers")
-            .appendQueryParameter("gcmtitle", category)
-            .appendQueryParameter("gcmtype", "file")
-            .appendQueryParameter("gcmlimit", "200")
-            .appendQueryParameter("prop", "imageinfo")
-            .appendQueryParameter("iiprop", "url|extmetadata")
-            .appendQueryParameter("format", "json")
-            .build()
-        val connection = (URL(uri.toString()).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 12000
-            readTimeout = 20000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "CINEMORA-Android/0.4.5 (open-film-catalog)")
-            setRequestProperty("Accept", "application/json")
-        }
-        try {
-            val status = connection.responseCode
-            if (status !in 200..299) return@forEach
-            val root = connection.inputStream.bufferedReader(Charsets.UTF_8).use {
-                org.json.JSONObject(it.readText())
-            }
-            val pages = root.optJSONObject("query")?.optJSONObject("pages") ?: return@forEach
-            val keys = pages.keys()
-            while (keys.hasNext()) {
-                val page = pages.optJSONObject(keys.next()) ?: continue
-                val imageInfo = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
-                val url = imageInfo.optString("url")
-                val mime = imageInfo.optString("mime").lowercase(Locale.ROOT)
-                if (!url.startsWith("https://upload.wikimedia.org/") ||
-                    mime != "video/webm" || !url.substringBefore('?').endsWith(".webm", true) ||
-                    isBlockedArchiveUrl(url)) continue
-                val metadata = imageInfo.optJSONObject("extmetadata")
-                val rawLicense = metadata?.optJSONObject("LicenseShortName")?.optString("value").orEmpty()
-                val license = rawLicense.replace(Regex("<[^>]*>"), "").trim()
-                    .ifBlank { if (category.contains("public domain", true)) "Public Domain" else "" }
-                val allowed = license.contains("public domain", true) ||
-                    license.equals("CC0", true) || license.startsWith("CC BY", true) ||
-                    license.startsWith("Creative Commons Attribution", true)
-                if (!allowed) continue
-                val fileTitle = page.optString("title").removePrefix("File:")
-                    .substringBeforeLast('.').replace('_', ' ').trim()
-                if (fileTitle.isBlank()) continue
-                val year = Regex("""\b(?:18|19|20)\d{2}\b""").find(fileTitle)?.value
-                found += CatalogEntry(
-                    title = fileTitle,
-                    category = classifyCategory(null, null, fileTitle),
-                    contentType = "فيلم", language = null, year = year, logoUrl = null,
-                    streamUrls = listOf(url), source = "Wikimedia Commons • ملكية عامة/ترخيص مفتوح",
-                    license = license
+        var continuation = emptyMap<String, String>()
+        var pageNumber = 0
+        while (pageNumber < 3) {
+            val builder = Uri.parse("https://commons.wikimedia.org/w/api.php").buildUpon()
+                .appendQueryParameter("action", "query")
+                .appendQueryParameter("generator", "categorymembers")
+                .appendQueryParameter("gcmtitle", category)
+                .appendQueryParameter("gcmtype", "file")
+                .appendQueryParameter("gcmlimit", "200")
+                .appendQueryParameter("prop", "imageinfo")
+                .appendQueryParameter("iiprop", "url|extmetadata|size|mime")
+                .appendQueryParameter("format", "json")
+            continuation.forEach { (key, value) -> builder.appendQueryParameter(key, value) }
+            val connection = (URL(builder.build().toString()).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15000
+                readTimeout = 25000
+                instanceFollowRedirects = true
+                setRequestProperty(
+                    "User-Agent",
+                    "CINEMORA/0.5.0 (Android; https://github.com/sadman1984sad-pixel/cinemora-android)"
                 )
+                setRequestProperty("Accept", "application/json")
             }
-        } catch (_: Exception) {
-            // A temporarily unavailable Commons category must not hide results from the other source.
-        } finally {
-            connection.disconnect()
+            try {
+                val response = connection.responseCode
+                if (response !in 200..299) {
+                    failures += category + ": HTTP " + response
+                    break
+                }
+                val root = connection.inputStream.bufferedReader(Charsets.UTF_8).use {
+                    org.json.JSONObject(it.readText())
+                }
+                val pages = root.optJSONObject("query")?.optJSONObject("pages")
+                if (pages != null) {
+                    val keys = pages.keys()
+                    while (keys.hasNext()) {
+                        val page = pages.optJSONObject(keys.next()) ?: continue
+                        val imageInfo = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+                        val url = imageInfo.optString("url")
+                        val mime = imageInfo.optString("mime").lowercase(Locale.ROOT)
+                        val sizeBytes = imageInfo.optLong("size", 0L)
+                        if (!url.startsWith("https://upload.wikimedia.org/") ||
+                            mime != "video/webm" ||
+                            !url.substringBefore('?').endsWith(".webm", true) ||
+                            sizeBytes !in 1L..650_000_000L ||
+                            isBlockedArchiveUrl(url)) continue
+
+                        val metadata = imageInfo.optJSONObject("extmetadata")
+                        val rawLicense = metadata?.optJSONObject("LicenseShortName")?.optString("value").orEmpty()
+                        val license = rawLicense.replace(Regex("<[^>]*>"), "").trim()
+                            .ifBlank {
+                                if (category.contains("public domain", true)) "Public Domain (US)" else ""
+                            }
+                        val allowed = license.contains("public domain", true) ||
+                            license.equals("CC0", true) ||
+                            Regex("""(?i)^CC BY(?:-SA)?\s*[1-4](?:\.|\s|$).*""").matches(license) ||
+                            license.startsWith("Creative Commons Attribution", true)
+                        if (!allowed) continue
+
+                        val fileTitle = page.optString("title").removePrefix("File:")
+                            .substringBeforeLast('.').replace('_', ' ').trim()
+                        if (fileTitle.isBlank() || isExplicitAdultMetadata(fileTitle, license)) continue
+                        val year = Regex("""\b(?:18|19|20)\d{2}\b""").find(fileTitle)?.value
+                        found += CatalogEntry(
+                            title = fileTitle,
+                            category = classifyCategory(null, null, fileTitle),
+                            contentType = "فيلم", language = null, year = year, logoUrl = null,
+                            streamUrls = listOf(url),
+                            source = "Wikimedia Commons • فيلم مفتوح",
+                            license = license
+                        )
+                    }
+                }
+                val next = root.optJSONObject("continue")
+                continuation = if (next == null) emptyMap() else buildMap {
+                    val iterator = next.keys()
+                    while (iterator.hasNext()) {
+                        val key = iterator.next()
+                        put(key, next.optString(key))
+                    }
+                }
+                pageNumber++
+                if (continuation.isEmpty()) break
+            } catch (error: Exception) {
+                failures += category + ": " + (error.message ?: error.javaClass.simpleName).take(100)
+                break
+            } finally {
+                connection.disconnect()
+            }
         }
     }
-    return found.distinctBy { it.streamUrls.firstOrNull() }
+    val items = found.distinctBy { it.streamUrls.firstOrNull() }
+    val diagnostic = if (failures.isEmpty()) null else
+        "تعذر تحديث بعض صفحات دليل الأفلام المفتوحة (" + failures.size + ")."
+    return WikimediaCatalogResult(items, diagnostic)
 }
 
 private fun readAttribute(line: String, key: String): String? {
@@ -224,18 +303,27 @@ private fun classifyCategory(group: String?, genre: String?, title: String): Str
         Regex("""(?i)^(movies?|series?|vod)\s*[:|•/\-]*\s*"""), ""
     )
     val value = listOf(genre.orEmpty(), cleanedGroup, title).joinToString(" ").lowercase(Locale.ROOT)
+    val verifiedMatureGenre = listOf(genre.orEmpty(), cleanedGroup).joinToString(" ")
     return when {
+        includes(verifiedMatureGenre, "sensual romance", "mature romance", "non-explicit sensual", "رومانسي ناضج", "رومانسية ناضجة", "حسي غير صريح") -> "رومانسية ناضجة • غير صريحة"
         includes(value, "artificial intelligence", "artificial-intelligence", "robot", "robots", "android", "cyborg", "machine intelligence", "ذكاء اصطناعي", "روبوت", "روبوتات", "أندرويد") -> "ذكاء اصطناعي وروبوتات"
         includes(value, "horror", "thriller", "رعب", "إثارة", "تشويق") -> "رعب وتشويق"
         includes(value, "action", "martial arts", "war", "western", "أكشن", "قتال", "حروب", "مغامرات") -> "أكشن ومغامرات"
         includes(value, "science fiction", "sci-fi", "scifi", "fantasy", "خيال علمي", "فانتازيا") -> "خيال علمي وفانتازيا"
         includes(value, "documentary", "documentaries", "وثائقي", "وثائقية") -> "وثائقي"
+        includes(value, "silent film", "silent films", "silent", "أفلام صامتة", "صامت") -> "أفلام صامتة"
+        includes(value, "science and space", "science", "space", "علوم", "فضاء") -> "علوم وفضاء"
+        includes(value, "history and newsreels", "history", "historic", "newsreel", "تاريخ", "أخبار") -> "تاريخ وأحداث"
         includes(value, "animation", "animated", "anime", "cartoon", "أنمي", "كرتون", "رسوم متحركة") -> "أنيميشن وأنمي"
         includes(value, "crime", "mystery", "detective", "جريمة", "غموض", "تحقيق") -> "جريمة وغموض"
+        includes(value, "film noir", "noir", "فيلم نوار") -> "فيلم نوار"
+        includes(value, "musical", "موسيقي", "موسيقى") -> "موسيقي"
         includes(value, "comedy", "كوميدي", "كوميديا") -> "كوميديا"
         includes(value, "romance", "romantic", "رومانسي", "رومانسية") -> "رومانسي"
         includes(value, "drama", "دراما") -> "دراما"
         includes(value, "family", "kids", "children", "عائلي", "أطفال") -> "عائلي"
+        includes(cleanedGroup, "open media", "films") -> "أفلام مفتوحة"
+        includes(cleanedGroup, "movie", "movies", "film", "films") -> "أفلام متنوعة"
         cleanedGroup.isNotBlank() && !includes(cleanedGroup, "movie", "film", "series", "مسلسل", "فيلم") ->
             cleanedGroup.replace('_', ' ').trim().take(36)
         else -> "متنوع"
@@ -254,7 +342,7 @@ private fun parseM3u(text: String, source: String, defaultType: String): List<Ca
             return
         }
         val urls = (currentUrls + readVariantUrls(metadata)).distinct().filterNot(::isBlockedArchiveUrl)
-        if (urls.isNotEmpty()) {
+        if (urls.isNotEmpty() && !isExplicitAdultMetadata(title, metadata)) {
             val group = readAttribute(metadata, "group-title")
             val declared = (readAttribute(metadata, "x-type")
                 ?: readAttribute(metadata, "tvg-type")).orEmpty()
@@ -278,7 +366,8 @@ private fun parseM3u(text: String, source: String, defaultType: String): List<Ca
                 logoUrl = readAttribute(metadata, "tvg-logo"),
                 streamUrls = urls,
                 source = source,
-                license = readAttribute(metadata, "x-licence") ?: readAttribute(metadata, "license")
+                license = readAttribute(metadata, "x-licence") ?: readAttribute(metadata, "license"),
+                author = readAttribute(metadata, "x-author")
             )
         }
         currentUrls.clear()
@@ -304,10 +393,34 @@ private fun parseM3u(text: String, source: String, defaultType: String): List<Ca
 
 @Composable
 fun CinemoraRoot() {
+    val context = LocalContext.current
+    val statusPrefs = remember(context) {
+        context.getSharedPreferences("cinemora-playback-status", Context.MODE_PRIVATE)
+    }
+    val playlistPrefs = remember(context) {
+        context.getSharedPreferences("cinemora-custom-playlists", Context.MODE_PRIVATE)
+    }
+    val newItemsPrefs = remember(context) {
+        context.getSharedPreferences("cinemora-new-catalog", Context.MODE_PRIVATE)
+    }
+    val playbackStatuses = remember(statusPrefs) {
+        mutableStateMapOf<String, String>().apply {
+            statusPrefs.all.forEach { (key, value) -> if (value is String) put(key, value) }
+        }
+    }
+    var customPlaylistUrls by remember(playlistPrefs) {
+        mutableStateOf(playlistPrefs.getStringSet("urls", emptySet()).orEmpty().toList())
+    }
+    var newCatalogKeys by remember(newItemsPrefs) {
+        mutableStateOf(newItemsPrefs.getStringSet("keys", emptySet()).orEmpty())
+    }
+    var newCatalogItems by remember { mutableStateOf(emptyList<CatalogEntry>()) }
+
     var streamUrl by rememberSaveable { mutableStateOf("") }
     var selectedTitle by rememberSaveable { mutableStateOf("مصدر مباشر") }
     var selectedUrls by remember { mutableStateOf(emptyList<String>()) }
     var selectedDiagnostic by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedCatalogKey by rememberSaveable { mutableStateOf<String?>(null) }
     var resolvingCatalogItem by remember { mutableStateOf(false) }
     var showPlayer by rememberSaveable { mutableStateOf(false) }
     var validationMessage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -320,51 +433,106 @@ fun CinemoraRoot() {
         scope.launch {
             loading = true
             catalogError = null
-            val results = withContext(Dispatchers.IO) {
-                PLAYLIST_SOURCES.map { source ->
+            val customSources = customPlaylistUrls.distinct().mapIndexed { index, url ->
+                val type = if (includes(url, "series", "shows", "مسلسلات")) "مسلسل" else "فيلم"
+                PlaylistSource("قائمة مضافة " + (index + 1), url, type)
+            }
+            val allSources = PLAYLIST_SOURCES + customSources
+            val loadResult = withContext(Dispatchers.IO) {
+                val results = allSources.map { source ->
                     val parsed = runCatching {
                         val connection = URL(source.url).openConnection() as HttpURLConnection
                         connection.connectTimeout = 15000
                         connection.readTimeout = 45000
                         connection.instanceFollowRedirects = true
-                        connection.setRequestProperty("User-Agent", "CINEMORA-Android/0.4.5")
-                        connection.setRequestProperty("Accept", "application/x-mpegURL, audio/x-mpegurl, text/plain, */*")
+                        connection.setRequestProperty("User-Agent", "CINEMORA/0.5.0 Android")
+                        connection.setRequestProperty(
+                            "Accept",
+                            "application/x-mpegURL, audio/x-mpegurl, text/plain, */*"
+                        )
                         try {
                             val response = connection.responseCode
-                            if (response !in 200..299) error("HTTP $response")
+                            if (response !in 200..299) error("HTTP " + response)
                             connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                        } finally { connection.disconnect() }
+                        } finally {
+                            connection.disconnect()
+                        }
                     }.map { parseM3u(it, source.name, source.defaultType) }
                     source.name to parsed
                 }
+                val commons = loadWikimediaPublicDomainFilms()
+                Triple(results, commons.items, commons.diagnostic)
             }
+
+            val results = loadResult.first
             val successful = results.filter { it.second.isSuccess }
             val m3uEntries = successful.flatMap { it.second.getOrDefault(emptyList()) }
-            val commonsEntries = runCatching { loadWikimediaPublicDomainFilms() }.getOrDefault(emptyList())
-            val merged = (OPEN_FILM_CATALOG + commonsEntries + m3uEntries)
-                .filter { entry -> entry.streamUrls.isNotEmpty() && entry.streamUrls.none(::isBlockedArchiveUrl) }
-                .distinctBy { it.streamUrls.firstOrNull() ?: it.title.lowercase(Locale.ROOT) }
+            val merged = (OPEN_FILM_CATALOG + loadResult.second + m3uEntries)
+                .filter { entry ->
+                    entry.streamUrls.isNotEmpty() &&
+                        entry.streamUrls.none(::isBlockedArchiveUrl) &&
+                        !isExplicitAdultMetadata(entry.title, entry.category)
+                }
+                .distinctBy { it.streamUrls.firstOrNull() ?: entryKeyFallback(it) }
+
+            val previousKeys = newItemsPrefs
+                .getStringSet("last_catalog_keys", emptySet()).orEmpty()
+            val justAddedKeys = merged.filter { catalogKey(it) !in previousKeys }.map(::catalogKey)
+            val updatedNewKeys = (newCatalogKeys + justAddedKeys).toSet()
+            val currentCatalogKeys = merged.map(::catalogKey).toMutableSet()
+            newCatalogKeys = updatedNewKeys
+            newItemsPrefs.edit()
+                .putStringSet("keys", updatedNewKeys.toMutableSet())
+                .putStringSet("last_catalog_keys", currentCatalogKeys)
+                .apply()
+            newCatalogItems = merged.filter { catalogKey(it) in updatedNewKeys }
             catalog = merged
-            val failed = results.size - successful.size
-            catalogError = when {
-                merged.isEmpty() ->
-                    "لم تصل مكتبة فيديو قابلة للقراءة. تحقق من الاتصال ثم أعد المحاولة."
-                failed > 0 ->
-                    "تم تحميل مصادر الأفلام المفتوحة؛ تعذر تحديث " + failed + " من قوائم M3U."
-                commonsEntries.isEmpty() ->
-                    "تم تحميل القوائم والأفلام المفتوحة؛ تعذر تحديث دليل Wikimedia حالياً."
-                else -> null
-            }
+
+            val failedSources = results.count { !it.second.isSuccess }
+            val warnings = mutableListOf<String>()
+            if (failedSources > 0) warnings += "تعذر تحديث " + failedSources + " من القوائم المحفوظة."
+            loadResult.third?.let { warnings += it }
+            catalogError = warnings.takeIf { it.isNotEmpty() }?.joinToString(" ")
             loading = false
+        }
+    }
+
+    val addPlaylist: (String) -> Boolean = { raw ->
+        val value = raw.trim()
+        val uri = runCatching { Uri.parse(value) }.getOrNull()
+        val path = uri?.path.orEmpty().lowercase(Locale.ROOT)
+        val valid = uri != null &&
+            uri.scheme == "https" &&
+            !uri.host.isNullOrBlank() &&
+            (path.endsWith(".m3u") || path.endsWith(".m3u8")) &&
+            !isBlockedArchiveUrl(value)
+        if (!valid || customPlaylistUrls.contains(value)) {
+            false
+        } else {
+            val updated = (customPlaylistUrls + value).distinct()
+            customPlaylistUrls = updated
+            playlistPrefs.edit().putStringSet("urls", updated.toMutableSet()).apply()
+            true
         }
     }
 
     if (showPlayer) {
         CinemoraPlayerScreen(
-            selectedUrls.ifEmpty { listOf(streamUrl.trim()) },
-            selectedTitle,
-            selectedDiagnostic
-        ) { showPlayer = false }
+            urls = selectedUrls.ifEmpty { listOf(streamUrl.trim()) },
+            title = selectedTitle,
+            sourceDiagnostic = selectedDiagnostic,
+            onBack = {
+                showPlayer = false
+                selectedCatalogKey = null
+            },
+            onPlaybackResult = { succeeded ->
+                selectedCatalogKey?.let { key ->
+                    val value = if (succeeded) "working" else "broken"
+                    playbackStatuses[key] = value
+                    statusPrefs.edit().putString(key, value).apply()
+                }
+            }
+        )
     } else {
         CinemoraHomeScreen(
             streamUrl = streamUrl,
@@ -377,6 +545,7 @@ fun CinemoraRoot() {
                 } else if (isBlockedArchiveUrl(streamUrl.trim())) {
                     validationMessage = "هذا المصدر غير مدعوم داخل CINEMORA. استخدم رابط فيديو مباشراً من مصدر آخر."
                 } else {
+                    selectedCatalogKey = null
                     selectedTitle = "مصدر مباشر"
                     selectedUrls = listOf(streamUrl.trim())
                     selectedDiagnostic = null
@@ -385,10 +554,19 @@ fun CinemoraRoot() {
                 }
             },
             catalogItems = catalog,
+            newCatalogItems = newCatalogItems,
+            playbackStatuses = playbackStatuses,
+            customPlaylistCount = customPlaylistUrls.size,
             catalogLoading = loading,
             catalogError = catalogError,
             catalogResolving = resolvingCatalogItem,
             onLoadCatalog = loadCatalog,
+            onAddPlaylist = addPlaylist,
+            onClearNewItems = {
+                newCatalogKeys = emptySet()
+                newCatalogItems = emptyList()
+                newItemsPrefs.edit().remove("keys").apply()
+            },
             onPlayCatalog = { entry ->
                 scope.launch {
                     resolvingCatalogItem = true
@@ -396,6 +574,7 @@ fun CinemoraRoot() {
                         .filter { it.startsWith("https://") || it.startsWith("http://") }
                         .filterNot(::isBlockedArchiveUrl)
                         .distinct()
+                    selectedCatalogKey = catalogKey(entry)
                     selectedUrls = candidates
                     selectedDiagnostic = if (candidates.isEmpty()) {
                         "لا يتوفر رابط مباشر لهذا العنوان."
@@ -410,6 +589,8 @@ fun CinemoraRoot() {
     }
 }
 
+private fun entryKeyFallback(entry: CatalogEntry): String =
+    entry.title.trim().lowercase(Locale.ROOT)
 @Composable
 private fun CinemoraHomeScreen(
     streamUrl: String,
@@ -417,139 +598,291 @@ private fun CinemoraHomeScreen(
     validationMessage: String?,
     onPlay: () -> Unit,
     catalogItems: List<CatalogEntry>,
+    newCatalogItems: List<CatalogEntry>,
+    playbackStatuses: Map<String, String>,
+    customPlaylistCount: Int,
     catalogLoading: Boolean,
     catalogError: String?,
     catalogResolving: Boolean,
     onLoadCatalog: () -> Unit,
+    onAddPlaylist: (String) -> Boolean,
+    onClearNewItems: () -> Unit,
     onPlayCatalog: (CatalogEntry) -> Unit
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Column(
             Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState())
                 .padding(horizontal = 22.dp).padding(top = 24.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp)
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column {
-                    Text("CINEMORA", color = Gold, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.2.sp)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("CINEMORA", color = Gold, fontSize = 25.sp,
+                        fontWeight = FontWeight.ExtraBold, letterSpacing = 2.2.sp)
                     Text("عالمك السينمائي بلا حدود", color = Muted, fontSize = 12.sp)
                 }
                 Spacer(Modifier.weight(1f))
-                Text("الإصدار 0.4.5 تجريبي", color = Muted, fontSize = 11.sp)
+                Surface(color = Color(0xFF29251E), shape = RoundedCornerShape(50.dp)) {
+                    Text("0.5.0 • تطوير", color = Gold, fontSize = 10.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                }
             }
             Box(
-                Modifier.fillMaxWidth().height(218.dp).clip(RoundedCornerShape(26.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF30271D), Color(0xFF191923), Color(0xFF101117))))
-                    .padding(23.dp)
+                Modifier.fillMaxWidth().height(208.dp).clip(RoundedCornerShape(24.dp))
+                    .background(Brush.linearGradient(listOf(
+                        Color(0xFF3B2D1D), Color(0xFF211C20), Color(0xFF101117)
+                    ))).padding(22.dp)
             ) {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                     Surface(color = Color(0x33D8B77A), shape = RoundedCornerShape(50.dp)) {
-                        Text("تجربة سينمائية جديدة", color = Gold, fontSize = 11.sp,
+                        Text("مساحتك لاكتشاف السينما", color = Gold, fontSize = 11.sp,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("كل حكاية تبدأ\nبمشهد.", color = Ivory, fontSize = 31.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold)
-                        Text("YOUR SCREEN. YOUR STORIES.", color = Gold, fontSize = 10.sp, letterSpacing = 1.6.sp)
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text("كل الأنواع.\\nكل الحكايات.", color = Ivory, fontSize = 30.sp,
+                            lineHeight = 38.sp, fontWeight = FontWeight.Bold)
+                        Text("FILMS • SERIES • OPEN CINEMA", color = Gold,
+                            fontSize = 10.sp, letterSpacing = 1.3.sp)
                     }
                 }
             }
-            CatalogSection(catalogItems, catalogLoading, catalogError, catalogResolving, onLoadCatalog, onPlayCatalog)
+            CatalogSection(
+                items = catalogItems,
+                newItems = newCatalogItems,
+                playbackStatuses = playbackStatuses,
+                customPlaylistCount = customPlaylistCount,
+                isLoading = catalogLoading,
+                error = catalogError,
+                isResolving = catalogResolving,
+                onLoad = onLoadCatalog,
+                onAddPlaylist = onAddPlaylist,
+                onClearNewItems = onClearNewItems,
+                onPlay = onPlayCatalog
+            )
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("اختبر المشغّل برابط تملكه", color = Ivory, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("أدخل رابط فيديو مباشر أو بث تملك حق الوصول إليه، وسيعمل داخل مشغّل سينيمورا.",
-                    color = Muted, fontSize = 13.sp, lineHeight = 20.sp)
-                OutlinedTextField(
-                    value = streamUrl, onValueChange = onStreamUrlChange,
-                    modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("رابط الفيديو أو البث") },
-                    placeholder = { Text("https://example.com/video.mp4") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Ivory, unfocusedTextColor = Ivory,
-                        focusedBorderColor = Gold, unfocusedBorderColor = Border,
-                        focusedLabelColor = Gold, cursorColor = Gold
-                    ),
-                    shape = RoundedCornerShape(15.dp)
-                )
-                if (validationMessage != null) Text(validationMessage, color = Color(0xFFFF8F86), fontSize = 12.sp)
-                Button(onClick = onPlay, modifier = Modifier.fillMaxWidth().height(54.dp),
-                    shape = RoundedCornerShape(15.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)) {
-                    Text("فتح المشغّل", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-
-            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("صيغ التشغيل", color = Ivory, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FormatPill("MP4"); FormatPill("HLS"); FormatPill("DASH")
+            Card(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = Panel)
+            ) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("اختبر المشغّل برابط تملك حق الوصول إليه",
+                        color = Ivory, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("يمكنك تجربة رابط MP4 أو HLS أو DASH مباشر داخل مشغّل سينيمورا.",
+                        color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
+                    OutlinedTextField(
+                        value = streamUrl, onValueChange = onStreamUrlChange,
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("رابط الفيديو أو البث") },
+                        placeholder = { Text("https://example.com/video.mp4") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Ivory, unfocusedTextColor = Ivory,
+                            focusedBorderColor = Gold, unfocusedBorderColor = Border,
+                            focusedLabelColor = Gold, cursorColor = Gold
+                        ),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    if (validationMessage != null) {
+                        Text(validationMessage, color = Color(0xFFFF8F86), fontSize = 12.sp)
                     }
-                    Text("ظهور العنوان في القائمة لا يعني أن رابط الفيديو ما زال متاحاً. سيعرض المشغّل سبب الفشل بدلاً من البقاء على شاشة التحميل دون تفسير.",
-                        color = Muted, fontSize = 11.sp, lineHeight = 18.sp)
+                    Button(
+                        onClick = onPlay,
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
+                    ) {
+                        Text("فتح المشغّل", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
             Text("CINEMORA  •  MADE FOR THE BIG MOMENTS", color = Color(0xFF77746E),
-                fontSize = 9.sp, letterSpacing = 1.1.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                fontSize = 9.sp, letterSpacing = 1.1.sp, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth())
         }
     }
 }
 
 @Composable
 private fun CatalogSection(
-    items: List<CatalogEntry>, isLoading: Boolean, error: String?, isResolving: Boolean,
-    onLoad: () -> Unit, onPlay: (CatalogEntry) -> Unit
+    items: List<CatalogEntry>,
+    newItems: List<CatalogEntry>,
+    playbackStatuses: Map<String, String>,
+    customPlaylistCount: Int,
+    isLoading: Boolean,
+    error: String?,
+    isResolving: Boolean,
+    onLoad: () -> Unit,
+    onAddPlaylist: (String) -> Boolean,
+    onClearNewItems: () -> Unit,
+    onPlay: (CatalogEntry) -> Unit
 ) {
+    var selectedShelf by rememberSaveable { mutableStateOf("المكتبة") }
     var query by rememberSaveable { mutableStateOf("") }
     var typeFilter by rememberSaveable { mutableStateOf("الكل") }
     var categoryFilter by rememberSaveable { mutableStateOf("كل التصنيفات") }
+    var statusFilter by rememberSaveable { mutableStateOf("كل الحالات") }
     var page by rememberSaveable { mutableIntStateOf(0) }
-    val pageSize = 24
-    val categories = remember(items) {
-        items.map { it.category }.filter { it.isNotBlank() && it != "متنوع" }.distinct().sorted()
+    var playlistUrl by rememberSaveable { mutableStateOf("") }
+    var playlistMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    val pageSize = 20
+
+    val shelfItems = if (selectedShelf == "القائمة الجديدة") newItems else items
+    val categories = remember(shelfItems) {
+        (shelfItems.map { it.category }.filter {
+            it.isNotBlank() && it != "متنوع"
+        } + listOf("رومانسي", "رومانسية ناضجة • غير صريحة"))
+            .distinct().sorted()
     }
-    val filtered = remember(items, query, typeFilter, categoryFilter) {
-        items.filter { item ->
-            val typeOk = typeFilter == "الكل" ||
-                (typeFilter == "أفلام" && item.contentType == "فيلم") ||
-                (typeFilter == "مسلسلات" && item.contentType == "مسلسل")
-            val categoryOk = categoryFilter == "كل التصنيفات" || item.category == categoryFilter
-            val q = query.trim()
-            val queryOk = q.isBlank() || item.title.contains(q, true) ||
-                item.category.contains(q, true) || item.year.orEmpty().contains(q, true) ||
-                item.language.orEmpty().contains(q, true)
-            typeOk && categoryOk && queryOk
+    val statusSnapshot = playbackStatuses.toMap()
+    val statusCounts = Triple(
+        shelfItems.count { statusSnapshot[catalogKey(it)] == "working" },
+        shelfItems.count { statusSnapshot[catalogKey(it)] == "broken" },
+        shelfItems.count {
+            statusSnapshot[catalogKey(it)] != "working" &&
+                statusSnapshot[catalogKey(it)] != "broken"
         }
+    )
+    val filtered = shelfItems.filter { item ->
+        val typeOk = typeFilter == "الكل" ||
+            (typeFilter == "أفلام" && item.contentType == "فيلم") ||
+            (typeFilter == "مسلسلات" && item.contentType == "مسلسل")
+        val categoryOk = categoryFilter == "كل التصنيفات" || item.category == categoryFilter
+        val status = statusSnapshot[catalogKey(item)]
+        val statusOk = statusFilter == "كل الحالات" ||
+            (statusFilter == "يعمل" && status == "working") ||
+            (statusFilter == "لا يعمل" && status == "broken") ||
+            (statusFilter == "لم يُختبر" && status != "working" && status != "broken")
+        val q = query.trim()
+        val queryOk = q.isBlank() || item.title.contains(q, true) ||
+            item.category.contains(q, true) || item.year.orEmpty().contains(q, true) ||
+            item.language.orEmpty().contains(q, true)
+        typeOk && categoryOk && statusOk && queryOk
     }
     val pages = ((filtered.size + pageSize - 1) / pageSize).coerceAtLeast(1)
     val currentPage = page.coerceIn(0, pages - 1)
     val pageItems = filtered.drop(currentPage * pageSize).take(pageSize)
-    LaunchedEffect(items.size) { page = 0 }
+    LaunchedEffect(items.size, newItems.size, selectedShelf, statusFilter) { page = 0 }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("مكتبة الأفلام والمسلسلات", color = Ivory, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text("تظهر النتائج على صفحات، ويمكنك البحث والتصفية حسب نوع المحتوى والتصنيف.",
+        Text("مكتبة سينيمورا", color = Ivory, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text("اكتشف الأفلام والمسلسلات حسب النوع، ثم راقب نتيجة اختبار التشغيل لكل عنوان.",
             color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
-        Button(onClick = onLoad, enabled = !isLoading, modifier = Modifier.fillMaxWidth().height(50.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)) {
-            Text(if (isLoading) "جارٍ تحديث القوائم…" else if (items.isEmpty()) "تحميل مكتبة الأفلام والمسلسلات" else "تحديث المكتبة")
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("المكتبة", "القائمة الجديدة").forEach { tab ->
+                FilterChip(
+                    selected = selectedShelf == tab,
+                    onClick = { selectedShelf = tab; page = 0 },
+                    label = { Text(tab) }
+                )
+            }
         }
-        if (error != null) Text(error, color = Color(0xFFFFA19A), fontSize = 12.sp, lineHeight = 18.sp)
-        if (isResolving) Text("جارٍ جمع روابط التشغيل البديلة من بيانات المصدر…", color = Gold, fontSize = 12.sp)
+
+        Button(
+            onClick = onLoad,
+            enabled = !isLoading,
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
+        ) {
+            Text(
+                if (isLoading) "جارٍ تحديث المصادر…" 
+                else if (items.isEmpty()) "تحميل مكتبة سينيمورا"
+                else "تحديث المكتبة والمصادر"
+            )
+        }
+        if (error != null) {
+            Text(error, color = Color(0xFFFFB0A8), fontSize = 12.sp, lineHeight = 18.sp)
+        }
+        if (isResolving) {
+            Text("جارٍ تجهيز روابط التشغيل داخل المشغّل…", color = Gold, fontSize = 12.sp)
+        }
+
+        if (selectedShelf == "القائمة الجديدة") {
+            Card(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = Panel)
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("القائمة الجديدة", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(
+                        "تظهر هنا العناوين التي اكتُشفت في آخر تحديث، منفصلة عن المكتبة الأساسية.",
+                        color = Muted, fontSize = 11.sp, lineHeight = 17.sp
+                    )
+                    OutlinedTextField(
+                        value = playlistUrl,
+                        onValueChange = { playlistUrl = it; playlistMessage = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("رابط قائمة M3U / M3U8") },
+                        placeholder = { Text("https://example.com/list.m3u") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Ivory, unfocusedTextColor = Ivory,
+                            focusedBorderColor = Gold, unfocusedBorderColor = Border,
+                            focusedLabelColor = Gold, cursorColor = Gold
+                        ),
+                        shape = RoundedCornerShape(13.dp)
+                    )
+                    Button(
+                        onClick = {
+                            val added = onAddPlaylist(playlistUrl)
+                            playlistMessage = if (added) {
+                                playlistUrl = ""
+                                "تم حفظ القائمة. اضغط تحديث المكتبة لتحميل عناوينها."
+                            } else {
+                                "تعذر حفظ الرابط. استخدم رابط HTTPS ينتهي بـ .m3u أو .m3u8، وتجنب المصادر المحظورة أو المكررة."
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
+                    ) { Text("إضافة إلى القائمة الجديدة") }
+                    if (playlistMessage != null) {
+                        Text(playlistMessage.orEmpty(), color = Gold, fontSize = 11.sp, lineHeight = 17.sp)
+                    }
+                    Text(
+                        "القوائم الإضافية المحفوظة: " + customPlaylistCount +
+                            " • أضف فقط قوائم تملك حق استخدامها أو يصرّح مصدرها بإعادة تشغيلها.",
+                        color = Muted, fontSize = 10.sp, lineHeight = 16.sp
+                    )
+                    if (newItems.isNotEmpty()) {
+                        Button(
+                            onClick = onClearNewItems,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF292A31), contentColor = Gold
+                            )
+                        ) { Text("مسح شارة الجديد بعد مراجعة القائمة") }
+                    }
+                }
+            }
+        }
+
         if (items.isEmpty()) {
-            Text("حمّل القوائم لعرض الأفلام والمسلسلات المتاحة.", color = Muted, fontSize = 12.sp)
+            Text("حمّل المصادر لعرض الأعمال المتاحة.", color = Muted, fontSize = 12.sp)
         } else {
-            Text("إجمالي المكتبة: " + items.size + " مادة • أفلام " +
-                items.count { it.contentType == "فيلم" } + " • مسلسلات " +
-                items.count { it.contentType == "مسلسل" },
-                color = Gold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SummaryPill("الإجمالي " + items.size)
+                SummaryPill("يعمل " + items.count { playbackStatuses[catalogKey(it)] == "working" })
+                SummaryPill("جديد " + newItems.size)
+            }
+            if (shelfItems.isNotEmpty()) {
+                Text(
+                    "أفلام " + shelfItems.count { it.contentType == "فيلم" } +
+                        " • مسلسلات " + shelfItems.count { it.contentType == "مسلسل" },
+                    color = Gold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                )
+            }
             OutlinedTextField(
-                value = query, onValueChange = { query = it; page = 0 },
-                modifier = Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text("ابحث باسم الفيلم أو السنة أو اللغة") },
+                value = query,
+                onValueChange = { query = it; page = 0 },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("ابحث بالعنوان أو السنة أو اللغة") },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = Ivory, unfocusedTextColor = Ivory,
                     focusedBorderColor = Gold, unfocusedBorderColor = Border,
@@ -557,51 +890,123 @@ private fun CatalogSection(
                 ),
                 shape = RoundedCornerShape(14.dp)
             )
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 listOf("الكل", "أفلام", "مسلسلات").forEach { option ->
-                    FilterChip(selected = typeFilter == option,
-                        onClick = { typeFilter = option; page = 0 }, label = { Text(option) })
+                    FilterChip(
+                        selected = typeFilter == option,
+                        onClick = { typeFilter = option; page = 0 },
+                        label = { Text(option) }
+                    )
                 }
             }
             if (categories.isNotEmpty()) {
                 Text("التصنيف", color = Ivory, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = categoryFilter == "كل التصنيفات",
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = categoryFilter == "كل التصنيفات",
                         onClick = { categoryFilter = "كل التصنيفات"; page = 0 },
-                        label = { Text("كل التصنيفات") })
-                    categories.forEach { cat ->
-                        FilterChip(selected = categoryFilter == cat,
-                            onClick = { categoryFilter = cat; page = 0 }, label = { Text(cat) })
+                        label = { Text("كل التصنيفات") }
+                    )
+                    categories.forEach { category ->
+                        FilterChip(
+                            selected = categoryFilter == category,
+                            onClick = { categoryFilter = category; page = 0 },
+                            label = { Text(category) }
+                        )
                     }
                 }
             }
-            Text("النتائج: " + filtered.size + " • الصفحة " + (currentPage + 1) + " من " + pages,
-                color = Muted, fontSize = 11.sp)
+            Text("حالة التشغيل", color = Ivory, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text("«يعمل» تعني أن مشغل هذا الهاتف عرض الصورة وتقدم الزمن في آخر اختبار؛ وقد يتغير توفر الرابط لاحقاً.",
+            color = Muted, fontSize = 10.sp, lineHeight = 16.sp)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                listOf("كل الحالات", "يعمل", "لم يُختبر", "لا يعمل").forEach { value ->
+                    FilterChip(
+                        selected = statusFilter == value,
+                        onClick = { statusFilter = value; page = 0 },
+                        label = {
+                            Text(
+                                when (value) {
+                                    "يعمل" -> value + " " + statusCounts.first
+                                    "لا يعمل" -> value + " " + statusCounts.second
+                                    "لم يُختبر" -> value + " " + statusCounts.third
+                                    else -> value
+                                }
+                            )
+                        }
+                    )
+                }
+            }
+            Text(
+                "النتائج: " + filtered.size + " • الصفحة " + (currentPage + 1) + " من " + pages,
+                color = Muted, fontSize = 11.sp
+            )
             if (pageItems.isEmpty()) {
-                Text("لا توجد نتائج تطابق البحث أو التصنيف المحدد.", color = Muted, fontSize = 13.sp)
+                Text(
+                    if (selectedShelf == "القائمة الجديدة" && newItems.isEmpty())
+                        "لا توجد إضافات جديدة الآن. أضف قائمة مرخّصة أو حدّث المصادر."
+                    else "لا توجد نتائج تطابق البحث أو التصنيفات وحالة التشغيل.",
+                    color = Muted, fontSize = 13.sp
+                )
             } else {
                 pageItems.forEach { entry ->
-                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(15.dp),
-                        colors = CardDefaults.cardColors(containerColor = Panel)) {
-                        Row(Modifier.fillMaxWidth().padding(12.dp),
+                    val status = statusSnapshot[catalogKey(entry)]
+                    Card(
+                        Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(17.dp),
+                        colors = CardDefaults.cardColors(containerColor = Panel)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(13.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(entry.title, color = Ivory, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                Text(entry.contentType + " • " + entry.category +
-                                    (entry.year?.let { " • " + it } ?: ""), color = Muted, fontSize = 11.sp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(
+                                Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(
+                                    entry.title, color = Ivory, fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    entry.contentType + " • " + entry.category +
+                                        (entry.year?.let { " • " + it } ?: ""),
+                                    color = Muted, fontSize = 11.sp
+                                )
                                 entry.language?.takeIf { it.isNotBlank() }?.let {
                                     Text("اللغة: " + it, color = Muted, fontSize = 10.sp)
                                 }
-                                Text(entry.source, color = Color(0xFF8C897F), fontSize = 10.sp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    StatusPill(status)
+                                    Text(entry.source, color = Color(0xFF8C897F), fontSize = 9.sp)
+                                }
+                                entry.author?.takeIf { it.isNotBlank() }?.let {
+                                    Text("المؤلف/الجهة: " + it, color = Color(0xFF8C897F), fontSize = 9.sp)
+                                }
                                 entry.license?.takeIf { it.isNotBlank() }?.let {
                                     Text("الترخيص: " + it, color = Color(0xFF8C897F), fontSize = 9.sp)
                                 }
                             }
-                            Button(onClick = { onPlay(entry) }, shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)) {
+                            Button(
+                                onClick = { onPlay(entry) },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Gold, contentColor = Ink
+                                )
+                            ) {
                                 Text("تشغيل", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
@@ -609,20 +1014,50 @@ private fun CatalogSection(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { page = (currentPage - 1).coerceAtLeast(0) },
-                    enabled = currentPage > 0, modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Panel, contentColor = Gold,
-                        disabledContainerColor = Color(0xFF202127), disabledContentColor = Muted)) {
-                    Text("السابق")
-                }
-                Button(onClick = { page = (currentPage + 1).coerceAtMost(pages - 1) },
-                    enabled = currentPage < pages - 1, modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Panel, contentColor = Gold,
-                        disabledContainerColor = Color(0xFF202127), disabledContentColor = Muted)) {
-                    Text("التالي")
-                }
+                Button(
+                    onClick = { page = (currentPage - 1).coerceAtLeast(0) },
+                    enabled = currentPage > 0,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Panel, contentColor = Gold,
+                        disabledContainerColor = Color(0xFF202127), disabledContentColor = Muted
+                    )
+                ) { Text("السابق") }
+                Button(
+                    onClick = { page = (currentPage + 1).coerceAtMost(pages - 1) },
+                    enabled = currentPage < pages - 1,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Panel, contentColor = Gold,
+                        disabledContainerColor = Color(0xFF202127), disabledContentColor = Muted
+                    )
+                ) { Text("التالي") }
             }
         }
+    }
+}
+
+@Composable
+private fun SummaryPill(label: String) {
+    Surface(color = Color(0xFF29251E), shape = RoundedCornerShape(50.dp)) {
+        Text(
+            label, color = Gold, fontSize = 10.sp,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+        )
+    }
+}
+
+@Composable
+private fun StatusPill(status: String?) {
+    Surface(
+        color = statusColor(status).copy(alpha = 0.13f),
+        shape = RoundedCornerShape(50.dp)
+    ) {
+        Text(
+            statusText(status), color = statusColor(status),
+            fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+        )
     }
 }
 
