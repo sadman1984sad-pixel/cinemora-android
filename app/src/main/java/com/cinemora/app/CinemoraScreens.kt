@@ -64,7 +64,8 @@ private data class CatalogEntry(
     val source: String,
     val license: String? = null,
     val author: String? = null,
-    val ageRating: String? = null
+    val ageRating: String? = null,
+    val country: String? = null
 )
 
 private const val CATALOG_CACHE_FILE = "cinemora-catalog-cache.json"
@@ -89,6 +90,7 @@ private fun catalogEntryJson(entry: CatalogEntry): org.json.JSONObject =
         put("license", entry.license ?: org.json.JSONObject.NULL)
         put("author", entry.author ?: org.json.JSONObject.NULL)
         put("ageRating", entry.ageRating ?: org.json.JSONObject.NULL)
+        put("country", entry.country ?: org.json.JSONObject.NULL)
         put("streamUrls", org.json.JSONArray().apply {
             entry.streamUrls.forEach { put(it) }
         })
@@ -114,7 +116,8 @@ private fun catalogEntryFromJson(value: org.json.JSONObject): CatalogEntry? {
         source = value.optString("source", "محفوظ محلياً"),
         license = nullable("license"),
         author = nullable("author"),
-        ageRating = nullable("ageRating")
+        ageRating = nullable("ageRating"),
+        country = nullable("country")
     )
 }
 
@@ -326,7 +329,8 @@ private val VINTAGE_MATURE_CATALOG = listOf(
         streamUrls = listOf("https://www.youtube.com/watch?v=DnrgRbIL6bY"),
         source = "Korean Film Archive • قناة رسمية",
         author = "Kim Soo-yong",
-        ageRating = "19+ (كوريا الجنوبية)"
+        ageRating = "19+ (كوريا الجنوبية)",
+        country = "كوريا الجنوبية"
     ),
     CatalogEntry(
         title = "A Student Boarder (1966) • 하숙생",
@@ -338,7 +342,8 @@ private val VINTAGE_MATURE_CATALOG = listOf(
         streamUrls = listOf("https://www.youtube.com/watch?v=UmQfRqau3yg"),
         source = "Korean Film Archive • قناة رسمية",
         author = "Jeong Jin-woo",
-        ageRating = "19+ (كوريا الجنوبية)"
+        ageRating = "19+ (كوريا الجنوبية)",
+        country = "كوريا الجنوبية"
     ),
     CatalogEntry(
         title = "The Pollen of Flowers (1972) • 화분",
@@ -350,7 +355,8 @@ private val VINTAGE_MATURE_CATALOG = listOf(
         streamUrls = listOf("https://www.youtube.com/watch?v=jLvJBBHSRaw"),
         source = "Korean Film Archive • قناة رسمية",
         author = "Ha Gil-jong",
-        ageRating = "19+ (كوريا الجنوبية)"
+        ageRating = "19+ (كوريا الجنوبية)",
+        country = "كوريا الجنوبية"
     )
 )
 
@@ -920,7 +926,10 @@ private fun parseM3u(
                 source = if (freeVodLicencePresent) "Nexonic Free VOD" else source,
                 license = licence,
                 author = readAttribute(metadata, "x-author"),
-                ageRating = ageRating
+                ageRating = ageRating,
+                country = readAttribute(metadata, "tvg-country")
+                    ?: readAttribute(metadata, "country")
+                    ?: readAttribute(metadata, "country-name")
             )
         }
         currentUrls.clear()
@@ -1606,6 +1615,7 @@ private fun CatalogSection(
     var typeFilter by rememberSaveable { mutableStateOf("الكل") }
     var categoryFilter by rememberSaveable { mutableStateOf("كل التصنيفات") }
     var statusFilter by rememberSaveable { mutableStateOf("كل الحالات") }
+    var countryFilter by rememberSaveable { mutableStateOf("كل الدول") }
     var page by rememberSaveable { mutableIntStateOf(0) }
     var playlistUrl by rememberSaveable { mutableStateOf("") }
     var playlistMessage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -1674,6 +1684,7 @@ private fun CatalogSection(
         val categoryOk = categoryFilter == "كل التصنيفات" ||
             (categoryFilter in cinematicSections && matchesCinematicSection(item, categoryFilter)) ||
             item.category == categoryFilter
+        val countryOk = countryFilter == "كل الدول" || item.country == countryFilter
         val status = statusSnapshot[catalogKey(item)]
         val statusOk = statusFilter == "كل الحالات" ||
             (statusFilter == "يعمل" && status == "working") ||
@@ -1682,8 +1693,9 @@ private fun CatalogSection(
         val q = query.trim()
         val queryOk = q.isBlank() || item.title.contains(q, true) ||
             item.category.contains(q, true) || item.year.orEmpty().contains(q, true) ||
-            item.language.orEmpty().contains(q, true)
-        typeOk && categoryOk && statusOk && queryOk
+            item.language.orEmpty().contains(q, true) ||
+            item.country.orEmpty().contains(q, true)
+        typeOk && categoryOk && countryOk && statusOk && queryOk
     }
     val pages = ((filtered.size + pageSize - 1) / pageSize).coerceAtLeast(1)
     val currentPage = page.coerceIn(0, pages - 1)
@@ -1807,6 +1819,28 @@ private fun CatalogSection(
                                 val count = shelfItems.count { matchesCinematicSection(it, category) }
                                 Text(if (category in cinematicSections) "$category ($count)" else category)
                             }
+                        )
+                    }
+                }
+            }
+            val availableCountries = shelfItems.mapNotNull { it.country?.takeIf(String::isNotBlank) }
+                .distinct().sorted()
+            if (availableCountries.isNotEmpty()) {
+                Text("الدولة", color = Ivory, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = countryFilter == "كل الدول",
+                        onClick = { countryFilter = "كل الدول"; page = 0 },
+                        label = { Text("كل الدول") }
+                    )
+                    availableCountries.forEach { country ->
+                        FilterChip(
+                            selected = countryFilter == country,
+                            onClick = { countryFilter = country; page = 0 },
+                            label = { Text(country + " (" + shelfItems.count { it.country == country } + ")") }
                         )
                     }
                 }
@@ -2339,7 +2373,7 @@ private fun CinematicPosterCard(
                     minLines = 2
                 )
                 Text(
-                    (entry.year ?: "—") + " • " + entry.category,
+                    (entry.year ?: "—") + " • " + (entry.country ?: entry.category),
                     color = Gold,
                     fontSize = 9.sp,
                     maxLines = 1
