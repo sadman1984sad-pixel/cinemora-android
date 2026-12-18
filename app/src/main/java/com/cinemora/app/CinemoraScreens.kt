@@ -604,7 +604,7 @@ private val SAPPHIC_FREE_CATALOG = listOf(
     ),
     CatalogEntry(
         title = "A Queer City",
-        category = "Lesbian / Sapphic • وثائقي",
+        category = "LGBTQ+ • وثائقي",
         contentType = "فيلم قصير",
         language = "الإنجليزية",
         year = "2020",
@@ -617,7 +617,7 @@ private val SAPPHIC_FREE_CATALOG = listOf(
     ),
     CatalogEntry(
         title = "A Safer Place",
-        category = "Lesbian / Sapphic • وثائقي",
+        category = "LGBTQ+ • وثائقي",
         contentType = "فيلم قصير",
         language = "الإنجليزية",
         year = "2023",
@@ -630,7 +630,7 @@ private val SAPPHIC_FREE_CATALOG = listOf(
     ),
     CatalogEntry(
         title = "A Single Evening",
-        category = "Lesbian / Sapphic • دراما ورومانسية قصيرة",
+        category = "LGBTQ+ • دراما ورومانسية قصيرة",
         contentType = "فيلم قصير",
         language = "الإنجليزية",
         year = "2019",
@@ -656,7 +656,7 @@ private val SAPPHIC_FREE_CATALOG = listOf(
     ),
     CatalogEntry(
         title = "Red Coral Universe • دليل 76 عنوان LGBTQ+",
-        category = "Lesbian / Sapphic • دليل مكتبة",
+        category = "LGBTQ+ • دليل مكتبة",
         contentType = "مكتبة",
         language = null,
         year = null,
