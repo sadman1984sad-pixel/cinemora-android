@@ -59,7 +59,8 @@ fun CinemoraPlayerScreen(
     urls: List<String>,
     title: String,
     sourceDiagnostic: String?,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onPlaybackResult: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val player = remember(context) {
@@ -122,6 +123,7 @@ fun CinemoraPlayerScreen(
             errorMessage = "لا يوجد رابط تشغيل صالح لهذا العنوان." +
                 (sourceDiagnostic?.let { " " + it } ?: "")
             isBuffering = false
+            onPlaybackResult(false)
         } else {
             candidates.forEachIndexed { index, candidate ->
                 errorMessage = null
@@ -153,6 +155,7 @@ fun CinemoraPlayerScreen(
                         errorMessage = null
                         isBuffering = false
                         statusMessage = "ظهرت الصورة وتقدم وقت الفيديو داخل CINEMORA."
+                        onPlaybackResult(true)
                         return@LaunchedEffect
                     }
                     lastFailure = "ظهرت صورة أولية لكن وقت الفيديو لم يتقدم."
@@ -174,6 +177,7 @@ fun CinemoraPlayerScreen(
             statusMessage = "لم يبدأ عرض الفيديو."
             isBuffering = false
             player.stop()
+            onPlaybackResult(false)
         }
     }
 
