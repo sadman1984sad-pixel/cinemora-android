@@ -512,3 +512,4 @@ private fun CinemoraVideoSurface(player: ExoPlayer, modifier: Modifier) {
         },
         modifier = modifier.background(Color.Black)
     )
+}
