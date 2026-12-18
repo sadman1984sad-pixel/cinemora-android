@@ -1097,6 +1097,73 @@ private fun CatalogSection(
                 )
             }
         }
+        if (selectedShelf == "الأفلام" || selectedShelf == "المكتبة" || selectedShelf == "المسلسلات") {
+            Card(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = Panel)
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("اكتشف واختر", color = Gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.weight(1f))
+                        Text(shelfItems.size.toString() + " عنوان", color = Muted, fontSize = 10.sp)
+                    }
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it; page = 0 },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("ابحث بالعنوان أو السنة أو اللغة") },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Ivory, unfocusedTextColor = Ivory,
+                    focusedBorderColor = Gold, unfocusedBorderColor = Border,
+                    focusedLabelColor = Gold, cursorColor = Gold
+                ),
+                shape = RoundedCornerShape(14.dp)
+            )
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf("الكل", "أفلام", "مسلسلات").forEach { option ->
+                    FilterChip(
+                        selected = typeFilter == option,
+                        onClick = { typeFilter = option; page = 0 },
+                        label = { Text(option) }
+                    )
+                }
+            }
+            if (categories.isNotEmpty()) {
+                Text("التصنيف", color = Ivory, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = categoryFilter == "كل التصنيفات",
+                        onClick = { categoryFilter = "كل التصنيفات"; page = 0 },
+                        label = { Text("كل التصنيفات") }
+                    )
+                    categories.forEach { category ->
+                        FilterChip(
+                            selected = categoryFilter == category,
+                            onClick = { categoryFilter = category; page = 0 },
+                            label = { Text(category) }
+                        )
+                    }
+                }
+            }
+
+                }
+            }
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = {
@@ -1406,51 +1473,6 @@ private fun CatalogSection(
                         " • مسلسلات " + shelfItems.count { it.contentType == "مسلسل" },
                     color = Gold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
                 )
-            }
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it; page = 0 },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("ابحث بالعنوان أو السنة أو اللغة") },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Ivory, unfocusedTextColor = Ivory,
-                    focusedBorderColor = Gold, unfocusedBorderColor = Border,
-                    focusedLabelColor = Gold, cursorColor = Gold
-                ),
-                shape = RoundedCornerShape(14.dp)
-            )
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf("الكل", "أفلام", "مسلسلات").forEach { option ->
-                    FilterChip(
-                        selected = typeFilter == option,
-                        onClick = { typeFilter = option; page = 0 },
-                        label = { Text(option) }
-                    )
-                }
-            }
-            if (categories.isNotEmpty()) {
-                Text("التصنيف", color = Ivory, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = categoryFilter == "كل التصنيفات",
-                        onClick = { categoryFilter = "كل التصنيفات"; page = 0 },
-                        label = { Text("كل التصنيفات") }
-                    )
-                    categories.forEach { category ->
-                        FilterChip(
-                            selected = categoryFilter == category,
-                            onClick = { categoryFilter = category; page = 0 },
-                            label = { Text(category) }
-                        )
-                    }
-                }
             }
             Text("حالة التشغيل", color = Ivory, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Text("«يعمل» تعني أن مشغل هذا الهاتف عرض الصورة وتقدم الزمن في آخر اختبار؛ وقد يتغير توفر الرابط لاحقاً.",
