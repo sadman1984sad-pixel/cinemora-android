@@ -14,6 +14,11 @@ android {
         versionCode = 15
         versionName = "0.6.5"
     }
+    buildTypes {
+        getByName("debug") {
+            applicationIdSuffix = ".preview"
+        }
+    }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
