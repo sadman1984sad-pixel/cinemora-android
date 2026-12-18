@@ -248,10 +248,10 @@ private fun CinemoraYouTubeSurface(
                 }, "CinemoraBridge")
                 webViewRef.value = this
                 loadDataWithBaseURL(
-                    // YouTube requires a real HTTPS document origin/Referer for embedded
-                    // playback. The former synthetic app origin caused error 152/153.
-                    "https://www.youtube.com/",
-                    youtubeEmbedHtml(videoId),
+                    // Identify the embedding Android app using its actual package ID.
+                    // The preview build has a distinct applicationId suffix.
+                    "https://" + viewContext.packageName + "/",
+                    youtubeEmbedHtml(videoId, "https://" + viewContext.packageName),
                     "text/html",
                     "UTF-8",
                     null
@@ -265,11 +265,12 @@ private fun CinemoraYouTubeSurface(
     )
 }
 
-private fun youtubeEmbedHtml(videoId: String): String = """
+private fun youtubeEmbedHtml(videoId: String, appOrigin: String): String = """
 <!doctype html>
 <html>
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <style>
 html,body,#player{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}
 </style>
@@ -283,7 +284,7 @@ function onYouTubeIframeAPIReady() {
     width:'100%',
     height:'100%',
     videoId:'$videoId',
-    playerVars:{autoplay:0,controls:1,fs:1,playsinline:1,rel:0,iv_load_policy:3,origin:'https://www.youtube.com'},
+    playerVars:{autoplay:0,controls:1,fs:1,playsinline:1,rel:0,iv_load_policy:3,origin:'$appOrigin'},
     events:{
       'onStateChange':function(event){
         if(event.data === YT.PlayerState.PLAYING){CinemoraBridge.onPlaying();}
