@@ -564,6 +564,122 @@ private val SAPPHIC_FREE_CATALOG = listOf(
         author = "Ariel Kuo",
         country = "الولايات المتحدة"
     )
+    ,
+    CatalogEntry(
+        title = "Loving Annabelle • Wolfe Video (فيلم كامل)",
+        category = "Lesbian / Sapphic • يحتاج مراجعة التصنيف العمري",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2006",
+        logoUrl = "https://img.youtube.com/vi/C0VdKxvxGXU/hqdefault.jpg",
+        streamUrls = listOf("https://www.youtube.com/watch?v=C0VdKxvxGXU"),
+        source = "Wolfe Video • قناة الموزع الرسمي • فيلم كامل منشور مجاناً على YouTube",
+        author = "Katherine Brooks",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Liberty's Secret",
+        category = "Lesbian / Sapphic • دراما ورومانسية",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2016",
+        logoUrl = null,
+        streamUrls = listOf("https://redcoraluniverse.com/title/liberty-s-secret-67a7e734"),
+        source = "Red Coral Universe • مجاني مع الإعلانات • صفحة العرض الرسمية",
+        author = "Andy Kirshner",
+        ageRating = "PG-13 (حسب صفحة Red Coral)",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "The Light Touch",
+        category = "Lesbian / Sapphic • رومانسية وكوميديا",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2021",
+        logoUrl = null,
+        streamUrls = listOf("https://redcoraluniverse.com/title/the-light-touch-679ff259"),
+        source = "Red Coral Universe • مجاني مع الإعلانات • صفحة العرض الرسمية",
+        author = "Robert MacLean",
+        ageRating = "TV-14 (حسب صفحة Red Coral)",
+        country = "اليونان"
+    ),
+    CatalogEntry(
+        title = "A Queer City",
+        category = "Lesbian / Sapphic • وثائقي",
+        contentType = "فيلم قصير",
+        language = "الإنجليزية",
+        year = "2020",
+        logoUrl = null,
+        streamUrls = listOf("https://redcoraluniverse.com/title/a-queer-city"),
+        source = "Red Coral Universe • مجاني مع الإعلانات • صفحة العرض الرسمية",
+        author = "George Hellings",
+        ageRating = "TV-14 (حسب صفحة Red Coral)",
+        country = "المملكة المتحدة"
+    ),
+    CatalogEntry(
+        title = "A Safer Place",
+        category = "Lesbian / Sapphic • وثائقي",
+        contentType = "فيلم قصير",
+        language = "الإنجليزية",
+        year = "2023",
+        logoUrl = null,
+        streamUrls = listOf("https://redcoraluniverse.com/title/a-safer-place"),
+        source = "Red Coral Universe • مجاني مع الإعلانات • صفحة العرض الرسمية",
+        author = "Hamish Downie",
+        ageRating = "TV-PG (حسب صفحة Red Coral)",
+        country = "اليابان"
+    ),
+    CatalogEntry(
+        title = "A Single Evening",
+        category = "Lesbian / Sapphic • دراما ورومانسية قصيرة",
+        contentType = "فيلم قصير",
+        language = "الإنجليزية",
+        year = "2019",
+        logoUrl = null,
+        streamUrls = listOf("https://redcoraluniverse.com/title/a-single-evening-2019"),
+        source = "Red Coral Universe • مجاني مع الإعلانات • 12 دقيقة",
+        author = "Ashlei Hardenburg-Cartagena",
+        ageRating = "PG-13 (حسب صفحة Red Coral)",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
+        title = "Adeline • الفيلم الفرنسي القصير",
+        category = "Lesbian / Sapphic • دراما رومانسية قصيرة",
+        contentType = "فيلم قصير",
+        language = "الفرنسية",
+        year = "2018",
+        logoUrl = null,
+        streamUrls = listOf("https://redcoraluniverse.com/title/adeline-2018"),
+        source = "Red Coral Universe • مجاني مع الإعلانات • فرنسي مع ترجمة إنجليزية",
+        author = "Audrey Biche",
+        ageRating = "PG-13 (حسب صفحة Red Coral)",
+        country = "فرنسا"
+    ),
+    CatalogEntry(
+        title = "Red Coral Universe • دليل 76 عنوان LGBTQ+",
+        category = "Lesbian / Sapphic • دليل مكتبة",
+        contentType = "مكتبة",
+        language = null,
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://redcoraluniverse.com/explore/collection/rcu-lgbtq"),
+        source = "Red Coral Universe • دليل مكتبة مجانية مع الإعلانات • يجب مراجعة تصنيف كل عنوان",
+        author = null,
+        country = "دولي"
+    ),
+    CatalogEntry(
+        title = "Mattioli Productions • دليل 46 عملاً",
+        category = "Lesbian / Sapphic • دليل مكتبة",
+        contentType = "مكتبة",
+        language = null,
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://redcoraluniverse.com/explore/mattioli-productions"),
+        source = "Red Coral Universe • قناة إنتاج مستقلة • 46 فيلماً ومسلسلاً مجانياً",
+        author = "Mattioli Productions",
+        country = "الولايات المتحدة"
+    )
+
 )
 
 private const val CATALOG_CACHE_FILE = "cinemora-catalog-cache.json"
@@ -1157,7 +1273,29 @@ private val OPEN_FILM_CATALOG = listOf(
     openFilm("Wing It!", "https://video.blender.org/download/web-videos/bd0084a5-1d26-4816-ab5e-1bad9e2fb990-1080.mp4", "2023", "أنيميشن وأنمي", "CC BY 3.0"),
     openFilm("Biscuit: From Stray Dog to Superhero", "https://cdn.jsdelivr.net/gh/dlaneycreative-design/studio-open%40main/biscuit/biscuit-from-stray-dog-to-superhero.mp4", "2026", "عائلي", "CC BY 4.0"),
     openFilm("Number, Please", "https://upload.wikimedia.org/wikipedia/commons/d/d7/Number%2C_Please_%281920%29.webm", "1920", "كوميديا", "Public Domain (US)"),
-    openFilm("Moonshine", "https://upload.wikimedia.org/wikipedia/commons/6/6b/Moonshine_%281920%29.webm", "1920", "كوميديا", "Public Domain (US)")
+    openFilm("Moonshine", "https://upload.wikimedia.org/wikipedia/commons/6/6b/Moonshine_%281920%29.webm", "1920", "كوميديا", "Public Domain (US)"),
+    CatalogEntry(
+        title = "TV5MONDE+ • مكتبة الأفلام الفرنكوفونية المجانية",
+        category = "السينما الفرنكوفونية",
+        contentType = "مكتبة",
+        language = "الفرنسية • ترجمات متعددة منها العربية",
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://www.tv5mondeplus.com/fr/films"),
+        source = "TV5MONDE+ • أفلام مجانية مع الإعلانات • لا يتطلب اشتراكاً",
+        country = "فرنسا • دولي"
+    ),
+    CatalogEntry(
+        title = "Plex • فهرس الأفلام المجانية",
+        category = "مكتبات أفلام مجانية",
+        contentType = "مكتبة",
+        language = null,
+        year = null,
+        logoUrl = null,
+        streamUrls = listOf("https://www.plex.tv/fr/watch-free/"),
+        source = "Plex • كتالوج أفلام مرخصة مجاني • قد تتطلب بعض الوظائف حساباً مجانياً",
+        country = "دولي"
+    )
 )
 
 private data class WikimediaCatalogResult(
