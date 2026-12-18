@@ -1731,6 +1731,7 @@ private fun CatalogSection(
     }
 
     val shelfItems = when (selectedShelf) {
+        "إدارة M3U" -> emptyList()
         "القائمة الجديدة" -> newItems
         "الأفلام" -> items.filter { it.contentType == "فيلم" }
         "المسلسلات" -> items.filter { it.contentType == "مسلسل" }
@@ -1834,9 +1835,13 @@ private fun CatalogSection(
                     modifier = Modifier.weight(1f)
                 ) { Text("التلفزيون", color = Gold, fontSize = 11.sp) }
                 TextButton(
-                    onClick = { selectedShelf = "القائمة الجديدة"; page = 0 },
+                    onClick = { selectedShelf = "إدارة M3U"; page = 0 },
                     modifier = Modifier.weight(1f)
                 ) { Text("قوائم M3U", color = Gold, fontSize = 11.sp) }
+                TextButton(
+                    onClick = { selectedShelf = "القائمة الجديدة"; page = 0 },
+                    modifier = Modifier.weight(1f)
+                ) { Text("الجديد", color = Gold, fontSize = 11.sp) }
                 if (!showPrivateSection) {
                     TextButton(
                         onClick = {
@@ -1865,7 +1870,8 @@ private fun CatalogSection(
                     Text(
                         when (selectedShelf) {
                             "القنوات" -> "التلفزيون"
-                            "القائمة الجديدة" -> "قوائمك ومصادرك"
+                            "القائمة الجديدة" -> "وصل حديثاً"
+                            "إدارة M3U" -> "إدارة قوائم M3U"
                             "القسم الخاص" -> "المكتبة الخاصة"
                             else -> selectedShelf
                         },
@@ -2042,16 +2048,16 @@ private fun CatalogSection(
             Text("جارٍ تجهيز روابط التشغيل داخل المشغّل…", color = Gold, fontSize = 12.sp)
         }
 
-        if (selectedShelf == "القائمة الجديدة") {
+        if (selectedShelf == "إدارة M3U") {
             Card(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = Panel)
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("القائمة الجديدة", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text("إدارة قوائم M3U للأفلام", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Text(
-                        "تظهر هنا العناوين التي اكتُشفت في آخر تحديث، منفصلة عن المكتبة الأساسية.",
+                        "أضف قوائم الأفلام واحذفها أو حدّثها هنا. تبقى هذه الأدوات منفصلة عن تصفح الأفلام والعناوين الجديدة.",
                         color = Muted, fontSize = 11.sp, lineHeight = 17.sp
                     )
                     OutlinedTextField(
@@ -2082,7 +2088,7 @@ private fun CatalogSection(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
-                    ) { Text("إضافة إلى القائمة الجديدة") }
+                    ) { Text("إضافة قائمة أفلام M3U") }
                     if (playlistMessage != null) {
                         Text(playlistMessage.orEmpty(), color = Gold, fontSize = 11.sp, lineHeight = 17.sp)
                     }
@@ -2096,16 +2102,6 @@ private fun CatalogSection(
                         urls = customPlaylistUrls,
                         onRemove = onRemovePlaylist
                     )
-                    if (newItems.isNotEmpty()) {
-                        Button(
-                            onClick = onClearNewItems,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF292A31), contentColor = Gold
-                            )
-                        ) { Text("مسح شارة الجديد بعد مراجعة القائمة") }
-                    }
                 }
             }
         }
@@ -2272,7 +2268,7 @@ private fun CatalogSection(
         if (exportMessage != null) {
             Text(exportMessage, color = Gold, fontSize = 11.sp)
         }
-        if (shelfItems.isEmpty()) {
+        if (selectedShelf != "إدارة M3U" && shelfItems.isEmpty()) {
             Text(
                 when (selectedShelf) {
                     "القنوات" -> "لا توجد قنوات في هذا التبويب بعد. حدّث قائمة IPTV أو أضف قائمة قنوات خاصة بك."
@@ -2282,7 +2278,7 @@ private fun CatalogSection(
                 },
                 color = Muted, fontSize = 12.sp
             )
-        } else {
+        } else if (selectedShelf != "إدارة M3U") {
             OutlinedButton(
                 onClick = { onExportM3u(filtered) },
                 modifier = Modifier.fillMaxWidth(),
