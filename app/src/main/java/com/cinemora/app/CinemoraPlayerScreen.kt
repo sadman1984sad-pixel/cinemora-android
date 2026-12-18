@@ -55,7 +55,8 @@ private fun extractSupportedProviderPage(rawUrl: String?): String? {
     return value.takeIf {
         host == "rtve.es" || host.endsWith(".rtve.es") ||
             host == "watch.plex.tv" ||
-            host == "flickermagazine.art" || host.endsWith(".flickermagazine.art")
+            host == "flickermagazine.art" || host.endsWith(".flickermagazine.art") ||
+            host == "omlhq.com" || host.endsWith(".omlhq.com")
     }
 }
 private fun providerDisplayName(rawUrl: String?): String {
@@ -65,6 +66,7 @@ private fun providerDisplayName(rawUrl: String?): String {
         host == "rtve.es" || host.endsWith(".rtve.es") -> "RTVE Play"
         host == "watch.plex.tv" -> "Plex"
         host == "flickermagazine.art" || host.endsWith(".flickermagazine.art") -> "Flicker"
+        host == "omlhq.com" || host.endsWith(".omlhq.com") -> "OML"
         else -> "المنصة الأصلية"
     }
 }
