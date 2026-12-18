@@ -320,6 +320,19 @@ private const val VINTAGE_MATURE_CATEGORY = "Vintage 18+ • السينما ال
 
 private val VINTAGE_MATURE_CATALOG = listOf(
     CatalogEntry(
+        title = "Últimas imágenes del naufragio (1989) • آخر صور الغرق",
+        category = VINTAGE_MATURE_CATEGORY,
+        contentType = "فيلم",
+        language = "الإسبانية",
+        year = "1989",
+        logoUrl = "https://img.rtve.es/v/6677892/square/?h=400",
+        streamUrls = listOf("https://www.rtve.es/play/videos/cine-de-siempre/ultimas-imagenes-naufragio/6677892/"),
+        source = "RTVE Play • صفحة بث رسمية",
+        author = "Eliseo Subiela",
+        ageRating = "18+ (تصنيف RTVE الإسباني)",
+        country = "الأرجنتين"
+    ),
+    CatalogEntry(
         title = "Night Journey (1977) • 야행",
         category = VINTAGE_MATURE_CATEGORY,
         contentType = "فيلم",
