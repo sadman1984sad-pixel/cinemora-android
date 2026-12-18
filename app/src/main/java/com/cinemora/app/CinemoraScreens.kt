@@ -161,10 +161,12 @@ private fun saveCatalogCache(
 
 private fun mergeCatalogEntries(vararg groups: List<CatalogEntry>): List<CatalogEntry> {
     val merged = LinkedHashMap<String, CatalogEntry>()
-    groups.flatten().forEach { entry ->
-        if (entry.streamUrls.isNotEmpty()) {
-            val key = entry.streamUrls.firstOrNull() ?: entryKeyFallback(entry)
-            if (!merged.containsKey(key)) merged[key] = entry
+    groups.forEach { group ->
+        group.forEach { entry ->
+            if (entry.streamUrls.isNotEmpty()) {
+                val key = entry.streamUrls.firstOrNull() ?: entryKeyFallback(entry)
+                if (!merged.containsKey(key)) merged[key] = entry
+            }
         }
     }
     return merged.values.toList()
