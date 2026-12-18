@@ -295,18 +295,26 @@ private fun youtubeEmbedHtml(videoId: String, appOrigin: String): String = """
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <style>
 html,body,#player{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}
+iframe{display:block;width:100%;height:100%;border:0}
 </style>
 </head>
 <body>
-<div id="player"></div>
+<iframe
+  id="player"
+  title="YouTube video player"
+  type="text/html"
+  width="100%"
+  height="100%"
+  src="https://www.youtube.com/embed/$videoId?enablejsapi=1&amp;origin=$appOrigin&amp;playsinline=1&amp;controls=1&amp;fs=1&amp;rel=0&amp;iv_load_policy=3"
+  frameborder="0"
+  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+  referrerpolicy="strict-origin-when-cross-origin"
+  allowfullscreen>
+</iframe>
 <script>
 var player;
 function onYouTubeIframeAPIReady() {
   player = new YT.Player('player', {
-    width:'100%',
-    height:'100%',
-    videoId:'$videoId',
-    playerVars:{autoplay:0,controls:1,fs:1,playsinline:1,rel:0,iv_load_policy:3,origin:'$appOrigin'},
     events:{
       'onStateChange':function(event){
         if(event.data === YT.PlayerState.PLAYING){CinemoraBridge.onPlaying();}
@@ -771,7 +779,8 @@ fun CinemoraPlayerScreen(
                         hasRenderedFirstFrame = false
                         isBuffering = false
                         errorMessage = when (code) {
-                            "152", "153" -> "رفض YouTube طلب المشغل لأن هوية الصفحة أو HTTP Referer لم تصلا بالشكل المطلوب. تم تحديث عنوان أصل المشغل؛ أعد المحاولة، وإذا استمر الخطأ فقد يمنع مالك الفيديو التضمين."
+                            "152" -> "أبلغ YouTube عن خطأ 152 أثناء التضمين. لا يثبت هذا وحده أن الفيديو محذوف أو أن مالكه منع التضمين؛ افتح المصدر الرسمي أو جرّب عنواناً آخر."
+                            "153" -> "لم تصل بيانات HTTP Referer التي يتطلبها مشغل YouTube. افتح المصدر الرسمي أو أعد المحاولة بعد تحديث التطبيق."
                             "101", "150" -> "مالك الفيديو منع تشغيله داخل المشغلات المضمنة. افتحه من YouTube الرسمي."
                             "100" -> "الفيديو محذوف أو خاص أو غير متاح."
                             "AUTOPLAY_BLOCKED" -> "المتصفح منع التشغيل التلقائي؛ اضغط زر التشغيل داخل الفيديو."
@@ -896,7 +905,8 @@ fun CinemoraPlayerScreen(
                             hasRenderedFirstFrame = false
                             isBuffering = false
                             errorMessage = when (code) {
-                            "152", "153" -> "رفض YouTube طلب المشغل لأن هوية الصفحة أو HTTP Referer لم تصلا بالشكل المطلوب. تم تحديث عنوان أصل المشغل؛ أعد المحاولة، وإذا استمر الخطأ فقد يمنع مالك الفيديو التضمين."
+                            "152" -> "أبلغ YouTube عن خطأ 152 أثناء التضمين. لا يثبت هذا وحده أن الفيديو محذوف أو أن مالكه منع التضمين؛ افتح المصدر الرسمي أو جرّب عنواناً آخر."
+                            "153" -> "لم تصل بيانات HTTP Referer التي يتطلبها مشغل YouTube. افتح المصدر الرسمي أو أعد المحاولة بعد تحديث التطبيق."
                             "101", "150" -> "مالك الفيديو منع تشغيله داخل المشغلات المضمنة. افتحه من YouTube الرسمي."
                             "100" -> "الفيديو محذوف أو خاص أو غير متاح."
                             "AUTOPLAY_BLOCKED" -> "المتصفح منع التشغيل التلقائي؛ اضغط زر التشغيل داخل الفيديو."
