@@ -2189,6 +2189,7 @@ private fun CatalogSection(
     var categoryMenuExpanded by remember { mutableStateOf(false) }
     var countryMenuExpanded by remember { mutableStateOf(false) }
     var statusMenuExpanded by remember { mutableStateOf(false) }
+    var moreMenuExpanded by remember { mutableStateOf(false) }
     var showPrivateGate by rememberSaveable { mutableStateOf(false) }
     var enteredPrivatePin by rememberSaveable { mutableStateOf("") }
     var privatePinError by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2290,61 +2291,89 @@ private fun CatalogSection(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val primaryShelves = listOf("المكتبة", "الأفلام", "المسلسلات", "Vintage 18+")
         if (selectedShelf in primaryShelves) {
-            TabRow(
-                selectedTabIndex = primaryShelves.indexOf(selectedShelf),
-                containerColor = Ink,
-                contentColor = Gold
-            ) {
-                primaryShelves.forEach { tab ->
-                    Tab(
-                        selected = selectedShelf == tab,
-                        onClick = {
-                            selectedShelf = tab
-                            page = 0
-                            typeFilter = when (tab) {
-                                "الأفلام", "Vintage 18+" -> "أفلام"
-                                "المسلسلات" -> "مسلسلات"
-                                else -> "الكل"
-                            }
-                        },
-                        text = { Text(tab, fontSize = 11.sp, maxLines = 1) }
-                    )
-                }
-            }
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(
-                    onClick = { selectedShelf = "القنوات"; page = 0 },
-                    modifier = Modifier.weight(1f)
-                ) { Text("التلفزيون", color = Gold, fontSize = 11.sp) }
-                TextButton(
-                    onClick = { selectedShelf = "إدارة M3U"; page = 0 },
-                    modifier = Modifier.weight(1f)
-                ) { Text("قوائم M3U", color = Gold, fontSize = 11.sp) }
-                TextButton(
-                    onClick = { selectedShelf = "القائمة الجديدة"; page = 0 },
-                    modifier = Modifier.weight(1f)
-                ) { Text("الجديد", color = Gold, fontSize = 11.sp) }
-                if (!showPrivateSection) {
+                Box {
                     TextButton(
-                        onClick = {
-                            enteredPrivatePin = ""
-                            privatePinError = null
-                            showPrivateGate = true
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("خاص 🔒", color = Gold, fontSize = 11.sp) }
-                } else {
-                    TextButton(
-                        onClick = {
-                            showPrivateSection = false
-                            if (selectedShelf == "القسم الخاص") selectedShelf = "المكتبة"
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("قفل الخاص", color = Color(0xFFFFA39A), fontSize = 11.sp) }
+                        onClick = { moreMenuExpanded = true },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Text("المزيد  ▾", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    DropdownMenu(
+                        expanded = moreMenuExpanded,
+                        onDismissRequest = { moreMenuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("التلفزيون") },
+                            onClick = {
+                                selectedShelf = "القنوات"
+                                page = 0
+                                moreMenuExpanded = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("إدارة قوائم M3U") },
+                            onClick = {
+                                selectedShelf = "إدارة M3U"
+                                page = 0
+                                moreMenuExpanded = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("وصل حديثاً") },
+                            onClick = {
+                                selectedShelf = "القائمة الجديدة"
+                                page = 0
+                                moreMenuExpanded = false
+                            }
+                        )
+                        if (!showPrivateSection) {
+                            DropdownMenuItem(
+                                text = { Text("المكتبة الخاصة  🔒") },
+                                onClick = {
+                                    enteredPrivatePin = ""
+                                    privatePinError = null
+                                    showPrivateGate = true
+                                    moreMenuExpanded = false
+                                }
+                            )
+                        } else {
+                            DropdownMenuItem(
+                                text = { Text("قفل المكتبة الخاصة") },
+                                onClick = {
+                                    showPrivateSection = false
+                                    if (selectedShelf == "القسم الخاص") selectedShelf = "المكتبة"
+                                    moreMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+                ScrollableTabRow(
+                    selectedTabIndex = primaryShelves.indexOf(selectedShelf),
+                    modifier = Modifier.weight(1f),
+                    containerColor = Ink,
+                    contentColor = Gold,
+                    edgePadding = 2.dp
+                ) {
+                    primaryShelves.forEach { tab ->
+                        Tab(
+                            selected = selectedShelf == tab,
+                            onClick = {
+                                selectedShelf = tab
+                                page = 0
+                                typeFilter = when (tab) {
+                                    "الأفلام", "Vintage 18+" -> "أفلام"
+                                    "المسلسلات" -> "مسلسلات"
+                                    else -> "الكل"
+                                }
+                            },
+                            text = { Text(tab, fontSize = 12.sp, maxLines = 1) }
+                        )
+                    }
                 }
             }
         } else {
