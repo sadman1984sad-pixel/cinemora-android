@@ -604,7 +604,7 @@ fun CinemoraRoot() {
                     entry.streamUrls.isNotEmpty() && entry.streamUrls.none(::isBlockedArchiveUrl)
                 }
                 .distinctBy { catalogKey(it) }
-                .filterNot { catalogKey(it) in deletedCatalogKeys }
+                .filterNot { deletionKey(it) in deletedCatalogKeys }
             adultCatalog = loadResult.adultResults
                 .filter { it.second.isSuccess }
                 .flatMap { it.second.getOrDefault(emptyList()) }
@@ -612,7 +612,7 @@ fun CinemoraRoot() {
                     entry.streamUrls.isNotEmpty() && entry.streamUrls.none(::isBlockedArchiveUrl)
                 }
                 .distinctBy { catalogKey(it) }
-                .filterNot { catalogKey(it) in deletedCatalogKeys }
+                .filterNot { deletionKey(it) in deletedCatalogKeys }
 
             val failedSources = (results + loadResult.channelResults + loadResult.adultResults)
                 .count { !it.second.isSuccess }
@@ -734,10 +734,10 @@ fun CinemoraRoot() {
                 val key = deletionKey(entry)
                 deletedCatalogKeys = deletedCatalogKeys + key
                 deletedPrefs.edit().putStringSet("keys", deletedCatalogKeys.toMutableSet()).apply()
-                catalog = catalog.filterNot { catalogKey(it) == key }
-                newCatalogItems = newCatalogItems.filterNot { catalogKey(it) == key }
-                channelCatalog = channelCatalog.filterNot { catalogKey(it) == key }
-                adultCatalog = adultCatalog.filterNot { catalogKey(it) == key }
+                catalog = catalog.filterNot { deletionKey(it) == key }
+                newCatalogItems = newCatalogItems.filterNot { deletionKey(it) == key }
+                channelCatalog = channelCatalog.filterNot { deletionKey(it) == key }
+                adultCatalog = adultCatalog.filterNot { deletionKey(it) == key }
                 playbackStatuses.remove(playbackKey)
                 statusPrefs.edit().remove(playbackKey).apply()
             },
