@@ -727,6 +727,8 @@ fun CinemoraRoot() {
                 deletedPrefs.edit().putStringSet("keys", deletedCatalogKeys.toMutableSet()).apply()
                 catalog = catalog.filterNot { catalogKey(it) == key }
                 newCatalogItems = newCatalogItems.filterNot { catalogKey(it) == key }
+                channelCatalog = channelCatalog.filterNot { catalogKey(it) == key }
+                adultCatalog = adultCatalog.filterNot { catalogKey(it) == key }
                 playbackStatuses.remove(key)
                 statusPrefs.edit().remove(key).apply()
             },
@@ -1266,8 +1268,15 @@ private fun CatalogSection(
         if (exportMessage != null) {
             Text(exportMessage, color = Gold, fontSize = 11.sp)
         }
-        if (items.isEmpty()) {
-            Text("حمّل المصادر لعرض الأعمال المتاحة.", color = Muted, fontSize = 12.sp)
+        if (shelfItems.isEmpty()) {
+            Text(
+                when (selectedShelf) {
+                    "القنوات" -> "لا توجد قنوات في هذا التبويب بعد. حدّث قائمة IPTV أو أضف قائمة قنوات خاصة بك."
+                    "القسم الخاص" -> "القسم الخاص فارغ. أضف قائمة M3U تملك حق استخدامها ثم حدّث المصادر."
+                    else -> "حمّل المصادر لعرض الأعمال المتاحة."
+                },
+                color = Muted, fontSize = 12.sp
+            )
         } else {
             OutlinedButton(
                 onClick = { onExportM3u(filtered) },
@@ -1276,9 +1285,9 @@ private fun CatalogSection(
                 border = androidx.compose.foundation.BorderStroke(1.dp, Border)
             ) { Text("تصدير النتائج الظاهرة إلى ملف M3U") }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SummaryPill("الإجمالي " + items.size)
-                SummaryPill("يعمل " + items.count { playbackStatuses[catalogKey(it)] == "working" })
-                SummaryPill("جديد " + newItems.size)
+                SummaryPill("الإجمالي " + shelfItems.size)
+                SummaryPill("يعمل " + shelfItems.count { playbackStatuses[catalogKey(it)] == "working" })
+                if (selectedShelf == "المكتبة") SummaryPill("جديد " + newItems.size)
             }
             if (shelfItems.isNotEmpty()) {
                 Text(
