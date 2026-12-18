@@ -304,7 +304,10 @@ private fun enrichWithImdaM18(
     val officialRating = currentRating ?: ratings[normalizeFilmTitle(entry.title)]
     if (officialRating.isNullOrBlank()) entry
     else entry.copy(
-        category = "الأعمال الناضجة +18",
+        // Keep the dedicated Vintage shelf label; otherwise the standalone tab becomes empty.
+        category = if (entry.category == VINTAGE_MATURE_CATEGORY)
+            VINTAGE_MATURE_CATEGORY
+        else "الأعمال الناضجة +18",
         ageRating = officialRating
     )
 }
@@ -329,6 +332,19 @@ private val VINTAGE_MATURE_CATALOG = listOf(
         streamUrls = listOf("https://www.rtve.es/play/videos/cine-de-siempre/ultimas-imagenes-naufragio/6677892/"),
         source = "RTVE Play • صفحة بث رسمية",
         author = "Eliseo Subiela",
+        ageRating = "18+ (تصنيف RTVE الإسباني)",
+        country = "الأرجنتين"
+    ),
+    CatalogEntry(
+        title = "Dios los cría (1991)",
+        category = VINTAGE_MATURE_CATEGORY,
+        contentType = "فيلم",
+        language = "الإسبانية",
+        year = "1991",
+        logoUrl = "https://img.rtve.es/v/6672916/square/?h=400",
+        streamUrls = listOf("https://www.rtve.es/play/videos/cine-de-siempre/dios-cria/6672916/"),
+        source = "RTVE Play • صفحة بث رسمية",
+        author = "Fernando Ayala",
         ageRating = "18+ (تصنيف RTVE الإسباني)",
         country = "الأرجنتين"
     ),
