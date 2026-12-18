@@ -290,7 +290,7 @@ fun CinemoraPlayerScreen(
     }
 
     val youtubeVideoId = remember(urls) {
-        urls.firstNotNullOfOrNull(::extractYouTubeVideoId)
+        extractYouTubeVideoId(urls.firstOrNull())
     }
 
     val subtitleFilePicker = rememberLauncherForActivityResult(
@@ -333,6 +333,18 @@ fun CinemoraPlayerScreen(
             .setPreferredTextLanguage(preferredSubtitleLanguage)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
             .build()
+    }
+
+    LaunchedEffect(youtubeVideoId, retryToken) {
+        if (youtubeVideoId != null) {
+            kotlinx.coroutines.delay(25000L)
+            if (!hasRenderedFirstFrame && errorMessage == null) {
+                isBuffering = false
+                errorMessage = "لم يبدأ YouTube التشغيل خلال المهلة. قد يحتاج الفيديو إلى تأكيد العمر أو تسجيل الدخول؛ جرّب فتحه في YouTube الرسمي."
+                statusMessage = "تعذّر بدء تشغيل YouTube داخل التطبيق."
+                onPlaybackResult(false)
+            }
+        }
     }
 
     DisposableEffect(player) {
