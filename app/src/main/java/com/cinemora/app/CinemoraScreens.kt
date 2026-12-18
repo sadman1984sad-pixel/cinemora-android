@@ -2279,6 +2279,14 @@ private fun CatalogSection(
                 color = Muted, fontSize = 12.sp
             )
         } else if (selectedShelf != "إدارة M3U") {
+            if (selectedShelf == "القائمة الجديدة" && newItems.isNotEmpty()) {
+                OutlinedButton(
+                    onClick = onClearNewItems,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Border)
+                ) { Text("إخفاء العناوين الجديدة بعد مراجعتها") }
+            }
             OutlinedButton(
                 onClick = { onExportM3u(filtered) },
                 modifier = Modifier.fillMaxWidth(),
