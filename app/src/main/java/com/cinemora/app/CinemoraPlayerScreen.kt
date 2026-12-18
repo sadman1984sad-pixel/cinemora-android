@@ -3,6 +3,12 @@ package com.cinemora.app
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.os.Handler
+import android.os.Looper
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,6 +45,146 @@ import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.flow.first
 import java.util.Locale
 import kotlinx.coroutines.withTimeoutOrNull
+
+
+private fun extractYouTubeVideoId(rawUrl: String?): String? {
+    val uri = runCatching { Uri.parse(rawUrl.orEmpty()) }.getOrNull() ?: return null
+    val host = uri.host.orEmpty().lowercase(Locale.ROOT)
+    val candidate = when {
+        host == "youtu.be" -> uri.pathSegments.firstOrNull()
+        host == "youtube.com" || host.endsWith(".youtube.com") -> {
+            uri.getQueryParameter("v")
+                ?: uri.pathSegments.let { segments ->
+                    val marker = segments.indexOfFirst { it in setOf("embed", "shorts", "live") }
+                    if (marker >= 0) segments.getOrNull(marker + 1) else null
+                }
+        }
+        else -> null
+    }
+    return candidate?.takeIf { Regex("^[A-Za-z0-9_-]{11}$").matches(it) }
+}
+
+@Composable
+private fun CinemoraPlaybackSurface(
+    player: ExoPlayer,
+    youtubeVideoId: String?,
+    retryToken: Int,
+    modifier: Modifier,
+    onYouTubePlaying: () -> Unit,
+    onYouTubeError: (String) -> Unit
+) {
+    if (youtubeVideoId == null) {
+        CinemoraVideoSurface(player, modifier)
+    } else {
+        key(youtubeVideoId, retryToken) {
+            CinemoraYouTubeSurface(
+                videoId = youtubeVideoId,
+                modifier = modifier,
+                onPlaying = onYouTubePlaying,
+                onError = onYouTubeError
+            )
+        }
+    }
+}
+
+@Suppress("SetJavaScriptEnabled")
+@Composable
+private fun CinemoraYouTubeSurface(
+    videoId: String,
+    modifier: Modifier,
+    onPlaying: () -> Unit,
+    onError: (String) -> Unit
+) {
+    val latestOnPlaying by rememberUpdatedState(onPlaying)
+    val latestOnError by rememberUpdatedState(onError)
+    val webViewRef = remember { mutableStateOf<WebView?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            webViewRef.value?.let { webView ->
+                runCatching {
+                    webView.stopLoading()
+                    webView.loadUrl("about:blank")
+                    webView.removeJavascriptInterface("CinemoraBridge")
+                    webView.destroy()
+                }
+            }
+            webViewRef.value = null
+        }
+    }
+
+    AndroidView(
+        factory = { viewContext ->
+            WebView(viewContext).apply {
+                setBackgroundColor(android.graphics.Color.BLACK)
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.mediaPlaybackRequiresUserGesture = false
+                settings.setSupportZoom(false)
+                webChromeClient = WebChromeClient()
+                webViewClient = WebViewClient()
+                addJavascriptInterface(object {
+                    private val mainHandler = Handler(Looper.getMainLooper())
+
+                    @JavascriptInterface
+                    fun onPlaying() {
+                        mainHandler.post { latestOnPlaying() }
+                    }
+
+                    @JavascriptInterface
+                    fun onError(code: String) {
+                        mainHandler.post { latestOnError(code.take(24)) }
+                    }
+                }, "CinemoraBridge")
+                webViewRef.value = this
+                loadDataWithBaseURL(
+                    "https://www.youtube.com",
+                    youtubeEmbedHtml(videoId),
+                    "text/html",
+                    "UTF-8",
+                    null
+                )
+            }
+        },
+        update = { webView ->
+            if (webViewRef.value !== webView) webViewRef.value = webView
+        },
+        modifier = modifier.background(Color.Black)
+    )
+}
+
+private fun youtubeEmbedHtml(videoId: String): String = """
+<!doctype html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>
+html,body,#player{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}
+</style>
+</head>
+<body>
+<div id="player"></div>
+<script>
+var player;
+function onYouTubeIframeAPIReady() {
+  player = new YT.Player('player', {
+    width:'100%',
+    height:'100%',
+    videoId:'$videoId',
+    playerVars:{autoplay:1,controls:1,fs:0,playsinline:1,rel:0,iv_load_policy:3},
+    events:{
+      'onStateChange':function(event){
+        if(event.data === YT.PlayerState.PLAYING){CinemoraBridge.onPlaying();}
+      },
+      'onError':function(event){CinemoraBridge.onError(String(event.data));}
+    }
+  });
+}
+</script>
+<script src="https://www.youtube.com/iframe_api"></script>
+</body>
+</html>
+""".trimIndent()
 
 private fun describePlaybackFailure(error: PlaybackException): String {
     val causes = mutableListOf<Throwable>()
@@ -143,6 +289,10 @@ fun CinemoraPlayerScreen(
         )
     }
 
+    val youtubeVideoId = remember(urls) {
+        urls.firstNotNullOfOrNull(::extractYouTubeVideoId)
+    }
+
     val subtitleFilePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -227,6 +377,14 @@ fun CinemoraPlayerScreen(
     }
 
     LaunchedEffect(urls, sourceDiagnostic, retryToken, preferredSourceIndex) {
+        if (youtubeVideoId != null) {
+            player.stop()
+            errorMessage = null
+            hasRenderedFirstFrame = false
+            isBuffering = true
+            statusMessage = "يجري تحميل مشغل YouTube الرسمي داخل CINEMORA…"
+            return@LaunchedEffect
+        }
         val candidates = urls.filter { it.startsWith("https://") || it.startsWith("http://") }.distinct()
         val orderedCandidates = if (candidates.isEmpty()) emptyList() else {
             val startAt = preferredSourceIndex.coerceIn(0, candidates.lastIndex)
@@ -434,7 +592,26 @@ fun CinemoraPlayerScreen(
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         if (expandedVideo) {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
-                CinemoraVideoSurface(player, Modifier.fillMaxSize())
+                CinemoraPlaybackSurface(
+                    player = player,
+                    youtubeVideoId = youtubeVideoId,
+                    retryToken = retryToken,
+                    modifier = Modifier.fillMaxSize(),
+                    onYouTubePlaying = {
+                        hasRenderedFirstFrame = true
+                        isBuffering = false
+                        errorMessage = null
+                        statusMessage = "بدأ تشغيل الفيلم من قناة YouTube الرسمية."
+                        onPlaybackResult(true)
+                    },
+                    onYouTubeError = { code ->
+                        hasRenderedFirstFrame = false
+                        isBuffering = false
+                        errorMessage = "تعذّر التضمين داخل التطبيق (YouTube $code). قد يتطلب الفيديو التحقق من العمر أو تسجيل الدخول؛ افتحه من YouTube الرسمي."
+                        statusMessage = "تعذر تشغيل مصدر YouTube المضمن."
+                        onPlaybackResult(false)
+                    }
+                )
                 Button(
                     onClick = { expandedVideo = false },
                     modifier = Modifier.align(Alignment.TopStart).padding(14.dp),
@@ -519,9 +696,25 @@ fun CinemoraPlayerScreen(
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color.Black)
                 ) {
-                    CinemoraVideoSurface(
-                        player,
-                        Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                    CinemoraPlaybackSurface(
+                        player = player,
+                        youtubeVideoId = youtubeVideoId,
+                        retryToken = retryToken,
+                        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                        onYouTubePlaying = {
+                            hasRenderedFirstFrame = true
+                            isBuffering = false
+                            errorMessage = null
+                            statusMessage = "بدأ تشغيل الفيلم من قناة YouTube الرسمية."
+                            onPlaybackResult(true)
+                        },
+                        onYouTubeError = { code ->
+                            hasRenderedFirstFrame = false
+                            isBuffering = false
+                            errorMessage = "تعذّر التضمين داخل التطبيق (YouTube $code). قد يتطلب الفيديو التحقق من العمر أو تسجيل الدخول؛ افتحه من YouTube الرسمي."
+                            statusMessage = "تعذر تشغيل مصدر YouTube المضمن."
+                            onPlaybackResult(false)
+                        }
                     )
                     if (isBuffering && errorMessage == null) {
                         Surface(
@@ -618,6 +811,21 @@ fun CinemoraPlayerScreen(
                                     lineHeight = 16.sp
                                 )
                             }
+                            if (youtubeVideoId != null) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val intent = Intent(
+                                            Intent.ACTION_VIEW,
+                                            Uri.parse("https://www.youtube.com/watch?v=" + youtubeVideoId)
+                                        )
+                                        runCatching { context.startActivity(intent) }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = Color(0xFFD8B77A)
+                                    )
+                                ) { Text("فتح الفيلم في YouTube الرسمي") }
+                            }
                             Row(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -662,10 +870,11 @@ fun CinemoraPlayerScreen(
                     )
                 }
 
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(9.dp)
-                ) {
+                if (youtubeVideoId == null) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
                     OutlinedButton(
                         onClick = { showSubtitleDialog = true },
                         modifier = Modifier.weight(1f),
@@ -678,8 +887,14 @@ fun CinemoraPlayerScreen(
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFD8B77A))
                     ) { Text("إرفاق SRT / VTT") }
+                    }
+                    Text(subtitleNotice, color = Color(0xFFAAA7A0), fontSize = 10.sp, lineHeight = 15.sp)
+                } else {
+                    Text(
+                        "الترجمة المتاحة لهذا المصدر تتحكم بها خيارات CC داخل مشغل YouTube نفسه.",
+                        color = Color(0xFFAAA7A0), fontSize = 10.sp, lineHeight = 15.sp
+                    )
                 }
-                Text(subtitleNotice, color = Color(0xFFAAA7A0), fontSize = 10.sp, lineHeight = 15.sp)
 
                 Row(
                     Modifier.fillMaxWidth(),
