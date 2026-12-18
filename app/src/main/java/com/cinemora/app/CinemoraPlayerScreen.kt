@@ -66,7 +66,8 @@ private fun extractSupportedProviderPage(rawUrl: String?): String? {
             host == "bfi.org.uk" || host.endsWith(".bfi.org.uk") ||
             host == "sling.com" || host.endsWith(".sling.com") ||
             host == "lesflicks.com" || host.endsWith(".lesflicks.com") ||
-            host == "tellofilms.com" || host.endsWith(".tellofilms.com")
+            host == "tellofilms.com" || host.endsWith(".tellofilms.com") ||
+            host == "revry.tv" || host.endsWith(".revry.tv")
     }
 }
 private fun providerDisplayName(rawUrl: String?): String {
@@ -87,6 +88,7 @@ private fun providerDisplayName(rawUrl: String?): String {
         host == "sling.com" || host.endsWith(".sling.com") -> "Sling Freestream"
         host == "lesflicks.com" || host.endsWith(".lesflicks.com") -> "Lesflicks"
         host == "tellofilms.com" || host.endsWith(".tellofilms.com") -> "Tello Films"
+        host == "revry.tv" || host.endsWith(".revry.tv") -> "Revry"
         else -> "المنصة الأصلية"
     }
 }
