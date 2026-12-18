@@ -192,6 +192,115 @@ private fun scheduleCatalogRefresh(context: Context) {
     )
 }
 
+
+private const val IMDA_M18_RESOURCE_ID = "d_ee0231c767e05c37f61e01923df2e461"
+private const val IMDA_RATING_CACHE_FILE = "cinemora-imda-m18-ratings.json"
+private const val IMDA_RATING_CACHE_MAX_AGE_MS = 7L * 24L * 60L * 60L * 1000L
+
+private fun normalizeFilmTitle(value: String): String =
+    value.lowercase(Locale.ROOT)
+        .replace(Regex("""\(\s*(?:19|20)\d{2}\s*\)"""), " ")
+        .replace(Regex("""\b(?:19|20)\d{2}\b"""), " ")
+        .replace(Regex("""[^\p{L}\p{N}]"""), "")
+
+private fun loadImdaM18Ratings(context: Context): Map<String, String> {
+    val cacheFile = java.io.File(context.filesDir, IMDA_RATING_CACHE_FILE)
+    val cached = runCatching {
+        if (!cacheFile.isFile) return@runCatching emptyMap()
+        val root = org.json.JSONObject(cacheFile.readText(Charsets.UTF_8))
+        val values = root.optJSONObject("ratings") ?: org.json.JSONObject()
+        val result = mutableMapOf<String, String>()
+        val keys = values.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            values.optString(key).takeIf { it.isNotBlank() }?.let { result[key] = it }
+        }
+        result
+    }.getOrDefault(emptyMap())
+
+    val cachedAt = runCatching {
+        org.json.JSONObject(cacheFile.readText(Charsets.UTF_8)).optLong("fetchedAt", 0L)
+    }.getOrDefault(0L)
+    if (cached.isNotEmpty() &&
+        System.currentTimeMillis() - cachedAt < IMDA_RATING_CACHE_MAX_AGE_MS
+    ) return cached
+
+    return runCatching {
+        val filterJson = org.json.JSONObject().put("Rating", "M18 - Mature 18").toString()
+        val url = URL(
+            "https://data.gov.sg/api/action/datastore_search?resource_id=" +
+                IMDA_M18_RESOURCE_ID + "&limit=5000&filters=" +
+                java.net.URLEncoder.encode(filterJson, "UTF-8")
+        )
+        val connection = (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000
+            readTimeout = 30000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "CINEMORA-Android/0.6.4")
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            val response = connection.responseCode
+            if (response !in 200..299) error("IMDA HTTP $response")
+            val root = connection.inputStream.bufferedReader(Charsets.UTF_8).use {
+                org.json.JSONObject(it.readText())
+            }
+            if (!root.optBoolean("success", false)) error("IMDA dataset response is not successful")
+            val records = root.optJSONObject("result")?.optJSONArray("records")
+                ?: error("IMDA records are missing")
+            val ratings = org.json.JSONObject()
+            for (index in 0 until records.length()) {
+                val record = records.optJSONObject(index) ?: continue
+                val rating = record.optString("Rating").trim()
+                if (!rating.startsWith("M18", true)) continue
+                val advisory = record.optString("Consumer_Advice") + " " +
+                    record.optString("General_Info")
+                if (isExplicitAdultMetadata(record.optString("Title"), advisory)) continue
+                val aliases = listOf(
+                    record.optString("Title"),
+                    record.optString("Romanised_Title"),
+                    record.optString("Also_Known_As")
+                ).flatMap { raw ->
+                    listOf(raw) + raw.split("|", ";")
+                }
+                aliases.map(::normalizeFilmTitle)
+                    .filter { it.length >= 3 }
+                    .distinct()
+                    .forEach { ratings.put(it, rating) }
+            }
+            val result = mutableMapOf<String, String>()
+            val keys = ratings.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                result[key] = ratings.optString(key)
+            }
+            if (result.isNotEmpty()) {
+                val cache = org.json.JSONObject()
+                    .put("fetchedAt", System.currentTimeMillis())
+                    .put("ratings", ratings)
+                cacheFile.writeText(cache.toString(), Charsets.UTF_8)
+            }
+            result
+        } finally {
+            connection.disconnect()
+        }
+    }.getOrElse { cached }
+}
+
+private fun enrichWithImdaM18(
+    entries: List<CatalogEntry>,
+    ratings: Map<String, String>
+): List<CatalogEntry> = entries.map { entry ->
+    if (isExplicitAdultMetadata(entry.title, entry.category)) return@map entry
+    val currentRating = entry.ageRating?.takeIf(::isConfirmed18Rating)
+    val officialRating = currentRating ?: ratings[normalizeFilmTitle(entry.title)]
+    if (officialRating.isNullOrBlank()) entry
+    else entry.copy(
+        category = "الأعمال الناضجة +18",
+        ageRating = officialRating
+    )
+}
+
 private data class PlaylistSource(
     val name: String,
     val url: String,
@@ -619,7 +728,7 @@ private fun isConfirmed18Rating(value: String?): Boolean {
     return normalized in setOf(
         "18", "18+", "18plus", "18andover", "18yearsandover",
         "r18", "r18+", "r18plus", "restricted18", "restricted(r18+)",
-        "18certificate", "certificate18"
+        "18certificate", "certificate18", "m18", "m18mature18"
     )
 }
 
@@ -844,13 +953,19 @@ class CinemoraCatalogRefreshWorker(
         val channelResults = fetchCatalogSources(channelSources)
         val matureResults = fetchCatalogSources(matureSources, includeExplicit = false)
         val commons = withContext(Dispatchers.IO) { loadWikimediaPublicDomainFilms() }
+        val imdaRatings = withContext(Dispatchers.IO) { loadImdaM18Ratings(context) }
 
         val previous = readCatalogCache(context) ?: PersistedCatalog(emptyList(), emptyList(), emptyList())
-        val freshRegular = OPEN_FILM_CATALOG + commons.items +
-            regularResults.filter { it.second.isSuccess }.flatMap { it.second.getOrDefault(emptyList()) }
-        val verifiedMature = matureResults.filter { it.second.isSuccess }
-            .flatMap { it.second.getOrDefault(emptyList()) }
-            .filter { isConfirmed18Rating(it.ageRating) && !isExplicitAdultMetadata(it.title, it.category) }
+        val freshRegular = enrichWithImdaM18(
+            OPEN_FILM_CATALOG + commons.items +
+                regularResults.filter { it.second.isSuccess }.flatMap { it.second.getOrDefault(emptyList()) },
+            imdaRatings
+        )
+        val verifiedMature = enrichWithImdaM18(
+            matureResults.filter { it.second.isSuccess }
+                .flatMap { it.second.getOrDefault(emptyList()) },
+            imdaRatings
+        ).filter { isConfirmed18Rating(it.ageRating) && !isExplicitAdultMetadata(it.title, it.category) }
         val freshChannels = channelResults.filter { it.second.isSuccess }
             .flatMap { it.second.getOrDefault(emptyList()) }
         val freshMature = matureResults.filter { it.second.isSuccess }
@@ -993,14 +1108,21 @@ fun CinemoraRoot() {
             val results = loadResult.regularResults
             val successful = results.filter { it.second.isSuccess }
             val m3uEntries = successful.flatMap { it.second.getOrDefault(emptyList()) }
-            val verifiedMatureEntries = loadResult.adultResults
-                .filter { it.second.isSuccess }
-                .flatMap { it.second.getOrDefault(emptyList()) }
-                .filter { isConfirmed18Rating(it.ageRating) &&
-                    !isExplicitAdultMetadata(it.title, it.category) }
+            val imdaRatings = withContext(Dispatchers.IO) { loadImdaM18Ratings(context) }
+            val freshEntries = enrichWithImdaM18(
+                OPEN_FILM_CATALOG + loadResult.commonsItems + m3uEntries,
+                imdaRatings
+            )
+            val verifiedMatureEntries = enrichWithImdaM18(
+                loadResult.adultResults
+                    .filter { it.second.isSuccess }
+                    .flatMap { it.second.getOrDefault(emptyList()) },
+                imdaRatings
+            ).filter { isConfirmed18Rating(it.ageRating) &&
+                !isExplicitAdultMetadata(it.title, it.category) }
             val merged = mergeCatalogEntries(
                 catalog,
-                OPEN_FILM_CATALOG + loadResult.commonsItems + m3uEntries + verifiedMatureEntries
+                freshEntries + verifiedMatureEntries
             )
                 .filter { entry ->
                     entry.streamUrls.isNotEmpty() &&
