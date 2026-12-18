@@ -351,6 +351,19 @@ private val VINTAGE_MATURE_CATALOG = listOf(
         country = "الأرجنتين"
     ),
     CatalogEntry(
+        title = "Siete mil días juntos (1994)",
+        category = VINTAGE_MATURE_CATEGORY,
+        contentType = "فيلم",
+        language = "الإسبانية",
+        year = "1994",
+        logoUrl = "https://img.rtve.es/v/5747665/square/?h=400",
+        streamUrls = listOf("https://www.rtve.es/play/videos/cine-de-siempre/siete-mil-dias-juntos/5747665/"),
+        source = "RTVE Play • صفحة بث رسمية",
+        author = "Fernando Fernán Gómez",
+        ageRating = "18+ (تصنيف RTVE الإسباني)",
+        country = "إسبانيا"
+    ),
+    CatalogEntry(
         title = "Night Journey (1977) • 야행",
         category = VINTAGE_MATURE_CATEGORY,
         contentType = "فيلم",
