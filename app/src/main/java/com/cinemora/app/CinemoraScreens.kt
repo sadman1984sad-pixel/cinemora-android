@@ -1643,8 +1643,18 @@ private fun CatalogSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("مساحة سينيمورا", color = Ivory, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-        Text("مكتبات منفصلة للأفلام والمسلسلات والقنوات، مع قوائم قابلة للإضافة والحذف واختبار التشغيل.",
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text("CINEMORA", color = Gold, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+                Text("عالم الأفلام والمسلسلات", color = Ivory, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+            Text("🎞", color = Gold, fontSize = 30.sp)
+        }
+        Text("مكتبتك السينمائية: أفلام ومسلسلات وقنوات، مع قوائم قابلة للإضافة والحذف واختبار التشغيل.",
             color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
