@@ -72,7 +72,7 @@ private fun isExplicitAdultMetadata(title: String, metadata: String): Boolean {
         "pornography", "pornographic", "explicit sex",
         "إباحي", "إباحية", "جنس صريح", "محتوى جنسي صريح"
     )
-    val blockedLabel = Regex("""(?i)(?:^|[\\s|,;])(?:hardcore|xxx)(?:$|[\\s|,;])""")
+    val blockedLabel = Regex("""(?i)(?:^|[\s|,;])(?:hardcore|xxx)(?:$|[\s|,;])""")
         .containsMatchIn(value)
     return explicitWords || blockedLabel
 }
