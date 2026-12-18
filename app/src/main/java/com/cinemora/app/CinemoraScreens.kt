@@ -655,6 +655,45 @@ private val SAPPHIC_FREE_CATALOG = listOf(
         country = "فرنسا"
     ),
     CatalogEntry(
+        title = "Carmen and Lola",
+        category = "Lesbian / Sapphic • دراما ورومانسية",
+        contentType = "فيلم",
+        language = "الإسبانية",
+        year = "2018",
+        logoUrl = null,
+        streamUrls = listOf("https://redcoraluniverse.com/title/carmen-and-lola-2018"),
+        source = "Red Coral Universe • مجاني مع الإعلانات • صفحة العرض الرسمية • ترجمة إنجليزية",
+        author = "Arantxa Echevarría",
+        ageRating = "PG-13 (حسب صفحة Red Coral)",
+        country = "إسبانيا"
+    ),
+    CatalogEntry(
+        title = "Eskimo Diva",
+        category = "LGBTQ+ • وثائقي وسيرة",
+        contentType = "فيلم",
+        language = "الدنماركية",
+        year = "2015",
+        logoUrl = null,
+        streamUrls = listOf("https://redcoraluniverse.com/title/eskimo-diva-danish-wsubt-2015"),
+        source = "Red Coral Universe • مجاني مع الإعلانات • 63 دقيقة • ترجمة",
+        author = "Lene Staehr",
+        ageRating = "PG-13 (حسب صفحة Red Coral)",
+        country = "غرينلاند"
+    ),
+    CatalogEntry(
+        title = "The Exploding Boy",
+        category = "LGBTQ+ • كوميديا ورومانسية",
+        contentType = "فيلم",
+        language = "الإنجليزية",
+        year = "2023",
+        logoUrl = null,
+        streamUrls = listOf("https://redcoraluniverse.com/title/exploding-boy"),
+        source = "Red Coral Universe • مجاني مع الإعلانات • صفحة العرض الرسمية",
+        author = "Monty Wolfe",
+        ageRating = "TV-14 (حسب صفحة Red Coral)",
+        country = "الولايات المتحدة"
+    ),
+    CatalogEntry(
         title = "Red Coral Universe • دليل 76 عنوان LGBTQ+",
         category = "LGBTQ+ • دليل مكتبة",
         contentType = "مكتبة",
