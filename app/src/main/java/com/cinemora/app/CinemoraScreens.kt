@@ -473,7 +473,7 @@ private fun isConfirmed18Rating(value: String?): Boolean {
         .trim()
         .lowercase(Locale.ROOT)
         .replace(Regex("[\\s._-]+"), "")
-    val systemPrefixes = listOf("rated", "certificate", "bbfc", "fsk", "uk", "gb", "de")
+    val systemPrefixes = listOf("rated", "certificate", "mpaa", "mpa", "bbfc", "fsk", "uk", "gb", "de")
     val normalized = systemPrefixes.firstOrNull { compact.startsWith(it) }
         ?.let { compact.removePrefix(it).trim(':', '(', ')') }
         ?: compact
@@ -487,9 +487,10 @@ private fun isConfirmed18Rating(value: String?): Boolean {
 
 private fun readAgeRating(metadata: String): String? {
     val ratingKeys = listOf(
-        "x-age-rating", "age-rating", "age_rating", "tvg-rating",
-        "mpaa-rating", "content-rating", "parental-rating",
-        "certificate", "classification"
+        "x-age-rating", "age-rating", "age_rating", "age",
+        "x-rating", "rating", "tvg-rating", "tvg-certification",
+        "mpaa-rating", "mpaa", "content-rating", "parental-rating",
+        "age-restriction", "certificate", "classification"
     )
     val values = ratingKeys.mapNotNull { key -> readAttribute(metadata, key) }
     return values.firstOrNull(::isConfirmed18Rating) ?: values.firstOrNull()
