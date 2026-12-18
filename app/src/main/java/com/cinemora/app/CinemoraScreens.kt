@@ -1656,7 +1656,6 @@ private fun CatalogSection(
     var page by rememberSaveable { mutableIntStateOf(0) }
     var playlistUrl by rememberSaveable { mutableStateOf("") }
     var playlistMessage by rememberSaveable { mutableStateOf<String?>(null) }
-    var showChannelsSection by rememberSaveable { mutableStateOf(true) }
     var showPrivateSection by remember { mutableStateOf(false) }
     var categoryMenuExpanded by remember { mutableStateOf(false) }
     var countryMenuExpanded by remember { mutableStateOf(false) }
@@ -1975,38 +1974,6 @@ private fun CatalogSection(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = {
-                    showChannelsSection = !showChannelsSection
-                    if (showChannelsSection) selectedShelf = "القنوات"
-                    else if (selectedShelf == "القنوات") selectedShelf = "المكتبة"
-                },
-                modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
-            ) { Text(if (showChannelsSection) "إخفاء القنوات" else "إظهار القنوات") }
-            if (!showPrivateSection) {
-                OutlinedButton(
-                    onClick = {
-                        enteredPrivatePin = ""
-                        privatePinError = null
-                        showPrivateGate = true
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
-                ) { Text("فتح القسم الخاص 🔒") }
-            } else {
-                OutlinedButton(
-                    onClick = {
-                        showPrivateSection = false
-                        if (selectedShelf == "القسم الخاص") selectedShelf = "المكتبة"
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFFA39A))
-                ) { Text("إخفاء القسم الخاص") }
-            }
-        }
-
         Button(
             onClick = onLoad,
             enabled = !isLoading,
@@ -2266,6 +2233,7 @@ private fun CatalogSection(
                 when (selectedShelf) {
                     "القنوات" -> "لا توجد قنوات في هذا التبويب بعد. حدّث قائمة IPTV أو أضف قائمة قنوات خاصة بك."
                     "القسم الخاص" -> "القسم الخاص فارغ. أضف قائمة M3U تملك حق استخدامها ثم حدّث المصادر."
+                    "Vintage 18+" -> "لا توجد عناوين Vintage في هذه المكتبة حالياً. لا نضيف إلى هذا القسم إلا عملاً يحمل تصنيفاً عمرياً محلياً موثقاً ومصدراً مسجلاً."
                     else -> "حمّل المصادر لعرض الأعمال المتاحة."
                 },
                 color = Muted, fontSize = 12.sp
