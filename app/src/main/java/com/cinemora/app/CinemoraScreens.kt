@@ -1007,10 +1007,20 @@ private fun CatalogSection(
     var privatePinError by rememberSaveable { mutableStateOf<String?>(null) }
     val pageSize = 20
 
+    LaunchedEffect(showPrivateSection) {
+        // A restored tab selection must never reopen the private shelf without its PIN.
+        if (!showPrivateSection && selectedShelf == "القسم الخاص") {
+            selectedShelf = "المكتبة"
+            page = 0
+        }
+    }
+
     val shelfItems = when (selectedShelf) {
         "القائمة الجديدة" -> newItems
+        "الأفلام" -> items.filter { it.contentType == "فيلم" }
+        "المسلسلات" -> items.filter { it.contentType == "مسلسل" }
         "القنوات" -> channels
-        "القسم الخاص" -> privateItems
+        "القسم الخاص" -> if (showPrivateSection) privateItems else emptyList()
         else -> items
     }
     val categories = remember(shelfItems) {
@@ -1053,19 +1063,36 @@ private fun CatalogSection(
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("مساحة سينيمورا", color = Ivory, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-        Text("الأفلام والمسلسلات والقنوات في مكتبات منفصلة، مع اختبار التشغيل وإدارة روابطك.",
+        Text("مكتبات منفصلة للأفلام والمسلسلات والقنوات، مع قوائم قابلة للإضافة والحذف واختبار التشغيل.",
             color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SummaryPill("أفلام " + items.count { it.contentType == "فيلم" })
+            SummaryPill("مسلسلات " + items.count { it.contentType == "مسلسل" })
+            SummaryPill("جديد " + newItems.size)
+            if (showChannelsSection) SummaryPill("قنوات " + channels.size)
+        }
 
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            (listOf("المكتبة", "القائمة الجديدة") +
+            (listOf("المكتبة", "الأفلام", "المسلسلات", "القائمة الجديدة") +
                 (if (showChannelsSection) listOf("القنوات") else emptyList()) +
                 (if (showPrivateSection) listOf("القسم الخاص") else emptyList())).forEach { tab ->
                 FilterChip(
                     selected = selectedShelf == tab,
-                    onClick = { selectedShelf = tab; page = 0 },
+                    onClick = {
+                        selectedShelf = tab
+                        page = 0
+                        typeFilter = when (tab) {
+                            "الأفلام" -> "أفلام"
+                            "المسلسلات" -> "مسلسلات"
+                            else -> "الكل"
+                        }
+                    },
                     label = { Text(tab) }
                 )
             }
