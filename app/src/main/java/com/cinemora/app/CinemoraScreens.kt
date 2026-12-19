@@ -2026,8 +2026,10 @@ fun CinemoraRoot() {
 
     val loadCatalog: () -> Unit = {
         scope.launch {
+            if (loading) return@launch
             loading = true
-            catalogError = null
+            try {
+                catalogError = null
             val customSources = customPlaylistUrls.distinct().mapIndexed { index, url ->
                 val type = if (includes(url, "series", "shows", "مسلسلات")) "مسلسل" else "فيلم"
                 PlaylistSource("قائمة مضافة " + (index + 1), url, type)
@@ -2111,7 +2113,9 @@ fun CinemoraRoot() {
             ).filter { entry ->
                 entry.streamUrls.isNotEmpty() && entry.streamUrls.none(::isBlockedArchiveUrl)
             }.filterNot { deletionKey(it) in deletedCatalogKeys }
-            saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
+            withContext(Dispatchers.IO) {
+                saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
+            }
 
             val failedSources = (results + loadResult.channelResults + loadResult.adultResults)
                 .count { !it.second.isSuccess }
@@ -2119,7 +2123,12 @@ fun CinemoraRoot() {
             if (failedSources > 0) warnings += "تعذر تحديث " + failedSources + " من القوائم المحفوظة."
             loadResult.diagnostic?.let { warnings += it }
             catalogError = warnings.takeIf { it.isNotEmpty() }?.joinToString(" ")
-            loading = false
+            } catch (error: Exception) {
+                catalogError = "تعذر إكمال التحديث: " + (error.message ?: "خطأ غير معروف") +
+                    ". احتفظنا بالبيانات المحفوظة؛ حاول مرة أخرى عند استقرار الاتصال."
+            } finally {
+                loading = false
+            }
         }
     }
 
@@ -2881,7 +2890,7 @@ private fun CatalogSection(
             )
         }
         Text(
-            "تُحفظ المكتبة على هذا الجهاز وتظهر فور فتح التطبيق، مع تحديث تلقائي كل 6 ساعات عند توفر الإنترنت.",
+            "تُحفظ المكتبة على هذا الجهاز وتظهر فور فتح التطبيق. يمكنك تحديثها يدوياً متى شئت، ويعمل التحديث التلقائي كل 24 ساعة عند توفر الإنترنت.",
             color = Muted, fontSize = 10.sp, lineHeight = 15.sp
         )
         if (error != null) {
