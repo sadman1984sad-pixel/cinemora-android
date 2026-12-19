@@ -1705,6 +1705,13 @@ private fun classifyCategory(
     }
 }
 
+private fun vintageEraLabel(year: String?): String? {
+    val value = year?.toIntOrNull() ?: return null
+    if (value < 1900) return "قبل 1900"
+    val decade = (value / 10) * 10
+    return "أفلام ${decade}s"
+}
+
 private fun matchesCinematicSection(entry: CatalogEntry, section: String): Boolean {
     if (entry.contentType != "فيلم") return false
     val label = entry.category.lowercase(Locale.ROOT)
@@ -2596,16 +2603,28 @@ private fun CatalogSection(
         "أفلام قصيرة",
         "فيلم نوار"
     )
+    val vintageEras = remember(shelfItems, selectedShelf) {
+        if (selectedShelf != "Vintage 18+") emptyList()
+        else shelfItems.mapNotNull { vintageEraLabel(it.year) }.distinct().sorted()
+    }
     val categories = remember(shelfItems, selectedShelf) {
-        val available = shelfItems.map { it.category }.filter { category ->
-            category.isNotBlank() && category != "متنوع" &&
-                category != VINTAGE_MATURE_CATEGORY &&
-                !category.contains("18+") &&
-                !category.contains("lesbian", ignoreCase = true) &&
-                !category.contains("sapphic", ignoreCase = true) &&
-                !category.contains("wlw", ignoreCase = true)
+        when (selectedShelf) {
+            "Vintage 18+" -> vintageEras
+            "القسم الخاص" -> shelfItems.map { it.category }
+                .filter { it.isNotBlank() && it != "متنوع" }
+                .distinct().sorted()
+            else -> {
+                val available = shelfItems.map { it.category }.filter { category ->
+                    category.isNotBlank() && category != "متنوع" &&
+                        category != VINTAGE_MATURE_CATEGORY &&
+                        !category.contains("18+") &&
+                        !category.contains("lesbian", ignoreCase = true) &&
+                        !category.contains("sapphic", ignoreCase = true) &&
+                        !category.contains("wlw", ignoreCase = true)
+                }
+                (cinematicSections + available).distinct().sorted()
+            }
         }
-        (cinematicSections + available).distinct().sorted()
     }
     val statusSnapshot = playbackStatuses.toMap()
     val statusCounts = Triple(
@@ -2621,8 +2640,11 @@ private fun CatalogSection(
             (typeFilter == "أفلام" && item.contentType == "فيلم") ||
             (typeFilter == "مسلسلات" && item.contentType == "مسلسل")
         val categoryOk = categoryFilter == "كل التصنيفات" ||
-            (categoryFilter in cinematicSections && matchesCinematicSection(item, categoryFilter)) ||
-            item.category == categoryFilter
+            (selectedShelf == "Vintage 18+" && vintageEraLabel(item.year) == categoryFilter) ||
+            (selectedShelf == "القسم الخاص" && item.category == categoryFilter) ||
+            (selectedShelf !in listOf("Vintage 18+", "القسم الخاص") &&
+                categoryFilter in cinematicSections && matchesCinematicSection(item, categoryFilter)) ||
+            (selectedShelf !in listOf("Vintage 18+", "القسم الخاص") && item.category == categoryFilter)
         val countryOk = countryFilter == "كل الدول" || item.country == countryFilter
         val status = statusSnapshot[catalogKey(item)]
         val statusOk = statusFilter == "كل الحالات" ||
@@ -2818,7 +2840,7 @@ private fun CatalogSection(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (selectedShelf != "Vintage 18+") {
+                        if (categories.isNotEmpty()) {
                             Box(Modifier.weight(1.15f)) {
                                 OutlinedButton(
                                     onClick = { categoryMenuExpanded = true },
@@ -2834,7 +2856,11 @@ private fun CatalogSection(
                                         onClick = { categoryFilter = "كل التصنيفات"; categoryMenuExpanded = false; page = 0 }
                                     )
                                     categories.forEach { category ->
-                                        val count = shelfItems.count { matchesCinematicSection(it, category) }
+                                        val count = when (selectedShelf) {
+                                            "Vintage 18+" -> shelfItems.count { vintageEraLabel(it.year) == category }
+                                            "القسم الخاص" -> shelfItems.count { it.category == category }
+                                            else -> shelfItems.count { matchesCinematicSection(it, category) }
+                                        }
                                         DropdownMenuItem(
                                             text = { Text(category + " (" + count + ")", fontSize = 12.sp) },
                                             onClick = { categoryFilter = category; categoryMenuExpanded = false; page = 0 }
