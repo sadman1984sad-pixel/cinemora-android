@@ -583,7 +583,7 @@ fun CinemoraPlayerScreen(
         var lastPositionMs = -1L
 
         try {
-            speechSubtitleStatus = "جارٍ تجهيز نموذج التعرف على الكلام..."
+            speechSubtitleStatus = "جارٍ تجهيز نموذج التعرف متعدد اللغات (حوالي 142 ميغابايت)..."
             val modelFile = ensureWhisperTinyModel(context) { downloaded, total ->
                 withContext(Dispatchers.Main) {
                     speechModelProgress = if (total > 0L) {
@@ -614,20 +614,23 @@ fun CinemoraPlayerScreen(
                     playbackSpeechCapture.packets.receive()
                 } ?: continue
 
-                val formatChanged = sampleRateHz != packet.sampleRateHz ||
-                    chunkDurationBytes == 0
+                val formatChanged = chunkDurationBytes == 0
                 val positionJump = lastPositionMs >= 0L &&
                     (packet.positionMs < lastPositionMs - 800L ||
                      packet.positionMs > lastPositionMs + 1800L)
                 if (formatChanged || positionJump) {
                     sampleBuffer.reset()
                     chunkStartMs = packet.positionMs
-                    sampleRateHz = packet.sampleRateHz
+                    sampleRateHz = 16000
                     chunkDurationBytes = sampleRateHz * 2 * 5
                 }
                 lastPositionMs = packet.positionMs
 
-                val monoPcm = convertPlaybackPcmToMono16(packet)
+                val monoPcm = resampleMonoPcm16(
+                    convertPlaybackPcmToMono16(packet),
+                    packet.sampleRateHz,
+                    16000
+                )
                 if (monoPcm.isEmpty()) continue
                 if (chunkStartMs < 0L) chunkStartMs = packet.positionMs
                 sampleBuffer.write(monoPcm)
