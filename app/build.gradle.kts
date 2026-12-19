@@ -19,6 +19,7 @@ android {
             // Keep the established package ID so existing local library data stays in the same app sandbox.
             applicationIdSuffix = ".preview068"
         }
+    }
     dynamicFeatures += setOf(":speechpack")
     buildFeatures { compose = true }
     compileOptions {
