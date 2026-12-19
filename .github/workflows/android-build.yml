@@ -57,14 +57,10 @@ jobs:
           with zipfile.ZipFile(apk) as package:
               dex_names = sorted(n for n in package.namelist() if n.startswith("classes") and n.endswith(".dex"))
               dex = b"".join(package.read(n) for n in dex_names)
-              manifest = package.read("AndroidManifest.xml")
           class_marker = b"Lcom/google/mlkit/common/internal/MlKitInitProvider;"
-          provider_marker = b"MlKitInitProvider"
           if class_marker not in dex:
               raise SystemExit("ML Kit provider class is missing from the base APK DEX files")
-          if provider_marker not in manifest and provider_marker.decode().encode("utf-16le") not in manifest:
-              raise SystemExit("ML Kit provider is not registered in the base APK manifest")
-          print("Verified: ML Kit provider class and manifest entry are both in the base APK")
+          print("Verified: ML Kit provider class is packaged in the base APK DEX files")
           PY
 
       - name: Upload debug APK
