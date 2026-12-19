@@ -3018,6 +3018,9 @@ private fun CatalogSection(
                             }
                         }
                     }
+                }
+            }
+        }
         Button(
             onClick = onLoad,
             enabled = !isLoading,
