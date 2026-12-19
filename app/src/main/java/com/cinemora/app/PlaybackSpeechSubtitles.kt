@@ -106,6 +106,36 @@ internal fun convertPlaybackPcmToMono16(packet: PlaybackPcmPacket): ByteArray {
     return output.array()
 }
 
+internal fun resampleMonoPcm16(
+    inputPcm16: ByteArray,
+    inputSampleRateHz: Int,
+    outputSampleRateHz: Int = 16000
+): ByteArray {
+    if (inputSampleRateHz <= 0 || outputSampleRateHz <= 0 || inputPcm16.size < 4) {
+        return ByteArray(0)
+    }
+    if (inputSampleRateHz == outputSampleRateHz) return inputPcm16
+    val inputSamples = inputPcm16.size / 2
+    val outputSamples = ((inputSamples.toDouble() * outputSampleRateHz) / inputSampleRateHz)
+        .roundToInt().coerceAtLeast(1)
+    val input = ByteBuffer.wrap(inputPcm16).order(ByteOrder.LITTLE_ENDIAN)
+    val samples = ShortArray(inputSamples) { input.short }
+    val output = ByteBuffer.allocate(outputSamples * 2).order(ByteOrder.LITTLE_ENDIAN)
+    val scale = inputSampleRateHz.toDouble() / outputSampleRateHz.toDouble()
+    repeat(outputSamples) { outputIndex ->
+        val sourcePosition = outputIndex * scale
+        val leftIndex = sourcePosition.toInt().coerceIn(0, inputSamples - 1)
+        val rightIndex = (leftIndex + 1).coerceAtMost(inputSamples - 1)
+        val fraction = sourcePosition - leftIndex
+        val left = samples[leftIndex].toDouble()
+        val right = samples[rightIndex].toDouble()
+        val interpolated = (left + (right - left) * fraction)
+            .roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+        output.putShort(interpolated.toShort())
+    }
+    return output.array()
+}
+
 internal fun writeMonoPcmWav(file: File, pcm16: ByteArray, sampleRateHz: Int) {
     require(sampleRateHz > 0) { "معدل عينات الصوت غير صالح." }
     require(pcm16.isNotEmpty()) { "لا توجد بيانات صوت كافية للتحويل." }
@@ -142,12 +172,12 @@ internal suspend fun ensureWhisperTinyModel(
     if (!modelDirectory.exists() && !modelDirectory.mkdirs()) {
         error("تعذر إنشاء مجلد نموذج الترجمة.")
     }
-    val modelFile = File(modelDirectory, "ggml-tiny.bin")
-    if (modelFile.exists() && modelFile.length() > 25L * 1024L * 1024L) return@withContext modelFile
+    val modelFile = File(modelDirectory, "ggml-base.bin")
+    if (modelFile.exists() && modelFile.length() > 100L * 1024L * 1024L) return@withContext modelFile
 
-    val partialFile = File(modelDirectory, "ggml-tiny.bin.download")
+    val partialFile = File(modelDirectory, "ggml-base.bin.download")
     val connection = (URL(
-        "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin?download=true"
+        "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin?download=true"
     ).openConnection() as HttpURLConnection).apply {
         connectTimeout = 30000
         readTimeout = 60000
@@ -174,7 +204,7 @@ internal suspend fun ensureWhisperTinyModel(
                 output.flush()
             }
         }
-        if (partialFile.length() < 25L * 1024L * 1024L) {
+        if (partialFile.length() < 100L * 1024L * 1024L) {
             error("حجم نموذج Whisper أقل من المتوقع؛ أُوقف التنزيل لحماية الملف.")
         }
         if (modelFile.exists()) modelFile.delete()
