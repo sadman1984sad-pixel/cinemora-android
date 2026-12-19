@@ -11,13 +11,8 @@ android {
         applicationId = "com.cinemora.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 23
-        versionName = "0.8.3"
-    }
-    buildTypes {
-        getByName("debug") {
-            applicationIdSuffix = ".preview068"
-        }
+        versionCode = 24
+        versionName = "0.8.4"
     }
     dynamicFeatures += setOf(":speechpack")
     buildFeatures { compose = true }
