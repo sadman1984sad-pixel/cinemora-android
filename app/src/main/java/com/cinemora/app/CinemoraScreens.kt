@@ -2423,7 +2423,7 @@ private fun CinemoraHomeScreen(
                         color = Gold, fontSize = 11.sp)
                 }
                 Surface(color = Color(0xFF29251E), shape = RoundedCornerShape(50.dp)) {
-                    Text("0.6.6 • تجربة", color = Gold, fontSize = 10.sp,
+                    Text("0.7.1 • معاينة", color = Gold, fontSize = 10.sp,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp))
                 }
             }
