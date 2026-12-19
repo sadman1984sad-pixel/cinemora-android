@@ -16,6 +16,12 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.roundToInt
 
+internal data class PlaybackSpeechCaption(
+    val startMs: Long,
+    val endMs: Long,
+    val text: String
+)
+
 internal data class PlaybackPcmPacket(
     val bytes: ByteArray,
     val positionMs: Long,
