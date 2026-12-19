@@ -2435,7 +2435,7 @@ private fun CinemoraHomeScreen(
                         color = Gold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Surface(color = Color(0xFF29251E), shape = RoundedCornerShape(50.dp)) {
-                    Text("0.8.0 • تجربة", color = Gold, fontSize = 10.sp,
+                    Text("CINEMATIC EDITION", color = Gold, fontSize = 9.sp,
                         modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp))
                 }
             }
@@ -2478,23 +2478,23 @@ private fun CinemoraHomeScreen(
             }
 
             Box(
-                Modifier.fillMaxWidth().height(158.dp).clip(RoundedCornerShape(24.dp))
+                Modifier.fillMaxWidth().height(196.dp).clip(RoundedCornerShape(22.dp))
                     .background(Brush.linearGradient(listOf(
                         Color(0xFF4A351C), Color(0xFF29212A), Color(0xFF11131A)
                     ))).padding(19.dp)
             ) {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("THE CINEMATIC SPACE", color = Gold, fontSize = 9.sp,
+                        Text("YOUR CINEMATIC SPACE", color = Gold, fontSize = 9.sp,
                             fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
                         Spacer(Modifier.weight(1f))
                         Text("✦  0.8", color = Color(0xFFE9D4AD), fontSize = 10.sp)
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("شاهد قصتك بلغتك", color = Ivory,
-                            fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold)
-                        Text("مكتبتك السينمائية • اختياراتك • ترجمتك الذكية", color = Gold,
-                            fontSize = 10.sp, letterSpacing = 0.15.sp)
+                        Text("عالمك السينمائي يبدأ هنا", color = Ivory,
+                            fontSize = 24.sp, lineHeight = 31.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("أفلام ومسلسلات مختارة • مكتبتك • ترجمة ذكية", color = Color(0xFFE8D4B1),
+                            fontSize = 11.sp, letterSpacing = 0.1.sp)
                     }
                 }
             }
@@ -3481,7 +3481,7 @@ private fun CinematicPosterCard(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Box(
-                Modifier.fillMaxWidth().height(165.dp).background(Color(0xFF252128))
+                Modifier.fillMaxWidth().height(218.dp).background(Color(0xFF252128))
             ) {
                 if (!entry.logoUrl.isNullOrBlank()) {
                     AsyncImage(
