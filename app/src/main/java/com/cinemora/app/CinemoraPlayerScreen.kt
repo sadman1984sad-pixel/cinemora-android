@@ -206,16 +206,18 @@ private fun CinemoraProviderWebSurface(
     onPageReady: () -> Unit,
     onError: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val latestOnPageReady by rememberUpdatedState(onPageReady)
     val latestOnError by rememberUpdatedState(onError)
     val webViewRef = remember { mutableStateOf<WebView?>(null) }
+    var rendererCrashed by remember(pageUrl) { mutableStateOf(false) }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(pageUrl) {
         onDispose {
             webViewRef.value?.let { webView ->
                 runCatching {
                     webView.stopLoading()
-                    webView.loadUrl("about:blank")
+                    (webView.parent as? android.view.ViewGroup)?.removeView(webView)
                     webView.destroy()
                 }
             }
@@ -223,55 +225,97 @@ private fun CinemoraProviderWebSurface(
         }
     }
 
-    AndroidView(
-        factory = { viewContext ->
-            WebView(viewContext).apply {
-                setBackgroundColor(android.graphics.Color.BLACK)
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.databaseEnabled = true
-                settings.mediaPlaybackRequiresUserGesture = false
-                settings.javaScriptCanOpenWindowsAutomatically = true
-                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                settings.setSupportZoom(false)
-                CookieManager.getInstance().setAcceptCookie(true)
-                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                webChromeClient = WebChromeClient()
-                webViewClient = object : WebViewClient() {
-                    override fun onPageFinished(view: WebView, url: String) {
-                        super.onPageFinished(view, url)
-                        latestOnPageReady()
-                    }
-
-                    override fun onReceivedError(
-                        view: WebView,
-                        request: android.webkit.WebResourceRequest,
-                        error: android.webkit.WebResourceError
-                    ) {
-                        super.onReceivedError(view, request, error)
-                        if (request.isForMainFrame) latestOnError(error.description.toString())
-                    }
-
-                    override fun onReceivedHttpError(
-                        view: WebView,
-                        request: android.webkit.WebResourceRequest,
-                        errorResponse: android.webkit.WebResourceResponse
-                    ) {
-                        super.onReceivedHttpError(view, request, errorResponse)
-                        if (request.isForMainFrame && errorResponse.statusCode >= 400) {
-                            latestOnError("HTTP " + errorResponse.statusCode)
+    if (rendererCrashed) {
+        Box(
+            modifier = modifier.background(Color.Black),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "تعذر عرض صفحة المنصة داخل المشغل.",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center
+                )
+                Button(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(pageUrl)))
+                        }.onFailure {
+                            latestOnError("تعذر فتح صفحة المنصة في المتصفح الخارجي.")
                         }
                     }
-                }
-                webViewRef.value = this
-                loadUrl(pageUrl)
+                ) { Text("فتح المنصة في المتصفح") }
             }
-        },
-        update = { webView ->
-            if (webViewRef.value !== webView) webViewRef.value = webView
-        },
-        modifier = modifier.background(Color.Black)
-    )
+        }
+    } else {
+        AndroidView(
+            factory = { viewContext ->
+                WebView(viewContext).apply {
+                    setBackgroundColor(android.graphics.Color.BLACK)
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.databaseEnabled = true
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    settings.javaScriptCanOpenWindowsAutomatically = true
+                    settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    settings.setSupportZoom(false)
+                    CookieManager.getInstance().setAcceptCookie(true)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                    webChromeClient = WebChromeClient()
+                    webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView, url: String) {
+                            super.onPageFinished(view, url)
+                            latestOnPageReady()
+                        }
+
+                        override fun onReceivedError(
+                            view: WebView,
+                            request: android.webkit.WebResourceRequest,
+                            error: android.webkit.WebResourceError
+                        ) {
+                            super.onReceivedError(view, request, error)
+                            if (request.isForMainFrame) latestOnError(error.description.toString())
+                        }
+
+                        override fun onReceivedHttpError(
+                            view: WebView,
+                            request: android.webkit.WebResourceRequest,
+                            errorResponse: android.webkit.WebResourceResponse
+                        ) {
+                            super.onReceivedHttpError(view, request, errorResponse)
+                            if (request.isForMainFrame && errorResponse.statusCode >= 400) {
+                                latestOnError("HTTP " + errorResponse.statusCode)
+                            }
+                        }
+
+                        override fun onRenderProcessGone(
+                            view: WebView,
+                            detail: android.webkit.RenderProcessGoneDetail
+                        ): Boolean {
+                            rendererCrashed = true
+                            latestOnError("توقف محرك عرض صفحة المنصة؛ يمكنك فتحها في المتصفح الخارجي.")
+                            webViewRef.value = null
+                            runCatching {
+                                (view.parent as? android.view.ViewGroup)?.removeView(view)
+                                view.destroy()
+                            }
+                            return true
+                        }
+                    }
+                    webViewRef.value = this
+                    loadUrl(pageUrl)
+                }
+            },
+            update = { webView ->
+                if (webViewRef.value !== webView) webViewRef.value = webView
+            },
+            modifier = modifier.background(Color.Black)
+        )
+    }
 }
 
 @Suppress("SetJavaScriptEnabled")
