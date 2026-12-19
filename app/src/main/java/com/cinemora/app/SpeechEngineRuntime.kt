@@ -53,4 +53,16 @@ internal object SpeechEngineRuntime {
     fun releaseModel(model: Any) {
         bridge().getMethod("releaseModel", Any::class.java).invoke(null, model)
     }
+
+    fun identifyLanguage(text: String): String =
+        bridge().getMethod("identifyLanguage", String::class.java)
+            .invoke(null, text) as String
+
+    fun translateToArabic(sourceLanguageTag: String, text: String): String =
+        bridge().getMethod("translateToArabic", String::class.java, String::class.java)
+            .invoke(null, sourceLanguageTag, text) as String
+
+    fun closeTranslation() {
+        bridge().getMethod("closeTranslation").invoke(null)
+    }
 }
