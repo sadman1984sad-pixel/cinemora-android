@@ -2873,9 +2873,33 @@ private fun CatalogSection(
                 )
                 Text("اختيارات مرتبة حسب ذوقك", color = Muted, fontSize = 10.sp)
             }
-            Surface(color = Color(0xFF29251E), shape = RoundedCornerShape(50.dp)) {
-                Text("CINEMORA", color = Gold, fontSize = 9.sp,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!showPrivateSection) {
+                    TextButton(
+                        onClick = {
+                            enteredPrivatePin = ""
+                            privatePinError = null
+                            showPrivateGate = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 5.dp)
+                    ) {
+                        Text("خاص 🔒", color = Gold, fontSize = 10.sp)
+                    }
+                } else {
+                    TextButton(
+                        onClick = {
+                            showPrivateSection = false
+                            onShelfSelected("المكتبة")
+                        },
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 5.dp)
+                    ) {
+                        Text("قفل الخاص", color = Muted, fontSize = 10.sp)
+                    }
+                }
+                Surface(color = Color(0xFF29251E), shape = RoundedCornerShape(50.dp)) {
+                    Text("CINEMORA", color = Gold, fontSize = 9.sp,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+                }
             }
         }
         if (selectedShelf in primaryShelves) {
