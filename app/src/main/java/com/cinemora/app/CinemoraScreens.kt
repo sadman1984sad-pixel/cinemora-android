@@ -2701,7 +2701,6 @@ private fun CatalogSection(
     var categoryMenuExpanded by remember { mutableStateOf(false) }
     var countryMenuExpanded by remember { mutableStateOf(false) }
     var statusMenuExpanded by remember { mutableStateOf(false) }
-    var moreMenuExpanded by remember { mutableStateOf(false) }
     var showPrivateGate by rememberSaveable { mutableStateOf(false) }
     var enteredPrivatePin by rememberSaveable { mutableStateOf("") }
     var privatePinError by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2879,124 +2878,6 @@ private fun CatalogSection(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
             }
         }
-        if (selectedShelf in primaryShelves) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box {
-                    TextButton(
-                        onClick = { moreMenuExpanded = true },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                    ) {
-                        Text("المزيد  ▾", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    DropdownMenu(
-                        expanded = moreMenuExpanded,
-                        onDismissRequest = { moreMenuExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("التلفزيون") },
-                            onClick = {
-                                onShelfSelected("القنوات")
-                                page = 0
-                                moreMenuExpanded = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("إدارة قوائم M3U") },
-                            onClick = {
-                                onShelfSelected("إدارة M3U")
-                                page = 0
-                                moreMenuExpanded = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("المجموعات الخاصة  ›") },
-                            onClick = {
-                                onShelfSelected("Vintage 18+")
-                                page = 0
-                                moreMenuExpanded = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("وصل حديثاً") },
-                            onClick = {
-                                onShelfSelected("القائمة الجديدة")
-                                page = 0
-                                moreMenuExpanded = false
-                            }
-                        )
-                        if (!showPrivateSection) {
-                            DropdownMenuItem(
-                                text = { Text("المكتبة الخاصة  🔒") },
-                                onClick = {
-                                    enteredPrivatePin = ""
-                                    privatePinError = null
-                                    showPrivateGate = true
-                                    moreMenuExpanded = false
-                                }
-                            )
-                        } else {
-                            DropdownMenuItem(
-                                text = { Text("قفل المكتبة الخاصة") },
-                                onClick = {
-                                    showPrivateSection = false
-                                    if (selectedShelf == "القسم الخاص") onShelfSelected("المكتبة")
-                                    moreMenuExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
-                ScrollableTabRow(
-                    selectedTabIndex = primaryShelves.indexOf(selectedShelf),
-                    modifier = Modifier.weight(1f),
-                    containerColor = Ink,
-                    contentColor = Gold,
-                    edgePadding = 2.dp
-                ) {
-                    primaryShelves.forEach { tab ->
-                        Tab(
-                            selected = selectedShelf == tab,
-                            onClick = {
-                                onShelfSelected(tab)
-                                page = 0
-                                typeFilter = when (tab) {
-                                    "الأفلام", "Vintage 18+" -> "أفلام"
-                                    "المسلسلات" -> "مسلسلات"
-                                    else -> "الكل"
-                                }
-                            },
-                            text = { Text(tab, fontSize = 12.sp, maxLines = 1) }
-                        )
-                    }
-                }
-            }
-        } else {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        when (selectedShelf) {
-                            "القنوات" -> "التلفزيون"
-                            "القائمة الجديدة" -> "وصل حديثاً"
-                            "إدارة M3U" -> "إدارة قوائم M3U"
-                            "القسم الخاص" -> "المكتبة الخاصة"
-                            else -> selectedShelf
-                        },
-                        color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold
-                    )
-                    Text("مساحة مستقلة لإدارة هذا القسم.", color = Muted, fontSize = 10.sp)
-                }
-                TextButton(onClick = { onShelfSelected("المكتبة"); page = 0 }) {
-                    Text("العودة للمكتبة", color = Gold, fontSize = 11.sp)
-                }
-            }
-        }
-
         if (selectedShelf in primaryShelves) {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
