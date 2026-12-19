@@ -51,12 +51,6 @@ import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import com.google.android.gms.tasks.Tasks
-import com.google.mlkit.nl.languageid.LanguageIdentification
-import com.google.mlkit.common.model.DownloadConditions
-import com.google.mlkit.nl.translate.TranslateLanguage
-import com.google.mlkit.nl.translate.Translation
-import com.google.mlkit.nl.translate.TranslatorOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
@@ -483,10 +477,6 @@ fun CinemoraPlayerScreen(
     var speechModelProgress by remember { mutableFloatStateOf(0f) }
     val speechCaptions = remember(title) { mutableStateListOf<PlaybackSpeechCaption>() }
     var displayedSpeechCaption by remember(title) { mutableStateOf("") }
-    val languageIdentifier = remember(context) { LanguageIdentification.getClient() }
-    DisposableEffect(languageIdentifier) {
-        onDispose { languageIdentifier.close() }
-    }
     val currentSpeechSubtitleMode by rememberUpdatedState(smartSubtitleMode)
     val speechSubtitlesEnabled = smartSubtitleMode != "off"
 
@@ -572,8 +562,6 @@ fun CinemoraPlayerScreen(
         }
 
         var whisperModel: Any? = null
-        val translators = mutableMapOf<String, com.google.mlkit.nl.translate.Translator>()
-        val downloadedTranslationModels = mutableSetOf<String>()
         val sampleBuffer = ByteArrayOutputStream()
         var chunkStartMs = -1L
         var sampleRateHz = 0
@@ -668,38 +656,15 @@ fun CinemoraPlayerScreen(
 
                         val segments = transcript.filter { it.text.isNotBlank() }
                         var translationLanguage: String? = null
-                        var translator: com.google.mlkit.nl.translate.Translator? = null
                         if (currentSpeechSubtitleMode == "ar" && segments.isNotEmpty()) {
                             speechSubtitleStatus = "جارٍ تحديد لغة الحوار وترجمة السطور إلى العربية..."
                             val wholeChunkText = segments.joinToString(" ") { it.text }.take(1200)
                             val detectedTag = withContext(Dispatchers.IO) {
-                                Tasks.await(languageIdentifier.identifyLanguage(wholeChunkText))
+                                SpeechEngineRuntime.identifyLanguage(wholeChunkText)
                             }
-                            translationLanguage = TranslateLanguage.fromLanguageTag(detectedTag)
-                            if (translationLanguage != null && translationLanguage != TranslateLanguage.ARABIC) {
-                                translator = translators.getOrPut(translationLanguage!!) {
-                                    Translation.getClient(
-                                        TranslatorOptions.Builder()
-                                            .setSourceLanguage(translationLanguage!!)
-                                            .setTargetLanguage(TranslateLanguage.ARABIC)
-                                            .build()
-                                    )
-                                }
-                                if (downloadedTranslationModels.add(translationLanguage!!)) {
-                                    try {
-                                        withContext(Dispatchers.IO) {
-                                            Tasks.await(
-                                                translator!!.downloadModelIfNeeded(
-                                                    DownloadConditions.Builder().build()
-                                                )
-                                            )
-                                        }
-                                    } catch (_: Exception) {
-                                        downloadedTranslationModels.remove(translationLanguage!!)
-                                        translator = null
-                                        speechSubtitleStatus = "تعذر تنزيل نموذج الترجمة العربية حالياً؛ سأعرض الكلام بلغته الأصلية."
-                                    }
-                                }
+                            translationLanguage = detectedTag.takeIf { it != "und" }
+                            if (translationLanguage != null && translationLanguage != "ar") {
+                                speechSubtitleStatus = "جارٍ تجهيز نموذج الترجمة العربية..."
                             } else if (detectedTag == "und") {
                                 speechSubtitleStatus = "لم يتم التعرف على لغة الحوار بدقة؛ تظهر هذه الجمل بلغتها الأصلية."
                             }
@@ -710,14 +675,18 @@ fun CinemoraPlayerScreen(
                             if (originalText.isBlank()) continue
                             val displayText = if (
                                 currentSpeechSubtitleMode == "ar" &&
-                                translator != null &&
-                                translationLanguage != null
+                                translationLanguage != null &&
+                                translationLanguage != "ar"
                             ) {
                                 try {
                                     withContext(Dispatchers.IO) {
-                                        Tasks.await(translator!!.translate(originalText))
+                                        SpeechEngineRuntime.translateToArabic(
+                                            translationLanguage!!,
+                                            originalText
+                                        )
                                     }
                                 } catch (_: Exception) {
+                                    speechSubtitleStatus = "تعذر تنزيل نموذج الترجمة العربية حالياً؛ سأعرض الكلام بلغته الأصلية."
                                     originalText
                                 }
                             } else originalText
@@ -753,7 +722,7 @@ fun CinemoraPlayerScreen(
         } finally {
             playbackSpeechCapture.enabled = false
             playbackSpeechCapture.clearPending()
-            translators.values.forEach { runCatching { it.close() } }
+            SpeechEngineRuntime.closeTranslation()
             whisperModel?.let { runCatching { SpeechEngineRuntime.releaseModel(it) } }
             if (currentSpeechSubtitleMode == "off") {
                 speechSubtitleStatus = "الترجمة الذكية متوقفة."
