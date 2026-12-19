@@ -722,7 +722,7 @@ fun CinemoraPlayerScreen(
         } finally {
             playbackSpeechCapture.enabled = false
             playbackSpeechCapture.clearPending()
-            SpeechEngineRuntime.closeTranslation()
+            runCatching { SpeechEngineRuntime.closeTranslation() }
             whisperModel?.let { runCatching { SpeechEngineRuntime.releaseModel(it) } }
             if (currentSpeechSubtitleMode == "off") {
                 speechSubtitleStatus = "الترجمة الذكية متوقفة."
