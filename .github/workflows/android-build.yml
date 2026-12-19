@@ -6,11 +6,13 @@ on:
       - main
       - "foundation/**"
       - "feature/**"
+      - "fix/**"
   pull_request:
     branches:
       - main
       - "foundation/**"
       - "feature/**"
+      - "fix/**"
 
 permissions:
   contents: read
