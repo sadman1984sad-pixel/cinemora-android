@@ -93,7 +93,19 @@ private fun extractSupportedProviderPage(rawUrl: String?): String? {
         host == "pluto.tv" || host.endsWith(".pluto.tv") ||
         host == "filmzie.com" || host.endsWith(".filmzie.com") ||
         host == "vimeo.com" || host.endsWith(".vimeo.com") ||
-        host == "dailymotion.com" || host.endsWith(".dailymotion.com")
+        host == "dailymotion.com" || host.endsWith(".dailymotion.com") ||
+        host == "abema.tv" || host.endsWith(".abema.tv") ||
+        host == "viki.com" || host.endsWith(".viki.com") ||
+        host == "iq.com" || host.endsWith(".iq.com") ||
+        host == "wetv.vip" || host.endsWith(".wetv.vip") ||
+        host == "mgtv.com" || host.endsWith(".mgtv.com") ||
+        host == "arte.tv" || host.endsWith(".arte.tv") ||
+        host == "electricnow.tv" || host.endsWith(".electricnow.tv") ||
+        host == "kanopy.com" || host.endsWith(".kanopy.com") ||
+        host == "hoopladigital.com" || host.endsWith(".hoopladigital.com") ||
+        host == "primevideo.com" || host.endsWith(".primevideo.com") ||
+        host == "sbs.com.au" || host.endsWith(".sbs.com.au") ||
+        host == "justwatch.com" || host.endsWith(".justwatch.com")
     val pageLike = path.isBlank() || listOf(
         "/watch", "/movie", "/film", "/video", "/title", "/play",
         "/details", "/on-demand", "/watch-films", "/watch-short-films"
@@ -119,6 +131,19 @@ private fun providerDisplayName(rawUrl: String?): String {
         host == "lesflicks.com" || host.endsWith(".lesflicks.com") -> "Lesflicks"
         host == "tellofilms.com" || host.endsWith(".tellofilms.com") -> "Tello Films"
         host == "revry.tv" || host.endsWith(".revry.tv") -> "Revry"
+        host == "abema.tv" || host.endsWith(".abema.tv") -> "ABEMA"
+        host == "viki.com" || host.endsWith(".viki.com") -> "Viki"
+        host == "iq.com" || host.endsWith(".iq.com") -> "iQIYI"
+        host == "wetv.vip" || host.endsWith(".wetv.vip") -> "WeTV"
+        host == "mgtv.com" || host.endsWith(".mgtv.com") -> "Mango TV"
+        host == "arte.tv" || host.endsWith(".arte.tv") -> "ARTE"
+        host == "electricnow.tv" || host.endsWith(".electricnow.tv") -> "ElectricNOW"
+        host == "tubitv.com" || host.endsWith(".tubitv.com") -> "Tubi"
+        host == "kanopy.com" || host.endsWith(".kanopy.com") -> "Kanopy"
+        host == "hoopladigital.com" || host.endsWith(".hoopladigital.com") -> "Hoopla"
+        host == "primevideo.com" || host.endsWith(".primevideo.com") -> "Prime Video"
+        host == "sbs.com.au" || host.endsWith(".sbs.com.au") -> "SBS On Demand"
+        host == "justwatch.com" || host.endsWith(".justwatch.com") -> "JustWatch"
         else -> "المنصة الأصلية"
     }
 }
