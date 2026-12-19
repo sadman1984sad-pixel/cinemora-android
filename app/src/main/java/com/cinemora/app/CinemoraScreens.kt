@@ -2414,12 +2414,15 @@ private fun CinemoraHomeScreen(
     onPlayCatalog: (CatalogEntry) -> Unit
 ) {
     var showDirectTester by rememberSaveable { mutableStateOf(false) }
+    var selectedShelf by rememberSaveable { mutableStateOf("المكتبة") }
+    var moreMenuExpanded by remember { mutableStateOf(false) }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        Column(
-            Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp).padding(top = 18.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
+        Column(Modifier.fillMaxSize().background(Ink)) {
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp).padding(top = 18.dp, bottom = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("CINEMORA", color = Gold, fontSize = 27.sp,
@@ -2432,7 +2435,7 @@ private fun CinemoraHomeScreen(
                         color = Gold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Surface(color = Color(0xFF29251E), shape = RoundedCornerShape(50.dp)) {
-                    Text("0.8.0 • تجربة", color = Gold, fontSize = 10.sp,
+                    Text("CINEMATIC EDITION", color = Gold, fontSize = 9.sp,
                         modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp))
                 }
             }
@@ -2475,28 +2478,30 @@ private fun CinemoraHomeScreen(
             }
 
             Box(
-                Modifier.fillMaxWidth().height(158.dp).clip(RoundedCornerShape(24.dp))
+                Modifier.fillMaxWidth().height(196.dp).clip(RoundedCornerShape(22.dp))
                     .background(Brush.linearGradient(listOf(
                         Color(0xFF4A351C), Color(0xFF29212A), Color(0xFF11131A)
                     ))).padding(19.dp)
             ) {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("THE CINEMATIC SPACE", color = Gold, fontSize = 9.sp,
+                        Text("YOUR CINEMATIC SPACE", color = Gold, fontSize = 9.sp,
                             fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
                         Spacer(Modifier.weight(1f))
                         Text("✦  0.8", color = Color(0xFFE9D4AD), fontSize = 10.sp)
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("شاهد قصتك بلغتك", color = Ivory,
-                            fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold)
-                        Text("مكتبتك السينمائية • اختياراتك • ترجمتك الذكية", color = Gold,
-                            fontSize = 10.sp, letterSpacing = 0.15.sp)
+                        Text("عالمك السينمائي يبدأ هنا", color = Ivory,
+                            fontSize = 24.sp, lineHeight = 31.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("أفلام ومسلسلات مختارة • مكتبتك • ترجمة ذكية", color = Color(0xFFE8D4B1),
+                            fontSize = 11.sp, letterSpacing = 0.1.sp)
                     }
                 }
             }
 
             CatalogSection(
+                selectedShelf = selectedShelf,
+                onShelfSelected = { selectedShelf = it },
                 items = catalogItems,
                 newItems = newCatalogItems,
                 channels = channelItems,
@@ -2530,6 +2535,72 @@ private fun CinemoraHomeScreen(
             Text("CINEMORA  •  MADE FOR THE BIG MOMENTS", color = Color(0xFF77746E),
                 fontSize = 9.sp, letterSpacing = 1.1.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth())
+            }
+            NavigationBar(
+                containerColor = Panel,
+                contentColor = Gold,
+                tonalElevation = 0.dp
+            ) {
+                val navItems = listOf(
+                    Triple("الرئيسية", "⌂", "المكتبة"),
+                    Triple("الأفلام", "▣", "الأفلام"),
+                    Triple("المسلسلات", "▤", "المسلسلات"),
+                    Triple("مكتبتي", "♡", "مكتبتي")
+                )
+                navItems.forEach { (label, glyph, destination) ->
+                    NavigationBarItem(
+                        selected = selectedShelf == destination ||
+                            (destination == "المكتبة" && selectedShelf == "المكتبة"),
+                        onClick = { selectedShelf = destination },
+                        icon = { Text(glyph, fontSize = 19.sp, fontWeight = FontWeight.Bold) },
+                        label = { Text(label, fontSize = 10.sp, maxLines = 1) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Gold,
+                            selectedTextColor = Gold,
+                            indicatorColor = Color(0xFF332A1D),
+                            unselectedIconColor = Muted,
+                            unselectedTextColor = Muted
+                        )
+                    )
+                }
+                NavigationBarItem(
+                    selected = moreMenuExpanded || selectedShelf in
+                        listOf("القنوات", "إدارة M3U", "Vintage 18+", "القائمة الجديدة", "القسم الخاص"),
+                    onClick = { moreMenuExpanded = true },
+                    icon = {
+                        Box {
+                            Text("⋯", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            DropdownMenu(
+                                expanded = moreMenuExpanded,
+                                onDismissRequest = { moreMenuExpanded = false }
+                            ) {
+                                listOf(
+                                    "التلفزيون" to "القنوات",
+                                    "إدارة قوائم M3U" to "إدارة M3U",
+                                    "Vintage" to "Vintage 18+",
+                                    "وصل حديثاً" to "القائمة الجديدة"
+                                ).forEach { (label, destination) ->
+                                    DropdownMenuItem(
+                                        text = { Text(label) },
+                                        onClick = {
+                                            selectedShelf = destination
+                                            moreMenuExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    label = { Text("المزيد", fontSize = 10.sp) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = Gold,
+                        selectedTextColor = Gold,
+                        indicatorColor = Color(0xFF332A1D),
+                        unselectedIconColor = Muted,
+                        unselectedTextColor = Muted
+                    )
+                )
+            }
         }
     }
 }
@@ -2588,6 +2659,8 @@ private fun matchesSeriesSection(entry: CatalogEntry, section: String): Boolean 
 
 @Composable
 private fun CatalogSection(
+    selectedShelf: String,
+    onShelfSelected: (String) -> Unit,
     items: List<CatalogEntry>,
     newItems: List<CatalogEntry>,
     channels: List<CatalogEntry>,
@@ -2617,8 +2690,8 @@ private fun CatalogSection(
     exportMessage: String?,
     onPlay: (CatalogEntry) -> Unit
 ) {
-    var selectedShelf by rememberSaveable { mutableStateOf("المكتبة") }
     var query by rememberSaveable { mutableStateOf("") }
+    var filtersExpanded by rememberSaveable { mutableStateOf(false) }
     var typeFilter by rememberSaveable { mutableStateOf("الكل") }
     var categoryFilter by rememberSaveable { mutableStateOf("كل التصنيفات") }
     var statusFilter by rememberSaveable { mutableStateOf("كل الحالات") }
@@ -2631,7 +2704,6 @@ private fun CatalogSection(
     var categoryMenuExpanded by remember { mutableStateOf(false) }
     var countryMenuExpanded by remember { mutableStateOf(false) }
     var statusMenuExpanded by remember { mutableStateOf(false) }
-    var moreMenuExpanded by remember { mutableStateOf(false) }
     var showPrivateGate by rememberSaveable { mutableStateOf(false) }
     var enteredPrivatePin by rememberSaveable { mutableStateOf("") }
     var privatePinError by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2640,7 +2712,7 @@ private fun CatalogSection(
     LaunchedEffect(showPrivateSection) {
         // A restored tab selection must never reopen the private shelf without its PIN.
         if (!showPrivateSection && selectedShelf == "القسم الخاص") {
-            selectedShelf = "المكتبة"
+            onShelfSelected("المكتبة")
             page = 0
         }
     }
@@ -2648,7 +2720,7 @@ private fun CatalogSection(
     LaunchedEffect(Unit) {
         // Never restore the hidden Vintage shelf as the app's landing screen.
         if (selectedShelf == "Vintage 18+") {
-            selectedShelf = "المكتبة"
+            onShelfSelected("المكتبة")
             page = 0
         }
     }
@@ -2781,126 +2853,58 @@ private fun CatalogSection(
         page = 0
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        val primaryShelves = listOf("المكتبة", "الأفلام", "المسلسلات")
-        if (selectedShelf in primaryShelves) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box {
-                    TextButton(
-                        onClick = { moreMenuExpanded = true },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                    ) {
-                        Text("المزيد  ▾", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    DropdownMenu(
-                        expanded = moreMenuExpanded,
-                        onDismissRequest = { moreMenuExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("التلفزيون") },
-                            onClick = {
-                                selectedShelf = "القنوات"
-                                page = 0
-                                moreMenuExpanded = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("إدارة قوائم M3U") },
-                            onClick = {
-                                selectedShelf = "إدارة M3U"
-                                page = 0
-                                moreMenuExpanded = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("المجموعات الخاصة  ›") },
-                            onClick = {
-                                selectedShelf = "Vintage 18+"
-                                page = 0
-                                moreMenuExpanded = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("وصل حديثاً") },
-                            onClick = {
-                                selectedShelf = "القائمة الجديدة"
-                                page = 0
-                                moreMenuExpanded = false
-                            }
-                        )
-                        if (!showPrivateSection) {
-                            DropdownMenuItem(
-                                text = { Text("المكتبة الخاصة  🔒") },
-                                onClick = {
-                                    enteredPrivatePin = ""
-                                    privatePinError = null
-                                    showPrivateGate = true
-                                    moreMenuExpanded = false
-                                }
-                            )
-                        } else {
-                            DropdownMenuItem(
-                                text = { Text("قفل المكتبة الخاصة") },
-                                onClick = {
-                                    showPrivateSection = false
-                                    if (selectedShelf == "القسم الخاص") selectedShelf = "المكتبة"
-                                    moreMenuExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
-                ScrollableTabRow(
-                    selectedTabIndex = primaryShelves.indexOf(selectedShelf),
-                    modifier = Modifier.weight(1f),
-                    containerColor = Ink,
-                    contentColor = Gold,
-                    edgePadding = 2.dp
-                ) {
-                    primaryShelves.forEach { tab ->
-                        Tab(
-                            selected = selectedShelf == tab,
-                            onClick = {
-                                selectedShelf = tab
-                                page = 0
-                                typeFilter = when (tab) {
-                                    "الأفلام", "Vintage 18+" -> "أفلام"
-                                    "المسلسلات" -> "مسلسلات"
-                                    else -> "الكل"
-                                }
-                            },
-                            text = { Text(tab, fontSize = 12.sp, maxLines = 1) }
-                        )
-                    }
-                }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val primaryShelves = listOf("المكتبة", "مكتبتي", "الأفلام", "المسلسلات")
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    when (selectedShelf) {
+                        "القنوات" -> "تلفزيون سينيمورا"
+                        "القائمة الجديدة" -> "وصل حديثاً"
+                        "إدارة M3U" -> "إدارة قوائم M3U"
+                        "القسم الخاص" -> "المكتبة الخاصة"
+                        "Vintage 18+" -> "سينما Vintage"
+                        "الأفلام" -> "اكتشف الأفلام"
+                        "المسلسلات" -> "المسلسلات"
+                        "مكتبتي" -> "مكتبتي"
+                        else -> "اكتشف عالم السينما"
+                    },
+                    color = Ivory, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold
+                )
+                Text("اختيارات مرتبة حسب ذوقك", color = Muted, fontSize = 10.sp)
             }
-        } else {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        when (selectedShelf) {
-                            "القنوات" -> "التلفزيون"
-                            "القائمة الجديدة" -> "وصل حديثاً"
-                            "إدارة M3U" -> "إدارة قوائم M3U"
-                            "القسم الخاص" -> "المكتبة الخاصة"
-                            else -> selectedShelf
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!showPrivateSection) {
+                    TextButton(
+                        onClick = {
+                            enteredPrivatePin = ""
+                            privatePinError = null
+                            showPrivateGate = true
                         },
-                        color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold
-                    )
-                    Text("مساحة مستقلة لإدارة هذا القسم.", color = Muted, fontSize = 10.sp)
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 5.dp)
+                    ) {
+                        Text("خاص 🔒", color = Gold, fontSize = 10.sp)
+                    }
+                } else {
+                    TextButton(
+                        onClick = {
+                            showPrivateSection = false
+                            onShelfSelected("المكتبة")
+                        },
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 5.dp)
+                    ) {
+                        Text("قفل الخاص", color = Muted, fontSize = 10.sp)
+                    }
                 }
-                TextButton(onClick = { selectedShelf = "المكتبة"; page = 0 }) {
-                    Text("العودة للمكتبة", color = Gold, fontSize = 11.sp)
+                Surface(color = Color(0xFF29251E), shape = RoundedCornerShape(50.dp)) {
+                    Text("CINEMORA", color = Gold, fontSize = 9.sp,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
                 }
             }
         }
-
         if (selectedShelf in primaryShelves) {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -2924,7 +2928,7 @@ private fun CatalogSection(
         }
 
         if (selectedShelf == "الأفلام" || selectedShelf == "المكتبة" ||
-            selectedShelf == "المسلسلات" || selectedShelf == "Vintage 18+" ||
+            selectedShelf == "المسلسلات" || selectedShelf == "مكتبتي" || selectedShelf == "Vintage 18+" ||
             selectedShelf == "القسم الخاص" || selectedShelf == "القنوات" ||
             selectedShelf == "القائمة الجديدة") {
             Card(
@@ -2957,6 +2961,21 @@ private fun CatalogSection(
                         ),
                         shape = RoundedCornerShape(12.dp)
                     )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = { filtersExpanded = !filtersExpanded },
+                            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                if (filtersExpanded) "إخفاء الفلاتر  ▴" else "تصفية حسب البلد والسنة والنوع  ▾",
+                                color = Gold, fontSize = 11.sp
+                            )
+                        }
+                    }
+                    if (filtersExpanded) {
                     val availableCountries = shelfItems.mapNotNull {
                         it.country?.takeIf(String::isNotBlank)
                     }.distinct().sorted()
@@ -3030,6 +3049,7 @@ private fun CatalogSection(
                                 Text("مسح عوامل التصفية", color = Gold, fontSize = 11.sp)
                             }
                         }
+                    }
                     }
                 }
             }
@@ -3267,7 +3287,7 @@ private fun CatalogSection(
                             } else validLength && digestPin(enteredPrivatePin) == privatePinHash
                             if (accepted) {
                                 showPrivateSection = true
-                                selectedShelf = "القسم الخاص"
+                                onShelfSelected("القسم الخاص")
                                 page = 0
                                 showPrivateGate = false
                             } else {
@@ -3463,7 +3483,7 @@ private fun CinematicPosterCard(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Box(
-                Modifier.fillMaxWidth().height(165.dp).background(Color(0xFF252128))
+                Modifier.fillMaxWidth().height(218.dp).background(Color(0xFF252128))
             ) {
                 if (!entry.logoUrl.isNullOrBlank()) {
                     AsyncImage(
