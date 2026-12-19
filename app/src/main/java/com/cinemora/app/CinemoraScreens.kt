@@ -2,6 +2,7 @@ package com.cinemora.app
 
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.util.AtomicFile
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -58,6 +59,17 @@ private val Gold = Color(0xFFD8B77A)
 private val Ivory = Color(0xFFF3F0E9)
 private val Muted = Color(0xFFAAA7A0)
 private val Border = Color(0xFF34343B)
+
+// Preferences may outlive several app versions. Read them defensively so a
+// legacy value with a different type cannot crash the launcher during composition.
+private fun SharedPreferences.readStringSet(key: String): Set<String> =
+    runCatching { getStringSet(key, emptySet()).orEmpty().toSet() }.getOrDefault(emptySet())
+
+private fun SharedPreferences.readString(key: String): String =
+    runCatching { getString(key, "").orEmpty() }.getOrDefault("")
+
+private fun SharedPreferences.readLong(key: String): Long =
+    runCatching { getLong(key, 0L) }.getOrDefault(0L)
 
 private data class CatalogEntry(
     val title: String, val category: String, val contentType: String,
@@ -1909,14 +1921,14 @@ class CinemoraCatalogRefreshWorker(
         val context = applicationContext
         val statusPrefs = context.getSharedPreferences("cinemora-playback-status", Context.MODE_PRIVATE)
         val deletedKeys = context.getSharedPreferences("cinemora-deleted-catalog", Context.MODE_PRIVATE)
-            .getStringSet("keys", emptySet()).orEmpty()
+            .readStringSet("keys")
 
         val customUrls = context.getSharedPreferences("cinemora-custom-playlists", Context.MODE_PRIVATE)
-            .getStringSet("urls", emptySet()).orEmpty().toList()
+            .readStringSet("urls").toList()
         val channelUrls = context.getSharedPreferences("cinemora-channel-playlists", Context.MODE_PRIVATE)
-            .getStringSet("urls", emptySet()).orEmpty().toList()
+            .readStringSet("urls").toList()
         val matureUrls = context.getSharedPreferences("cinemora-private-playlists", Context.MODE_PRIVATE)
-            .getStringSet("urls", emptySet()).orEmpty().toList()
+            .readStringSet("urls").toList()
 
         val customSources = customUrls.distinct().mapIndexed { index, url ->
             val type = if (includes(url, "series", "shows", "مسلسلات")) "مسلسل" else "فيلم"
@@ -2004,23 +2016,23 @@ fun CinemoraRoot() {
         }
     }
     var customPlaylistUrls by remember(playlistPrefs) {
-        mutableStateOf(playlistPrefs.getStringSet("urls", emptySet()).orEmpty().toList())
+        mutableStateOf(playlistPrefs.readStringSet("urls").toList())
     }
     var channelPlaylistUrls by remember(channelPrefs) {
-        mutableStateOf(channelPrefs.getStringSet("urls", emptySet()).orEmpty().toList())
+        mutableStateOf(channelPrefs.readStringSet("urls").toList())
     }
     var adultPlaylistUrls by remember(adultPrefs) {
-        mutableStateOf(adultPrefs.getStringSet("urls", emptySet()).orEmpty().toList())
+        mutableStateOf(adultPrefs.readStringSet("urls").toList())
     }
     var adultPinHash by remember(privacyPrefs) {
-        mutableStateOf(privacyPrefs.getString("pin_hash", "").orEmpty())
+        mutableStateOf(privacyPrefs.readString("pin_hash"))
     }
     var newCatalogKeys by remember(newItemsPrefs) {
-        mutableStateOf(newItemsPrefs.getStringSet("keys", emptySet()).orEmpty())
+        mutableStateOf(newItemsPrefs.readStringSet("keys"))
     }
     var newCatalogItems by remember { mutableStateOf(emptyList<CatalogEntry>()) }
     var deletedCatalogKeys by remember(deletedPrefs) {
-        mutableStateOf(deletedPrefs.getStringSet("keys", emptySet()).orEmpty())
+        mutableStateOf(deletedPrefs.readStringSet("keys"))
     }
     var pendingExport by remember { mutableStateOf("") }
     var exportMessage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2125,7 +2137,7 @@ fun CinemoraRoot() {
                 .filterNot { deletionKey(it) in deletedCatalogKeys }
 
             val previousKeys = newItemsPrefs
-                .getStringSet("last_catalog_keys", emptySet()).orEmpty()
+                .readStringSet("last_catalog_keys")
             val justAddedKeys = merged.filter { catalogKey(it) !in previousKeys }.map(::catalogKey)
             val updatedNewKeys = (newCatalogKeys + justAddedKeys).toSet()
             val currentCatalogKeys = merged.map(::catalogKey).toMutableSet()
@@ -2240,8 +2252,10 @@ fun CinemoraRoot() {
             adultCatalog = cached.mature.filterNot { deletionKey(it) in deletedCatalogKeys }
             newCatalogItems = catalog.filter { catalogKey(it) in newCatalogKeys }
         }
-        scheduleCatalogRefresh(context)
-        val lastRefresh = statusPrefs.getLong("last_catalog_refresh", 0L)
+        // WorkManager is a background convenience; its initialization must not
+        // prevent the already-cached library screen from opening.
+        runCatching { scheduleCatalogRefresh(context) }
+        val lastRefresh = statusPrefs.readLong("last_catalog_refresh")
         val cacheMissing = cached == null || catalog.isEmpty()
         val refreshIsDue = System.currentTimeMillis() - lastRefresh >=
             CATALOG_REFRESH_INTERVAL_HOURS * 60L * 60L * 1000L
