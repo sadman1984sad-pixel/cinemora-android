@@ -11,8 +11,8 @@ android {
         applicationId = "com.cinemora.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 19
-        versionName = "0.6.9"
+        versionCode = 20
+        versionName = "0.7.1"
     }
     buildTypes {
         getByName("debug") {
