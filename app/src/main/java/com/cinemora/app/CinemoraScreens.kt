@@ -2414,6 +2414,7 @@ private fun CinemoraHomeScreen(
     onPlayCatalog: (CatalogEntry) -> Unit
 ) {
     var showDirectTester by rememberSaveable { mutableStateOf(false) }
+    var selectedShelf by rememberSaveable { mutableStateOf("المكتبة") }
     var moreMenuExpanded by remember { mutableStateOf(false) }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Column(Modifier.fillMaxSize().background(Ink)) {
@@ -2687,7 +2688,6 @@ private fun CatalogSection(
     exportMessage: String?,
     onPlay: (CatalogEntry) -> Unit
 ) {
-    var selectedShelf by rememberSaveable { mutableStateOf("المكتبة") }
     var query by rememberSaveable { mutableStateOf("") }
     var typeFilter by rememberSaveable { mutableStateOf("الكل") }
     var categoryFilter by rememberSaveable { mutableStateOf("كل التصنيفات") }
