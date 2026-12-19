@@ -2467,22 +2467,33 @@ private fun SmartFilmDiscoveryScreen(
                             deepLoading = true
                             deepMessage = "يجري البحث في فهارس الأرشيف المفتوح وقاعدة Wikidata…"
                             scope.launch {
-                                val found = withContext(Dispatchers.IO) {
-                                    val archiveJob = async {
-                                        runCatching { searchInternetArchiveFilms(term) }.getOrDefault(emptyList())
+                                try {
+                                    val found = kotlinx.coroutines.withTimeout(30000L) {
+                                        withContext(Dispatchers.IO) {
+                                            val archiveJob = async {
+                                                runCatching { searchInternetArchiveFilms(term) }
+                                                    .getOrDefault(emptyList())
+                                            }
+                                            val knowledgeJob = async {
+                                                runCatching { searchWikidataFilms(term) }
+                                                    .getOrDefault(emptyList())
+                                            }
+                                            (archiveJob.await() + knowledgeJob.await())
+                                                .distinctBy { it.pageUrl }.take(24)
+                                        }
                                     }
-                                    val knowledgeJob = async {
-                                        runCatching { searchWikidataFilms(term) }.getOrDefault(emptyList())
+                                    deepResults = found
+                                    deepMessage = if (found.isEmpty()) {
+                                        "لم نعثر على سجلات مطابقة في الفهارس المفتوحة. جرّب اسماً بديلاً أو استخدم محركات البحث المستقلة أدناه."
+                                    } else {
+                                        "اكتمل البحث متعدد المصادر: ${found.size} سجل. نتائج الأرشيف المرخّص فقط هي التي قد تتضمن تشغيلًا داخل CINEMORA."
                                     }
-                                    (archiveJob.await() + knowledgeJob.await())
-                                        .distinctBy { it.pageUrl }.take(24)
-                                }
-                                deepResults = found
-                                deepLoading = false
-                                deepMessage = if (found.isEmpty()) {
-                                    "لم نعثر على سجلات مطابقة في الفهارس المفتوحة. جرّب اسماً بديلاً أو استخدم محركات البحث المستقلة أدناه."
-                                } else {
-                                    "اكتمل البحث متعدد المصادر: ${found.size} سجل. نتائج الأرشيف المرخّص فقط هي التي قد تتضمن تشغيلًا داخل CINEMORA."
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    deepMessage = "تعذر إكمال البحث حالياً. تحقق من الاتصال ثم أعد المحاولة؛ بقيت مكتبتك المحلية دون تغيير."
+                                } finally {
+                                    deepLoading = false
                                 }
                             }
                         }
@@ -2825,7 +2836,19 @@ private fun deepScoutJson(url: String): org.json.JSONObject {
     try {
         val code = connection.responseCode
         if (code !in 200..299) error("HTTP $code")
-        val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+            val output = StringBuilder()
+            val buffer = CharArray(8192)
+            while (true) {
+                val count = reader.read(buffer)
+                if (count < 0) break
+                if (output.length + count > 2_000_000) {
+                    error("Discovery response exceeded the 2 MB safety limit")
+                }
+                output.append(buffer, 0, count)
+            }
+            output.toString()
+        }
         return org.json.JSONObject(body)
     } finally {
         connection.disconnect()
