@@ -70,7 +70,7 @@ jobs:
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb logcat -c
             adb shell am force-stop com.cinemora.app
-            adb shell am start -W -n com.cinemora.app.preview068/.MainActivity
+            adb shell monkey -p com.cinemora.app.preview068 1
             sleep 12
             if ! adb shell pidof com.cinemora.app.preview068 >/dev/null; then
               echo "CINEMORA process exited during startup. AndroidRuntime log follows:"
