@@ -71,22 +71,48 @@ jobs:
           if-no-files-found: error
 
       - name: Launch smoke test on Android emulator
-        timeout-minutes: 8
+        timeout-minutes: 15
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          force-avd-creation: true
+          emulator-boot-timeout: 600
+          emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim"
           disable-animations: true
           script: |
             set -euo pipefail
+            echo "Waiting for Android emulator..."
+            adb wait-for-device
+            for attempt in $(seq 1 90); do
+              booted="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+              if [ "$booted" = "1" ]; then
+                break
+              fi
+              sleep 2
+            done
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != "1" ]; then
+              echo "Android emulator did not finish booting."
+              adb devices -l || true
+              exit 1
+            fi
+            adb shell settings put global window_animation_scale 0 || true
+            adb shell settings put global transition_animation_scale 0 || true
+            adb shell settings put global animator_duration_scale 0 || true
+            echo "Installing CINEMORA..."
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb logcat -c
-            adb shell am force-stop com.cinemora.app
+            adb shell am force-stop com.cinemora.app.preview068 || true
             adb shell monkey -p com.cinemora.app.preview068 1
-            sleep 12
-            if ! adb shell pidof com.cinemora.app.preview068 >/dev/null; then
+            for attempt in $(seq 1 30); do
+              if adb shell pidof com.cinemora.app.preview068 >/dev/null 2>&1; then
+                break
+              fi
+              sleep 2
+            done
+            if ! adb shell pidof com.cinemora.app.preview068 >/dev/null 2>&1; then
               echo "CINEMORA process exited during startup. AndroidRuntime log follows:"
               adb logcat -d -t 2500 -s AndroidRuntime:E
               exit 1
@@ -101,4 +127,5 @@ jobs:
               adb logcat -d -t 2500 -s AndroidRuntime:E
               exit 1
             fi
+            echo "CINEMORA startup smoke test passed."
 
