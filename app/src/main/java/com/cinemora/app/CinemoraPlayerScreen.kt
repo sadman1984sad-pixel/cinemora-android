@@ -429,7 +429,7 @@ private fun smartSubtitlePreferenceKey(title: String, source: String, target: St
 private data class TimedSubtitleCue(val startMs: Long, val endMs: Long, val text: String)
 
 private fun parseTimedSubtitleCues(content: String): List<TimedSubtitleCue> {
-    val timestampPattern = Regex("""^\\s*((?:\\d{2}:)?\\d{2}:\\d{2}[,.]\\d{3})\\s+-->\\s+((?:\\d{2}:)?\\d{2}:\\d{2}[,.]\\d{3})""")
+    val timestampPattern = Regex("""^\s*((?:\d{2}:)?\d{2}:\d{2}[,.]\d{3})\s+-->\s+((?:\d{2}:)?\d{2}:\d{2}[,.]\d{3})""")
     fun timeToMillis(value: String): Long {
         val parts = value.replace(',', '.').split(':')
         val hour = if (parts.size == 3) parts[0].toLongOrNull() ?: 0L else 0L
@@ -439,8 +439,8 @@ private fun parseTimedSubtitleCues(content: String): List<TimedSubtitleCue> {
         val millis = secondsPart.getOrNull(1)?.padEnd(3, '0')?.take(3)?.toLongOrNull() ?: 0L
         return (((hour * 60L + minute) * 60L) + seconds) * 1000L + millis
     }
-    return content.removePrefix("\\uFEFF").replace("\\r\\n", "\\n").replace("\\r", "\\n")
-        .split(Regex("\\n[\\t ]*\\n"))
+    return content.removePrefix("\uFEFF").replace("\r\n", "\n").replace("\r", "\n")
+        .split(Regex("\n[\t ]*\n"))
         .mapNotNull { block ->
             val lines = block.lines()
             val index = lines.indexOfFirst { timestampPattern.containsMatchIn(it) }
