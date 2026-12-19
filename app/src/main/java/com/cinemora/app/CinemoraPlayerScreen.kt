@@ -54,6 +54,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import java.io.File
 import kotlinx.coroutines.flow.first
 import java.util.Locale
@@ -745,7 +746,7 @@ fun CinemoraPlayerScreen(
                     smartVoiceEngine.speak(
                         cues[cueIndex].text,
                         TextToSpeech.QUEUE_FLUSH,
-                        null,
+                        android.os.Bundle(),
                         "cinemora-smart-voice-$cueIndex"
                     )
                 }
