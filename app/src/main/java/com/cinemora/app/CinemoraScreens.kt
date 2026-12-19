@@ -2388,8 +2388,12 @@ private fun SmartFilmDiscoveryScreen(
     onPlay: (CatalogEntry) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
     var onlyPlayable by rememberSaveable { mutableStateOf(false) }
+    var deepResults by remember { mutableStateOf(emptyList<DeepScoutResult>()) }
+    var deepLoading by remember { mutableStateOf(false) }
+    var deepMessage by remember { mutableStateOf<String?>(null) }
     val normalized = remember(query) { normalizeDiscoveryText(query) }
     val results = remember(items, normalized, onlyPlayable, playbackStatuses) {
         items.asSequence()
@@ -2409,16 +2413,35 @@ private fun SmartFilmDiscoveryScreen(
             .take(100)
             .toList()
     }
+
+    fun openSearch(baseUrl: String, terms: String) {
+        val uri = Uri.parse(baseUrl).buildUpon()
+            .appendQueryParameter("q", terms)
+            .build()
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(
             Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(22.dp),
             colors = CardDefaults.cardColors(containerColor = Panel)
         ) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("صيّاد الأفلام الذكي", color = Gold, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+            Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("CINEMORA  /  DEEP SCOUT", color = Gold, fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
+                        Text("صيّاد الأفلام والباحث الذكي", color = Ivory, fontSize = 19.sp,
+                            fontWeight = FontWeight.ExtraBold)
+                    }
+                    Surface(color = Color(0xFF302719), shape = RoundedCornerShape(50.dp)) {
+                        Text("MULTI-INDEX", color = Gold, fontSize = 9.sp,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+                    }
+                }
                 Text(
-                    "ابحث بالاسم أو الاسم البديل أو الممثل أو السنة داخل مكتبتك المحفوظة، ثم افتح بحثاً عاماً موجهاً إلى خيارات المشاهدة المجانية القانونية.",
+                    "ابحث في مكتبتك، وفهارس الأفلام المفتوحة، وقواعد المعرفة العامة ومحركات بحث مستقلة. لا نعتمد على Google وحده.",
                     color = Muted, fontSize = 11.sp, lineHeight = 17.sp
                 )
                 OutlinedTextField(
@@ -2426,45 +2449,157 @@ private fun SmartFilmDiscoveryScreen(
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("اسم الفيلم أو الممثل أو سنة الإنتاج") },
-                    placeholder = { Text("مثال: The Truth About Jane") },
+                    label = { Text("فيلم، اسم بديل، ممثل، مخرج أو سنة") },
+                    placeholder = { Text("مثال: Eternity 2022 أو اسم ممثل") },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Ivory, unfocusedTextColor = Ivory,
                         focusedBorderColor = Gold, unfocusedBorderColor = Border,
                         focusedLabelColor = Gold, cursorColor = Gold
                     ),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(13.dp)
                 )
+                Button(
+                    onClick = {
+                        val term = query.trim()
+                        if (term.length >= 2 && !deepLoading) {
+                            deepLoading = true
+                            deepMessage = "يجري البحث في فهارس الأرشيف المفتوح وقاعدة Wikidata…"
+                            scope.launch {
+                                val found = withContext(Dispatchers.IO) {
+                                    val archive = runCatching { searchInternetArchiveFilms(term) }
+                                        .getOrDefault(emptyList())
+                                    val knowledge = runCatching { searchWikidataFilms(term) }
+                                        .getOrDefault(emptyList())
+                                    (archive + knowledge).distinctBy { it.pageUrl }.take(24)
+                                }
+                                deepResults = found
+                                deepLoading = false
+                                deepMessage = if (found.isEmpty()) {
+                                    "لم نعثر على سجلات مطابقة في الفهارس المفتوحة. جرّب اسماً بديلاً أو استخدم محركات البحث المستقلة أدناه."
+                                } else {
+                                    "اكتمل البحث متعدد المصادر: \${found.size} سجل. نتائج الأرشيف المرخّص فقط هي التي قد تتضمن تشغيلًا داخل CINEMORA."
+                                }
+                            }
+                        }
+                    },
+                    enabled = query.trim().length >= 2 && !deepLoading,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink),
+                    shape = RoundedCornerShape(13.dp)
+                ) {
+                    if (deepLoading) {
+                        CircularProgressIndicator(Modifier.size(17.dp), color = Ink, strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(if (deepLoading) "جارٍ الصيد عبر الفهارس…" else "ابدأ البحث العميق متعدد المصادر",
+                        fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { openSearch("https://search.brave.com/search", "\"\${query.trim()}\" film watch official") },
+                        enabled = query.isNotBlank(), modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 3.dp, vertical = 7.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
+                    ) { Text("Brave", fontSize = 10.sp) }
+                    OutlinedButton(
+                        onClick = { openSearch("https://duckduckgo.com/", "\"\${query.trim()}\" film streaming") },
+                        enabled = query.isNotBlank(), modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 3.dp, vertical = 7.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
+                    ) { Text("DuckDuckGo", fontSize = 9.sp) }
+                    OutlinedButton(
+                        onClick = { openSearch("https://www.bing.com/search", "\"\${query.trim()}\" full movie official") },
+                        enabled = query.isNotBlank(), modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 3.dp, vertical = 7.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
+                    ) { Text("Bing", fontSize = 10.sp) }
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { openSearch("https://www.mojeek.com/search", "\"\${query.trim()}\" film video") },
+                        enabled = query.isNotBlank(), modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 3.dp, vertical = 7.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
+                    ) { Text("Mojeek", fontSize = 10.sp) }
+                    OutlinedButton(
+                        onClick = { openSearch("https://www.qwant.com/", "\"\${query.trim()}\" movie streaming") },
+                        enabled = query.isNotBlank(), modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 3.dp, vertical = 7.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
+                    ) { Text("Qwant", fontSize = 10.sp) }
+                    OutlinedButton(
+                        onClick = { openSearch("https://www.google.com/search", "site:archive.org/details \"\${query.trim()}\" movie") },
+                        enabled = query.isNotBlank(), modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 3.dp, vertical = 7.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
+                    ) { Text("Archive index", fontSize = 9.sp) }
+                }
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Button(
-                        onClick = {
-                            val title = query.trim()
-                            if (title.isNotBlank()) {
-                                val search = "\"$title\" watch free legally official streaming"
-                                val uri = Uri.parse("https://www.google.com/search")
-                                    .buildUpon().appendQueryParameter("q", search).build()
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-                            }
-                        },
-                        enabled = query.isNotBlank(),
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
-                    ) { Text("بحث ويب عن مشاهدة قانونية", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                     OutlinedButton(
                         onClick = { onlyPlayable = !onlyPlayable },
+                        modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
                     ) { Text(if (onlyPlayable) "كل النتائج" else "المجرّب فقط", fontSize = 10.sp) }
+                    Text("نتائج المكتبة: \${results.size}", color = Muted, fontSize = 10.sp)
                 }
                 Text(
-                    "البحث داخل المكتبة محلي وفوري. زر الويب يفتح نتائج بحث عامة ولا يعني أن كل نتيجة مجانية أو مرخّصة؛ تحقق من صفحة الناشر والمنطقة قبل التشغيل.",
-                    color = Muted, fontSize = 10.sp, lineHeight = 15.sp
+                    "المصادر الداخلية: Internet Archive للأعمال ذات رخصة عامة أو Creative Commons، وWikidata للبيانات والتعريفات. الويب العميق هنا يعني فهارس وقواعد بيانات عامة غير معتمدة على فهرسة Google؛ لا يجري التطبيق زحفاً عشوائياً إلى خدمات Onion أو يتجاوز تسجيل الدخول والحماية.",
+                    color = Muted, fontSize = 10.sp, lineHeight = 16.sp
                 )
             }
         }
+
+        if (deepMessage != null) {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF211E19))) {
+                Text(deepMessage.orEmpty(), modifier = Modifier.padding(12.dp), color = Gold,
+                    fontSize = 10.sp, lineHeight = 16.sp)
+            }
+        }
+        deepResults.forEach { result ->
+            Card(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(15.dp),
+                colors = CardDefaults.cardColors(containerColor = Panel)
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(result.title, color = Ivory, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(result.description, color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
+                    Text(result.source + (result.licenseUrl?.let { " • رخصة موثقة في سجل المصدر" } ?: ""),
+                        color = Gold, fontSize = 9.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (result.playableEntry != null) {
+                            Button(
+                                onClick = { onPlay(result.playableEntry) },
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp)
+                            ) { Text("جرّب التشغيل داخل CINEMORA", fontSize = 10.sp) }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(result.pageUrl)))
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp)
+                        ) { Text("صفحة المصدر", fontSize = 10.sp) }
+                    }
+                }
+            }
+        }
+
         FreeRomanceSourcesPanel(query = query)
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -2475,8 +2610,10 @@ private fun SmartFilmDiscoveryScreen(
         if (results.isEmpty()) {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(if (query.isBlank()) "ابدأ بكتابة اسم فيلم" else "لا توجد مطابقة في المكتبة المحفوظة", color = Ivory, fontWeight = FontWeight.Bold)
-                    Text("جرّب تهجئة عربية أو إنجليزية أخرى، أو استخدم بحث الويب القانوني أعلاه.", color = Muted, fontSize = 11.sp)
+                    Text(if (query.isBlank()) "ابدأ بكتابة اسم فيلم" else "لا توجد مطابقة في المكتبة المحفوظة",
+                        color = Ivory, fontWeight = FontWeight.Bold)
+                    Text("استخدم البحث العميق أو أحد محركات الفهرسة المستقلة أعلاه لاكتشاف سجلات جديدة.",
+                        color = Muted, fontSize = 11.sp)
                 }
             }
         } else {
@@ -2502,9 +2639,11 @@ private fun SmartFilmDiscoveryScreen(
                             Box(
                                 Modifier.size(width = 76.dp, height = 100.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Brush.linearGradient(listOf(Color(0xFF43301B), Ink))),
+                                    .background(Brush.linearGradient(listOf(Color(0xFF6A4A22), Ink))),
                                 contentAlignment = Alignment.Center
-                            ) { Text("CINEMA", color = Gold, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
+                            ) {
+                                Text("CINEMORA", color = Gold, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(entry.title, color = Ivory, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 2)
@@ -2527,7 +2666,6 @@ private fun SmartFilmDiscoveryScreen(
         }
     }
 }
-
 
 private data class FreeFilmProvider(
     val name: String,
@@ -2589,7 +2727,7 @@ private fun FreeRomanceSourcesPanel(query: String) {
                                     } else {
                                         "site:${provider.domain} \"$title\" movie streaming"
                                     }
-                                    Uri.parse("https://www.google.com/search")
+                                    Uri.parse("https://search.brave.com/search")
                                         .buildUpon()
                                         .appendQueryParameter("q", terms)
                                         .build()
@@ -2647,6 +2785,155 @@ private fun normalizeDiscoveryText(value: String): String =
         .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
         .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
         .trim()
+
+
+
+private data class DeepScoutResult(
+    val title: String,
+    val description: String,
+    val year: String?,
+    val source: String,
+    val pageUrl: String,
+    val playableEntry: CatalogEntry? = null,
+    val licenseUrl: String? = null
+)
+
+private fun isAllowedArchiveLicense(value: String?): Boolean {
+    val license = value?.lowercase(Locale.ROOT).orEmpty()
+    return license.contains("publicdomain") ||
+        license.contains("creativecommons.org/licenses/") ||
+        license.contains("creativecommons.org/publicdomain/")
+}
+
+private fun deepScoutJson(url: String): org.json.JSONObject {
+    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+        connectTimeout = 9000
+        readTimeout = 12000
+        instanceFollowRedirects = true
+        useCaches = false
+        setRequestProperty("User-Agent", "CINEMORA-Android/0.8.6 (film-discovery)")
+        setRequestProperty("Accept", "application/json")
+    }
+    try {
+        val code = connection.responseCode
+        if (code !in 200..299) error("HTTP $code")
+        val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        return org.json.JSONObject(body)
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private fun searchInternetArchiveFilms(rawQuery: String): List<DeepScoutResult> {
+    val clean = rawQuery.trim()
+        .replace(Regex("""[^\p{L}\p{N}\s'-]"""), " ")
+        .replace(Regex("""\s+"""), " ")
+        .take(100)
+    if (clean.length < 2) return emptyList()
+    val safeQuery = clean.replace("\\", " ").replace("\"", " ")
+    val query = "mediatype:movies AND title:\"$safeQuery\""
+    val fields = listOf("identifier", "title", "year", "creator", "licenseurl", "description")
+        .joinToString("&") { "fl[]=" + java.net.URLEncoder.encode(it, "UTF-8") }
+    val searchUrl = "https://archive.org/advancedsearch.php?q=" +
+        java.net.URLEncoder.encode(query, "UTF-8") + "&" + fields + "&rows=8&page=1&output=json"
+    val docs = deepScoutJson(searchUrl).optJSONObject("response")
+        ?.optJSONArray("docs") ?: return emptyList()
+    val results = mutableListOf<DeepScoutResult>()
+    for (index in 0 until minOf(docs.length(), 8)) {
+        val doc = docs.optJSONObject(index) ?: continue
+        val identifier = doc.optString("identifier").trim()
+        val title = doc.optString("title").trim()
+        if (identifier.isBlank() || title.isBlank()) continue
+        val metadataUrl = "https://archive.org/metadata/" +
+            java.net.URLEncoder.encode(identifier, "UTF-8")
+        val metadata = runCatching { deepScoutJson(metadataUrl) }.getOrNull()
+        val meta = metadata?.optJSONObject("metadata")
+        val licenseUrl = meta?.optString("licenseurl").orEmpty()
+            .ifBlank { doc.optString("licenseurl") }
+        if (!isAllowedArchiveLicense(licenseUrl)) continue
+
+        val files = metadata?.optJSONArray("files")
+        val videoFile = (0 until (files?.length() ?: 0))
+            .mapNotNull { files?.optJSONObject(it) }
+            .filter { file ->
+                val name = file.optString("name").lowercase(Locale.ROOT)
+                val ext = name.substringAfterLast('.', "")
+                ext in setOf("mp4", "m4v", "webm", "ogv") &&
+                    !name.contains("sample") && !name.contains("preview") &&
+                    !name.contains("trailer") && !name.contains("thumb") &&
+                    !name.contains("/")
+            }
+            .sortedWith(compareByDescending<org.json.JSONObject> {
+                it.optString("format").contains("mpeg4", true) ||
+                    it.optString("format").contains("h.264", true)
+            }.thenByDescending { it.optString("name").endsWith(".mp4", true) })
+            .firstOrNull()
+        val streamUrl = videoFile?.optString("name")?.takeIf { it.isNotBlank() }?.let { name ->
+            Uri.parse("https://archive.org/download")
+                .buildUpon().appendPath(identifier).appendPath(name).build().toString()
+        }
+        val pageUrl = "https://archive.org/details/" + identifier
+        val licenseLabel = when {
+            licenseUrl.contains("publicdomain", true) -> "ملكية عامة"
+            licenseUrl.contains("by-sa", true) -> "Creative Commons BY-SA"
+            licenseUrl.contains("by-nc", true) -> "Creative Commons BY-NC"
+            else -> "Creative Commons"
+        }
+        val creator = when (val value = doc.opt("creator")) {
+            is org.json.JSONArray -> (0 until value.length()).joinToString(", ") { value.optString(it) }
+            null -> ""
+            else -> value.toString()
+        }
+        val year = doc.optString("year").takeIf { it.matches(Regex("""\d{4}""")) }
+        val entry = CatalogEntry(
+            title = title,
+            category = "أرشيف سينمائي مفتوح",
+            contentType = "فيلم",
+            language = null,
+            year = year,
+            logoUrl = null,
+            streamUrls = listOfNotNull(streamUrl, pageUrl),
+            source = "Internet Archive • $licenseLabel",
+            license = licenseUrl,
+            author = creator.takeIf { it.isNotBlank() }
+        )
+        results += DeepScoutResult(
+            title = title,
+            description = listOfNotNull(year, creator.takeIf { it.isNotBlank() }, licenseLabel)
+                .joinToString(" • ").ifBlank { "سجل من الأرشيف المفتوح" },
+            year = year,
+            source = "Internet Archive",
+            pageUrl = pageUrl,
+            playableEntry = entry,
+            licenseUrl = licenseUrl
+        )
+    }
+    return results.distinctBy { it.pageUrl }
+}
+
+private fun searchWikidataFilms(rawQuery: String): List<DeepScoutResult> {
+    val clean = rawQuery.trim().take(100)
+    if (clean.length < 2) return emptyList()
+    val url = "https://www.wikidata.org/w/api.php?action=wbsearchentities&search=" +
+        java.net.URLEncoder.encode(clean, "UTF-8") +
+        "&language=en&uselang=en&type=item&limit=10&format=json"
+    val entities = deepScoutJson(url).optJSONArray("search") ?: return emptyList()
+    return (0 until entities.length()).mapNotNull { index ->
+        val entity = entities.optJSONObject(index) ?: return@mapNotNull null
+        val title = entity.optString("label").trim()
+        val description = entity.optString("description").trim()
+        val pageUrl = entity.optString("concepturi").trim()
+        if (title.isBlank() || pageUrl.isBlank()) return@mapNotNull null
+        DeepScoutResult(
+            title = title,
+            description = description.ifBlank { "عنصر في قاعدة المعرفة المفتوحة" },
+            year = null,
+            source = "Wikidata • بيانات تعريفية",
+            pageUrl = pageUrl
+        )
+    }.distinctBy { it.pageUrl }
+}
+
 
 private fun entryKeyFallback(entry: CatalogEntry): String =
     entry.title.trim().lowercase(Locale.ROOT)
@@ -2777,11 +3064,25 @@ private fun CinemoraHomeScreen(
                         Spacer(Modifier.weight(1f))
                         Text("✦  0.8", color = Color(0xFFE9D4AD), fontSize = 10.sp)
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         Text("عالمك السينمائي يبدأ هنا", color = Ivory,
                             fontSize = 24.sp, lineHeight = 31.sp, fontWeight = FontWeight.ExtraBold)
                         Text("أفلام ومسلسلات مختارة • مكتبتك • ترجمة ذكية", color = Color(0xFFE8D4B1),
                             fontSize = 11.sp, letterSpacing = 0.1.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Button(
+                                onClick = { selectedShelf = "التتبّع الذكي" },
+                                shape = RoundedCornerShape(50.dp),
+                                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 5.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
+                            ) { Text("صيّاد الأفلام", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                            OutlinedButton(
+                                onClick = { selectedShelf = "Vintage 18+" },
+                                shape = RoundedCornerShape(50.dp),
+                                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 5.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Ivory)
+                            ) { Text("Vintage", fontSize = 10.sp) }
+                        }
                     }
                 }
             }
@@ -3014,26 +3315,24 @@ private fun CatalogSection(
         }
     }
 
-    LaunchedEffect(Unit) {
-        // Never restore the hidden Vintage shelf as the app's landing screen.
-        if (selectedShelf == "Vintage 18+") {
-            onShelfSelected("المكتبة")
-            page = 0
-        }
-    }
-
+    var lastFilterShelf by rememberSaveable { mutableStateOf(selectedShelf) }
     LaunchedEffect(selectedShelf) {
-        countryFilter = "كل الدول"
-        yearFilter = "كل السنوات"
-        categoryFilter = "كل التصنيفات"
-        statusFilter = "كل الحالات"
-        typeFilter = when (selectedShelf) {
-            "الأفلام", "Vintage 18+" -> "أفلام"
-            "المسلسلات" -> "مسلسلات"
-            "القنوات" -> "قنوات"
-            else -> "الكل"
+        // Saveable state is restored when returning from a movie page; do not reset it
+        // unless the user actually selected another shelf during this composition.
+        if (lastFilterShelf != selectedShelf) {
+            countryFilter = "كل الدول"
+            yearFilter = "كل السنوات"
+            categoryFilter = "كل التصنيفات"
+            statusFilter = "كل الحالات"
+            typeFilter = when (selectedShelf) {
+                "الأفلام", "Vintage 18+" -> "أفلام"
+                "المسلسلات" -> "مسلسلات"
+                "القنوات" -> "قنوات"
+                else -> "الكل"
+            }
+            page = 0
+            lastFilterShelf = selectedShelf
         }
-        page = 0
     }
 
     val shelfItems = when (selectedShelf) {
