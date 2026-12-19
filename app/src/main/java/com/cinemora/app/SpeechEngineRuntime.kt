@@ -3,9 +3,14 @@ package com.cinemora.app
 import android.content.Context
 import com.google.android.play.core.splitinstall.SplitInstallManagerFactory
 import com.google.android.play.core.splitinstall.SplitInstallRequest
+import com.google.android.play.core.splitinstall.SplitInstallSessionStatus
+import com.google.android.play.core.splitinstall.SplitInstallStateUpdatedListener
 import com.google.android.gms.tasks.Tasks
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 internal data class SpeechEngineSegment(
     val startMs: Long,
@@ -19,11 +24,36 @@ internal suspend fun ensureSpeechEngineInstalled(
 ) = withContext(Dispatchers.IO) {
     val manager = SplitInstallManagerFactory.create(context)
     if ("speechpack" !in manager.installedModules) {
-        onStatus("تنزيل محرك الترجمة الذكية المنفصل...")
+        onStatus("تنزيل حزمة الترجمة والتعرف على الكلام عند الطلب...")
         val request = SplitInstallRequest.newBuilder().addModule("speechpack").build()
-        Tasks.await(manager.startInstall(request))
+        val sessionId = Tasks.await(manager.startInstall(request))
+        suspendCancellableCoroutine<Unit> { continuation ->
+            lateinit var listener: SplitInstallStateUpdatedListener
+            listener = SplitInstallStateUpdatedListener { state ->
+                if (state.sessionId() == sessionId && continuation.isActive) {
+                    when (state.status()) {
+                        SplitInstallSessionStatus.INSTALLED -> continuation.resume(Unit)
+                        SplitInstallSessionStatus.FAILED -> continuation.resumeWithException(
+                            IllegalStateException("فشل تنزيل حزمة الترجمة (رمز ${state.errorCode()}).")
+                        )
+                        SplitInstallSessionStatus.CANCELED -> continuation.resumeWithException(
+                            IllegalStateException("أُلغي تنزيل حزمة الترجمة.")
+                        )
+                        SplitInstallSessionStatus.REQUIRES_USER_CONFIRMATION ->
+                            continuation.resumeWithException(
+                                IllegalStateException("يتطلب تنزيل محرك الترجمة تأكيداً من متجر Google Play.")
+                            )
+                    }
+                }
+            }
+            manager.registerListener(listener)
+            continuation.invokeOnCancellation { manager.unregisterListener(listener) }
+            if ("speechpack" in manager.installedModules && continuation.isActive) {
+                continuation.resume(Unit)
+            }
+        }
+        onStatus("تم تنزيل حزمة الترجمة والتعرف على الكلام.")
     }
-    onStatus("تم تجهيز محرك الترجمة الذكية.")
 }
 
 internal object SpeechEngineRuntime {
