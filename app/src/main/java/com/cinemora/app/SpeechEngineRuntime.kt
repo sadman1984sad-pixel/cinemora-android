@@ -15,7 +15,7 @@ internal data class SpeechEngineSegment(
 
 internal suspend fun ensureSpeechEngineInstalled(
     context: Context,
-    onStatus: (String) -> Unit
+    onStatus: suspend (String) -> Unit
 ) = withContext(Dispatchers.IO) {
     val manager = SplitInstallManagerFactory.create(context)
     if ("speechpack" !in manager.installedModules) {
