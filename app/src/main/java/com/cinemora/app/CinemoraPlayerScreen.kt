@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.os.Handler
 import android.os.Looper
+import android.view.LayoutInflater
 import android.webkit.JavascriptInterface
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -1583,14 +1584,13 @@ fun CinemoraPlayerScreen(
 private fun CinemoraVideoSurface(player: ExoPlayer, modifier: Modifier) {
     AndroidView(
         factory = { viewContext ->
-            PlayerView(viewContext).apply {
-                // TextureView allows Compose subtitle overlays to appear above the video surface.
-                useTextureView = true
+            (LayoutInflater.from(viewContext)
+                .inflate(R.layout.cinemora_texture_player_view, null, false) as PlayerView).apply {
                 useController = true
                 controllerShowTimeoutMs = 3500
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 keepScreenOn = true
-                this.player = player
+                player = player
             }
         },
         update = { view ->
