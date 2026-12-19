@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
+import android.util.AtomicFile
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.layout.ContentScale
@@ -745,7 +746,7 @@ private val SAPPHIC_FREE_CATALOG = listOf(
 )
 
 private const val CATALOG_CACHE_FILE = "cinemora-catalog-cache.json"
-private const val CATALOG_REFRESH_INTERVAL_HOURS = 6L
+private const val CATALOG_REFRESH_INTERVAL_HOURS = 24L
 private const val CATALOG_REFRESH_WORK_NAME = "cinemora-periodic-catalog-refresh"
 
 private data class PersistedCatalog(
@@ -800,9 +801,10 @@ private fun catalogEntryFromJson(value: org.json.JSONObject): CatalogEntry? {
 }
 
 private fun readCatalogCache(context: Context): PersistedCatalog? = runCatching {
-    val file = java.io.File(context.filesDir, CATALOG_CACHE_FILE)
-    if (!file.isFile || file.length() <= 0L) return@runCatching null
-    val root = org.json.JSONObject(file.readText(Charsets.UTF_8))
+    val cache = AtomicFile(java.io.File(context.filesDir, CATALOG_CACHE_FILE))
+    val root = cache.openRead().bufferedReader(Charsets.UTF_8).use { reader ->
+        org.json.JSONObject(reader.readText())
+    }
     fun readList(key: String): List<CatalogEntry> {
         val array = root.optJSONArray(key) ?: return emptyList()
         return (0 until array.length()).mapNotNull { index ->
@@ -822,21 +824,23 @@ private fun saveCatalogCache(
     channels: List<CatalogEntry>,
     mature: List<CatalogEntry>
 ) {
-    runCatching {
-        val root = org.json.JSONObject().apply {
-            put("version", 1)
-            put("savedAt", System.currentTimeMillis())
-            put("movies", org.json.JSONArray().apply { movies.forEach { put(catalogEntryJson(it)) } })
-            put("channels", org.json.JSONArray().apply { channels.forEach { put(catalogEntryJson(it)) } })
-            put("mature", org.json.JSONArray().apply { mature.forEach { put(catalogEntryJson(it)) } })
-        }
-        val target = java.io.File(context.filesDir, CATALOG_CACHE_FILE)
-        val temporary = java.io.File(context.filesDir, "$CATALOG_CACHE_FILE.tmp")
-        temporary.writeText(root.toString(), Charsets.UTF_8)
-        if (!temporary.renameTo(target)) {
-            temporary.copyTo(target, overwrite = true)
-            temporary.delete()
-        }
+    val root = org.json.JSONObject().apply {
+        put("version", 1)
+        put("savedAt", System.currentTimeMillis())
+        put("movies", org.json.JSONArray().apply { movies.forEach { put(catalogEntryJson(it)) } })
+        put("channels", org.json.JSONArray().apply { channels.forEach { put(catalogEntryJson(it)) } })
+        put("mature", org.json.JSONArray().apply { mature.forEach { put(catalogEntryJson(it)) } })
+    }
+    val cache = AtomicFile(java.io.File(context.filesDir, CATALOG_CACHE_FILE))
+    var output: java.io.FileOutputStream? = null
+    try {
+        output = cache.startWrite()
+        output.write(root.toString().toByteArray(Charsets.UTF_8))
+        cache.finishWrite(output)
+        output = null
+    } catch (error: Exception) {
+        output?.let { cache.failWrite(it) }
+        throw error
     }
 }
 
