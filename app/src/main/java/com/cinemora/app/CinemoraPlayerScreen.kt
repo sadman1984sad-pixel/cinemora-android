@@ -1590,7 +1590,7 @@ private fun CinemoraVideoSurface(player: ExoPlayer, modifier: Modifier) {
                 controllerShowTimeoutMs = 3500
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 keepScreenOn = true
-                player = player
+                this.player = player
             }
         },
         update = { view ->
