@@ -43,6 +43,14 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.nl.translate.DownloadConditions
+import com.google.mlkit.nl.translate.TranslateLanguage
+import com.google.mlkit.nl.translate.Translation
+import com.google.mlkit.nl.translate.TranslatorOptions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlinx.coroutines.flow.first
 import java.util.Locale
 import kotlinx.coroutines.withTimeoutOrNull
@@ -390,6 +398,105 @@ private fun attachExternalSubtitle(
     player.prepare()
     player.playWhenReady = shouldResume
     return true
+}
+
+private val SMART_TRANSLATION_LANGUAGES = listOf(
+    "en" to "English", "ar" to "العربية", "fr" to "Français",
+    "de" to "Deutsch", "es" to "Español", "tr" to "Türkçe",
+    "ru" to "Русский", "it" to "Italiano", "pl" to "Polski"
+)
+
+private fun mlKitLanguage(code: String): String = when (code) {
+    "en" -> TranslateLanguage.ENGLISH
+    "ar" -> TranslateLanguage.ARABIC
+    "fr" -> TranslateLanguage.FRENCH
+    "de" -> TranslateLanguage.GERMAN
+    "es" -> TranslateLanguage.SPANISH
+    "tr" -> TranslateLanguage.TURKISH
+    "ru" -> TranslateLanguage.RUSSIAN
+    "it" -> TranslateLanguage.ITALIAN
+    "pl" -> TranslateLanguage.POLISH
+    else -> throw IllegalArgumentException("لغة الترجمة غير مدعومة.")
+}
+
+private fun smartSubtitlePreferenceKey(title: String, source: String, target: String): String =
+    "smart_subtitle_" + title.hashCode().toUInt().toString(16) + "_" + source + "_" + target
+
+private suspend fun translateSubtitleFile(
+    context: android.content.Context,
+    sourceUri: Uri,
+    title: String,
+    sourceLanguage: String,
+    targetLanguage: String
+): File = withContext(Dispatchers.IO) {
+    require(sourceLanguage != targetLanguage) { "اختر لغتين مختلفتين للترجمة." }
+    val raw = context.contentResolver.openInputStream(sourceUri)?.bufferedReader(Charsets.UTF_8)?.use {
+        it.readText()
+    } ?: error("تعذر قراءة ملف الترجمة.")
+    require(raw.isNotBlank()) { "ملف الترجمة فارغ." }
+    val blocks = raw.removePrefix("\uFEFF").replace("\r\n", "\n").replace("\r", "\n")
+        .split(Regex("\\n[\\t ]*\\n"))
+    val timestampPattern = Regex("""^\\s*(?:\\d{2}:)?\\d{2}:\\d{2}[,.]\\d{3}\\s+-->\\s+""")
+    require(blocks.any { block -> block.lineSequence().any { timestampPattern.containsMatchIn(it) } }) {
+        "لم أجد توقيتات SRT أو VTT صالحة في الملف."
+    }
+
+    val options = TranslatorOptions.Builder()
+        .setSourceLanguage(mlKitLanguage(sourceLanguage))
+        .setTargetLanguage(mlKitLanguage(targetLanguage))
+        .build()
+    val translator = Translation.getClient(options)
+    try {
+        // ML Kit downloads each language model only when first required; later translations can run offline.
+        Tasks.await(translator.downloadModelIfNeeded(DownloadConditions.Builder().build()))
+        val translatedBlocks = blocks.map { block ->
+            val lines = block.split("\n").toMutableList()
+            val timestampIndex = lines.indexOfFirst { timestampPattern.containsMatchIn(it) }
+            if (timestampIndex >= 0) {
+                for (lineIndex in timestampIndex + 1 until lines.size) {
+                    val line = lines[lineIndex]
+                    if (line.isNotBlank()) {
+                        lines[lineIndex] = Tasks.await(translator.translate(line))
+                    }
+                }
+            }
+            lines.joinToString("\n")
+        }
+        val outputDir = File(context.filesDir, "smart-subtitles")
+        if (!outputDir.exists() && !outputDir.mkdirs()) error("تعذر إنشاء مجلد الترجمة.")
+        val extension = sourceUri.lastPathSegment.orEmpty().substringAfterLast('.', "srt")
+            .lowercase(Locale.ROOT).takeIf { it == "vtt" } ?: "srt"
+        val output = File(outputDir, smartSubtitlePreferenceKey(title, sourceLanguage, targetLanguage) + "." + extension)
+        output.writeText(translatedBlocks.joinToString("\n\n"), Charsets.UTF_8)
+        output
+    } finally {
+        translator.close()
+    }
+}
+
+@Composable
+private fun SmartLanguageDropdown(
+    label: String,
+    selectedCode: String,
+    onSelected: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val selectedLabel = SMART_TRANSLATION_LANGUAGES.firstOrNull { it.first == selectedCode }?.second
+        ?: selectedCode
+    Box {
+        OutlinedButton(
+            onClick = { expanded = true },
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFD8B77A))
+        ) { Text("$label: $selectedLabel") }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            SMART_TRANSLATION_LANGUAGES.forEach { (code, name) ->
+                DropdownMenuItem(
+                    text = { Text(name) },
+                    onClick = { onSelected(code); expanded = false }
+                )
+            }
+        }
+    }
 }
 
 @OptIn(UnstableApi::class)
