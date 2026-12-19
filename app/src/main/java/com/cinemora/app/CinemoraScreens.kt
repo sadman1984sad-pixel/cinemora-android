@@ -2363,8 +2363,10 @@ fun CinemoraRoot() {
                     val candidates = entry.streamUrls
                         .filter { it.startsWith("https://") || it.startsWith("http://") }
                         .filter { !isBlockedArchiveUrl(it) ||
+                            isAllowedArchiveLicense(entry.license) ||
                             (entry.source == "Nexonic Free VOD" && !entry.license.isNullOrBlank()) }
                         .distinct()
+                        .sortedBy(::playbackUrlPriority)
                     selectedCatalogKey = catalogKey(entry)
                     selectedUrls = candidates
                     selectedDiagnostic = if (candidates.isEmpty()) {
@@ -2477,7 +2479,7 @@ private fun SmartFilmDiscoveryScreen(
                                 deepMessage = if (found.isEmpty()) {
                                     "لم نعثر على سجلات مطابقة في الفهارس المفتوحة. جرّب اسماً بديلاً أو استخدم محركات البحث المستقلة أدناه."
                                 } else {
-                                    "اكتمل البحث متعدد المصادر: \${found.size} سجل. نتائج الأرشيف المرخّص فقط هي التي قد تتضمن تشغيلًا داخل CINEMORA."
+                                    "اكتمل البحث متعدد المصادر: ${found.size} سجل. نتائج الأرشيف المرخّص فقط هي التي قد تتضمن تشغيلًا داخل CINEMORA."
                                 }
                             }
                         }
@@ -2499,19 +2501,19 @@ private fun SmartFilmDiscoveryScreen(
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     OutlinedButton(
-                        onClick = { openSearch("https://search.brave.com/search", "\"\${query.trim()}\" film watch official") },
+                        onClick = { openSearch("https://search.brave.com/search", "\"${query.trim()}\" film watch official") },
                         enabled = query.isNotBlank(), modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 3.dp, vertical = 7.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
                     ) { Text("Brave", fontSize = 10.sp) }
                     OutlinedButton(
-                        onClick = { openSearch("https://duckduckgo.com/", "\"\${query.trim()}\" film streaming") },
+                        onClick = { openSearch("https://duckduckgo.com/", "\"${query.trim()}\" film streaming") },
                         enabled = query.isNotBlank(), modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 3.dp, vertical = 7.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
                     ) { Text("DuckDuckGo", fontSize = 9.sp) }
                     OutlinedButton(
-                        onClick = { openSearch("https://www.bing.com/search", "\"\${query.trim()}\" full movie official") },
+                        onClick = { openSearch("https://www.bing.com/search", "\"${query.trim()}\" full movie official") },
                         enabled = query.isNotBlank(), modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 3.dp, vertical = 7.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
@@ -2522,23 +2524,23 @@ private fun SmartFilmDiscoveryScreen(
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     OutlinedButton(
-                        onClick = { openSearch("https://www.mojeek.com/search", "\"\${query.trim()}\" film video") },
+                        onClick = { openSearch("https://www.mojeek.com/search", "\"${query.trim()}\" film video") },
                         enabled = query.isNotBlank(), modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 3.dp, vertical = 7.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
                     ) { Text("Mojeek", fontSize = 10.sp) }
                     OutlinedButton(
-                        onClick = { openSearch("https://www.qwant.com/", "\"\${query.trim()}\" movie streaming") },
+                        onClick = { openSearch("https://www.qwant.com/", "\"${query.trim()}\" movie streaming") },
                         enabled = query.isNotBlank(), modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 3.dp, vertical = 7.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
                     ) { Text("Qwant", fontSize = 10.sp) }
                     OutlinedButton(
-                        onClick = { openSearch("https://www.google.com/search", "site:archive.org/details \"\${query.trim()}\" movie") },
+                        onClick = { openSearch("https://www.imdb.com/find/", "\"${query.trim()}\"") },
                         enabled = query.isNotBlank(), modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 3.dp, vertical = 7.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
-                    ) { Text("Archive index", fontSize = 9.sp) }
+                    ) { Text("IMDb", fontSize = 10.sp) }
                 }
                 Row(
                     Modifier.fillMaxWidth(),
@@ -2550,7 +2552,7 @@ private fun SmartFilmDiscoveryScreen(
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
                     ) { Text(if (onlyPlayable) "كل النتائج" else "المجرّب فقط", fontSize = 10.sp) }
-                    Text("نتائج المكتبة: \${results.size}", color = Muted, fontSize = 10.sp)
+                    Text("نتائج المكتبة: ${results.size}", color = Muted, fontSize = 10.sp)
                 }
                 Text(
                     "المصادر الداخلية: Internet Archive للأعمال ذات رخصة عامة أو Creative Commons، وWikidata للبيانات والتعريفات. الويب العميق هنا يعني فهارس وقواعد بيانات عامة غير معتمدة على فهرسة Google؛ لا يجري التطبيق زحفاً عشوائياً إلى خدمات Onion أو يتجاوز تسجيل الدخول والحماية.",
@@ -2776,6 +2778,19 @@ private fun FreeRomanceSourcesPanel(query: String) {
                 color = Muted, fontSize = 9.sp, lineHeight = 14.sp
             )
         }
+    }
+}
+
+private fun playbackUrlPriority(rawUrl: String): Int {
+    val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return 9
+    val path = uri.path.orEmpty().lowercase(Locale.ROOT)
+    val ext = path.substringAfterLast('.', "")
+    return when {
+        ext in setOf("mp4", "m4v", "webm", "ogv", "mov", "mkv", "m3u8", "mpd", "3gp") -> 0
+        uri.host.orEmpty().lowercase(Locale.ROOT).let {
+            it == "youtube.com" || it.endsWith(".youtube.com") || it == "youtu.be"
+        } -> 1
+        else -> 2
     }
 }
 
