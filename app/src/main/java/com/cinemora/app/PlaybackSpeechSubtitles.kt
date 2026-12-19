@@ -194,14 +194,27 @@ internal suspend fun ensureWhisperTinyModel(
             partialFile.outputStream().buffered().use { output ->
                 val buffer = ByteArray(64 * 1024)
                 var downloaded = 0L
+                var lastReportedBytes = 0L
+                var lastReportedAtMs = System.currentTimeMillis()
                 while (true) {
                     val count = input.read(buffer)
                     if (count < 0) break
                     output.write(buffer, 0, count)
                     downloaded += count
-                    onProgress(downloaded, total)
+
+                    // Avoid dispatching a Compose state update for every 64 KiB
+                    // network read. Frequent main-thread callbacks can starve video UI.
+                    val now = System.currentTimeMillis()
+                    if (downloaded - lastReportedBytes >= 1024L * 1024L ||
+                        now - lastReportedAtMs >= 750L
+                    ) {
+                        onProgress(downloaded, total)
+                        lastReportedBytes = downloaded
+                        lastReportedAtMs = now
+                    }
                 }
                 output.flush()
+                onProgress(downloaded, total)
             }
         }
         if (partialFile.length() < 100L * 1024L * 1024L) {
