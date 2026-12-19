@@ -2622,6 +2622,14 @@ private fun CatalogSection(
         }
     }
 
+    LaunchedEffect(Unit) {
+        // Never restore the hidden Vintage shelf as the app's landing screen.
+        if (selectedShelf == "Vintage 18+") {
+            selectedShelf = "المكتبة"
+            page = 0
+        }
+    }
+
     LaunchedEffect(selectedShelf) {
         countryFilter = "كل الدول"
         yearFilter = "كل السنوات"
@@ -2638,13 +2646,15 @@ private fun CatalogSection(
 
     val shelfItems = when (selectedShelf) {
         "إدارة M3U" -> emptyList()
-        "القائمة الجديدة" -> newItems
-        "الأفلام" -> items.filter { it.contentType == "فيلم" }
+        "القائمة الجديدة" -> newItems.filterNot { matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY) }
+        "الأفلام" -> items.filter {
+            it.contentType == "فيلم" && !matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY)
+        }
         "المسلسلات" -> items.filter { it.contentType == "مسلسل" }
         "Vintage 18+" -> items.filter { matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY) }
         "القنوات" -> channels
         "القسم الخاص" -> if (showPrivateSection) privateItems else emptyList()
-        else -> items
+        else -> items.filterNot { matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY) }
     }
     // Public film taxonomy: deliberately excludes Vintage, age-restricted and private Sapphic shelves.
     // These remain available in their dedicated hidden/private destinations and are not deleted.
@@ -2871,13 +2881,17 @@ private fun CatalogSection(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                SummaryPill("أفلام " + items.count { it.contentType == "فيلم" })
+                SummaryPill("أفلام " + items.count {
+                    it.contentType == "فيلم" && !matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY)
+                })
                 SummaryPill("مسلسلات " + items.count { it.contentType == "مسلسل" })
                 SummaryPill("جديد " + newItems.size)
             }
         }
 
-        val featuredEntry = items.firstOrNull()
+        val featuredEntry = items.firstOrNull {
+            !matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY)
+        }
         if (selectedShelf == "المكتبة" && featuredEntry != null) {
             FeaturedCatalogCard(entry = featuredEntry, onPlay = onPlay)
         }
