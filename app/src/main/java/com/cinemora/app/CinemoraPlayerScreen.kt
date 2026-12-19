@@ -66,9 +66,6 @@ import java.io.File
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.flow.first
 import java.util.Locale
-import dev.ffmpegkit.whisper.Whisper
-import dev.ffmpegkit.whisper.WhisperConfig
-import dev.ffmpegkit.whisper.WhisperModel
 import kotlinx.coroutines.withTimeoutOrNull
 
 
@@ -574,7 +571,7 @@ fun CinemoraPlayerScreen(
             return@LaunchedEffect
         }
 
-        var whisperModel: WhisperModel? = null
+        var whisperModel: Any? = null
         val translators = mutableMapOf<String, com.google.mlkit.nl.translate.Translator>()
         val downloadedTranslationModels = mutableSetOf<String>()
         val sampleBuffer = ByteArrayOutputStream()
@@ -584,7 +581,10 @@ fun CinemoraPlayerScreen(
         var lastPositionMs = -1L
 
         try {
-            speechSubtitleStatus = "جارٍ تجهيز نموذج التعرف متعدد اللغات (حوالي 142 ميغابايت)..."
+            speechSubtitleStatus = "جارٍ تجهيز حزمة الترجمة الذكية عند الطلب..."
+            ensureSpeechEngineInstalled(context) { message ->
+                withContext(Dispatchers.Main) { speechSubtitleStatus = message }
+            }
             val modelFile = ensureWhisperTinyModel(context) { downloaded, total ->
                 withContext(Dispatchers.Main) {
                     speechModelProgress = if (total > 0L) {
@@ -602,7 +602,7 @@ fun CinemoraPlayerScreen(
 
             speechSubtitleStatus = "جارٍ تحميل محرك التعرف المحلي..."
             whisperModel = withContext(Dispatchers.Default) {
-                Whisper.loadModel(context, modelFile.absolutePath)
+                SpeechEngineRuntime.loadModel(context, modelFile.absolutePath)
             }
             speechModelProgress = 1f
             speechSubtitleStatus = "استمع إلى صوت الفيلم؛ ستظهر الجمل المكتشفة أسفل الصورة."
@@ -658,17 +658,15 @@ fun CinemoraPlayerScreen(
 
                     try {
                         val transcript = withContext(Dispatchers.Default) {
-                            Whisper.transcribe(
+                            SpeechEngineRuntime.transcribe(
                                 whisperModel ?: error("محرك التعرف غير جاهز."),
                                 audioFile.absolutePath,
-                                WhisperConfig(
-                                    language = "auto",
-                                    threads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 2)
-                                )
+                                "auto",
+                                (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 2)
                             )
                         }
 
-                        val segments = transcript.segments.filter { it.text.isNotBlank() }
+                        val segments = transcript.filter { it.text.isNotBlank() }
                         var translationLanguage: String? = null
                         var translator: com.google.mlkit.nl.translate.Translator? = null
                         if (currentSpeechSubtitleMode == "ar" && segments.isNotEmpty()) {
@@ -756,7 +754,7 @@ fun CinemoraPlayerScreen(
             playbackSpeechCapture.enabled = false
             playbackSpeechCapture.clearPending()
             translators.values.forEach { runCatching { it.close() } }
-            whisperModel?.let { runCatching { Whisper.releaseModel(it) } }
+            whisperModel?.let { runCatching { SpeechEngineRuntime.releaseModel(it) } }
             if (currentSpeechSubtitleMode == "off") {
                 speechSubtitleStatus = "الترجمة الذكية متوقفة."
             }
