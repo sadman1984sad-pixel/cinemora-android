@@ -3,7 +3,7 @@ package com.cinemora.app
 import android.content.Context
 import com.google.android.play.core.splitinstall.SplitInstallManagerFactory
 import com.google.android.play.core.splitinstall.SplitInstallRequest
-import com.google.android.play.core.splitinstall.SplitInstallSessionStatus
+import com.google.android.play.core.splitinstall.model.SplitInstallSessionStatus
 import com.google.android.play.core.splitinstall.SplitInstallStateUpdatedListener
 import com.google.android.gms.tasks.Tasks
 import kotlinx.coroutines.Dispatchers
