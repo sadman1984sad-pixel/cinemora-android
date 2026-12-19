@@ -2060,6 +2060,9 @@ fun CinemoraRoot() {
             loading = true
             try {
                 catalogError = null
+                // The first refresh can run before Compose has recomposed with the disk cache.
+                // Re-read it here so a failed/offline refresh cannot replace saved lists with an empty state.
+                val cachedBeforeRefresh = withContext(Dispatchers.IO) { readCatalogCache(context) }
             val customSources = customPlaylistUrls.distinct().mapIndexed { index, url ->
                 val type = if (includes(url, "series", "shows", "مسلسلات")) "مسلسل" else "فيلم"
                 PlaylistSource("قائمة مضافة " + (index + 1), url, type)
@@ -2102,7 +2105,7 @@ fun CinemoraRoot() {
             ).filter { isConfirmed18Rating(it.ageRating) &&
                 !isExplicitAdultMetadata(it.title, it.category) }
             val merged = mergeCatalogEntries(
-                catalog,
+                catalog.ifEmpty { cachedBeforeRefresh?.movies.orEmpty() },
                 freshEntries + verifiedMatureEntries
             )
                 .filter { entry ->
@@ -2129,14 +2132,14 @@ fun CinemoraRoot() {
                 statusPrefs.edit().putLong("last_catalog_refresh", System.currentTimeMillis()).apply()
             }
             channelCatalog = mergeCatalogEntries(
-                channelCatalog,
+                channelCatalog.ifEmpty { cachedBeforeRefresh?.channels.orEmpty() },
                 loadResult.channelResults.filter { it.second.isSuccess }
                     .flatMap { it.second.getOrDefault(emptyList()) }
             ).filter { entry ->
                 entry.streamUrls.isNotEmpty() && entry.streamUrls.none(::isBlockedArchiveUrl)
             }.filterNot { deletionKey(it) in deletedCatalogKeys }
             adultCatalog = mergeCatalogEntries(
-                adultCatalog,
+                adultCatalog.ifEmpty { cachedBeforeRefresh?.mature.orEmpty() },
                 SAPPHIC_FREE_CATALOG,
                 loadResult.adultResults.filter { it.second.isSuccess }
                     .flatMap { it.second.getOrDefault(emptyList()) }
@@ -2309,7 +2312,14 @@ fun CinemoraRoot() {
                 newCatalogItems = newCatalogItems.filterNot { deletionKey(it) == key }
                 channelCatalog = channelCatalog.filterNot { deletionKey(it) == key }
                 adultCatalog = adultCatalog.filterNot { deletionKey(it) == key }
-                saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
+                scope.launch {
+                    val saved = withContext(Dispatchers.IO) {
+                        runCatching {
+                            saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
+                        }.isSuccess
+                    }
+                    if (!saved) catalogError = "تعذر حفظ الحذف محلياً؛ تحقق من مساحة التخزين."
+                }
                 playbackStatuses.remove(playbackKey)
                 statusPrefs.edit().remove(playbackKey).apply()
             },
