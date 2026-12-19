@@ -2468,11 +2468,14 @@ private fun SmartFilmDiscoveryScreen(
                             deepMessage = "يجري البحث في فهارس الأرشيف المفتوح وقاعدة Wikidata…"
                             scope.launch {
                                 val found = withContext(Dispatchers.IO) {
-                                    val archive = runCatching { searchInternetArchiveFilms(term) }
-                                        .getOrDefault(emptyList())
-                                    val knowledge = runCatching { searchWikidataFilms(term) }
-                                        .getOrDefault(emptyList())
-                                    (archive + knowledge).distinctBy { it.pageUrl }.take(24)
+                                    val archiveJob = async {
+                                        runCatching { searchInternetArchiveFilms(term) }.getOrDefault(emptyList())
+                                    }
+                                    val knowledgeJob = async {
+                                        runCatching { searchWikidataFilms(term) }.getOrDefault(emptyList())
+                                    }
+                                    (archiveJob.await() + knowledgeJob.await())
+                                        .distinctBy { it.pageUrl }.take(24)
                                 }
                                 deepResults = found
                                 deepLoading = false
@@ -2822,8 +2825,8 @@ private fun isAllowedArchiveLicense(value: String?): Boolean {
 
 private fun deepScoutJson(url: String): org.json.JSONObject {
     val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-        connectTimeout = 9000
-        readTimeout = 12000
+        connectTimeout = 6500
+        readTimeout = 7000
         instanceFollowRedirects = true
         useCaches = false
         setRequestProperty("User-Agent", "CINEMORA-Android/0.8.6 (film-discovery)")
@@ -2850,11 +2853,11 @@ private fun searchInternetArchiveFilms(rawQuery: String): List<DeepScoutResult> 
     val fields = listOf("identifier", "title", "year", "creator", "licenseurl", "description")
         .joinToString("&") { "fl[]=" + java.net.URLEncoder.encode(it, "UTF-8") }
     val searchUrl = "https://archive.org/advancedsearch.php?q=" +
-        java.net.URLEncoder.encode(query, "UTF-8") + "&" + fields + "&rows=8&page=1&output=json"
+        java.net.URLEncoder.encode(query, "UTF-8") + "&" + fields + "&rows=6&page=1&output=json"
     val docs = deepScoutJson(searchUrl).optJSONObject("response")
         ?.optJSONArray("docs") ?: return emptyList()
     val results = mutableListOf<DeepScoutResult>()
-    for (index in 0 until minOf(docs.length(), 8)) {
+    for (index in 0 until minOf(docs.length(), 6)) {
         val doc = docs.optJSONObject(index) ?: continue
         val identifier = doc.optString("identifier").trim()
         val title = doc.optString("title").trim()
@@ -3066,22 +3069,51 @@ private fun CinemoraHomeScreen(
                 }
             }
 
+            val heroPosterUrl = catalogItems.firstOrNull { !it.logoUrl.isNullOrBlank() }?.logoUrl
             Box(
-                Modifier.fillMaxWidth().height(196.dp).clip(RoundedCornerShape(22.dp))
-                    .background(Brush.linearGradient(listOf(
-                        Color(0xFF4A351C), Color(0xFF29212A), Color(0xFF11131A)
-                    ))).padding(19.dp)
+                Modifier.fillMaxWidth().height(214.dp).clip(RoundedCornerShape(22.dp))
             ) {
-                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+                if (heroPosterUrl != null) {
+                    AsyncImage(
+                        model = heroPosterUrl,
+                        contentDescription = "CINEMORA featured film backdrop",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            Brush.linearGradient(listOf(Color(0xFF6A4920), Color(0xFF29212A), Color(0xFF11131A)))
+                        )
+                    )
+                }
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.linearGradient(
+                            listOf(Color(0xD90A0B10), Color(0xC9090A0E), Color(0xEE090A0E))
+                        )
+                    )
+                )
+                Column(
+                    Modifier.fillMaxSize().padding(19.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("YOUR CINEMATIC SPACE", color = Gold, fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("CINEMORA STUDIO", color = Gold, fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp)
+                            Text("YOUR PERSONAL CINEMA", color = Color(0xFFE9D4AD), fontSize = 8.sp,
+                                letterSpacing = 1.2.sp)
+                        }
                         Spacer(Modifier.weight(1f))
-                        Text("✦  0.8", color = Color(0xFFE9D4AD), fontSize = 10.sp)
+                        Surface(color = Color(0xAA171920), shape = RoundedCornerShape(50.dp)) {
+                            Text("EDITION  0.8.6", color = Gold, fontSize = 9.sp,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+                        }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         Text("عالمك السينمائي يبدأ هنا", color = Ivory,
-                            fontSize = 24.sp, lineHeight = 31.sp, fontWeight = FontWeight.ExtraBold)
+                            fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.ExtraBold)
                         Text("أفلام ومسلسلات مختارة • مكتبتك • ترجمة ذكية", color = Color(0xFFE8D4B1),
                             fontSize = 11.sp, letterSpacing = 0.1.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
