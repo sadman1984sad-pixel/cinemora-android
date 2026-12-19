@@ -436,7 +436,7 @@ private suspend fun translateSubtitleFile(
     require(raw.isNotBlank()) { "ملف الترجمة فارغ." }
     val blocks = raw.removePrefix("\uFEFF").replace("\r\n", "\n").replace("\r", "\n")
         .split(Regex("\\n[\\t ]*\\n"))
-    val timestampPattern = Regex("""^\\s*(?:\\d{2}:)?\\d{2}:\\d{2}[,.]\\d{3}\\s+-->\\s+""")
+    val timestampPattern = Regex("""^\s*(?:\d{2}:)?\d{2}:\d{2}[,.]\d{3}\s+-->\s+""")
     require(blocks.any { block -> block.lineSequence().any { timestampPattern.containsMatchIn(it) } }) {
         "لم أجد توقيتات SRT أو VTT صالحة في الملف."
     }
@@ -539,6 +539,19 @@ fun CinemoraPlayerScreen(
                 .getString("subtitle_language", "ar") ?: "ar"
         )
     }
+    var showSmartTranslationDialog by rememberSaveable { mutableStateOf(false) }
+    var pendingSmartSubtitleUri by remember { mutableStateOf<Uri?>(null) }
+    var smartSourceLanguage by rememberSaveable { mutableStateOf("en") }
+    var smartTargetLanguage by rememberSaveable { mutableStateOf("ar") }
+    var smartTranslationBusy by remember { mutableStateOf(false) }
+    var smartTranslationNotice by remember { mutableStateOf("اختر ملف SRT أو VTT ثم حدد لغة المصدر واللغة المطلوبة.") }
+    val smartTranslationScope = rememberCoroutineScope()
+    val playerSettings = remember(context) {
+        context.getSharedPreferences("cinemora_player_settings", android.content.Context.MODE_PRIVATE)
+    }
+    val smartSubtitleCurrentKey = remember(title) {
+        "smart_subtitle_current_" + title.hashCode().toUInt().toString(16)
+    }
 
     val youtubeVideoId = remember(urls) {
         extractYouTubeVideoId(urls.firstOrNull())
@@ -548,6 +561,26 @@ fun CinemoraPlayerScreen(
     }
     val providerName = remember(providerPageUrl) {
         providerDisplayName(providerPageUrl)
+    }
+
+    val smartSubtitleFilePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            val name = uri.lastPathSegment.orEmpty().substringAfterLast('/', uri.lastPathSegment.orEmpty())
+            val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+            if (extension !in setOf("srt", "vtt")) {
+                smartTranslationNotice = "اختر ملف ترجمة بامتداد SRT أو VTT."
+            } else {
+                pendingSmartSubtitleUri = uri
+                showSmartTranslationDialog = true
+            }
+        }
     }
 
     val subtitleFilePicker = rememberLauncherForActivityResult(
@@ -590,6 +623,24 @@ fun CinemoraPlayerScreen(
             .setPreferredTextLanguage(preferredSubtitleLanguage)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
             .build()
+    }
+
+    LaunchedEffect(player, urls, title) {
+        if (youtubeVideoId != null || providerPageUrl != null) return@LaunchedEffect
+        val savedPath = playerSettings.getString(smartSubtitleCurrentKey + "_path", null)
+        val savedLanguage = playerSettings.getString(smartSubtitleCurrentKey + "_language", "ar") ?: "ar"
+        val file = savedPath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
+        if (file != null) {
+            val ready = withTimeoutOrNull(30000L) {
+                snapshotFlow { player.currentMediaItem != null && player.playbackState == Player.STATE_READY }
+                    .first { it }
+            } == true
+            if (ready && player.currentMediaItem != null) {
+                val mime = if (file.extension.equals("vtt", true)) MimeTypes.TEXT_VTT
+                    else MimeTypes.APPLICATION_SUBRIP
+                attachExternalSubtitle(player, Uri.fromFile(file), mime, savedLanguage)
+            }
+        }
     }
 
     LaunchedEffect(youtubeVideoId, retryToken) {
@@ -860,6 +911,103 @@ fun CinemoraPlayerScreen(
                     pendingSubtitleUri = null
                     pendingSubtitleMime = null
                 }) { Text("إلغاء") }
+            },
+            containerColor = Color(0xFF171920),
+            titleContentColor = Color(0xFFF3F0E9)
+        )
+    }
+
+    if (showSmartTranslationDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!smartTranslationBusy) {
+                    showSmartTranslationDialog = false
+                    pendingSmartSubtitleUri = null
+                }
+            },
+            title = { Text("الترجمة الذكية", color = Color(0xFFD8B77A), fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "ترجم ملف الترجمة الموجود مع الحفاظ على توقيت كل جملة، ثم أرفقه بالفيلم. تُحفظ النتيجة لهذا الفيلم على الجهاز.",
+                        color = Color(0xFFE4E0D8), fontSize = 12.sp, lineHeight = 18.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        SmartLanguageDropdown("من", smartSourceLanguage) { smartSourceLanguage = it }
+                        SmartLanguageDropdown("إلى", smartTargetLanguage) { smartTargetLanguage = it }
+                    }
+                    if (smartTranslationBusy) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = Color(0xFFD8B77A),
+                            trackColor = Color(0xFF34343B)
+                        )
+                    }
+                    Text(
+                        smartTranslationNotice,
+                        color = Color(0xFFAAA7A0), fontSize = 11.sp, lineHeight = 16.sp
+                    )
+                    Text(
+                        "يُحمّل نموذج اللغة أول مرة عبر الإنترنت؛ بعد تنزيله يمكن استخدام الترجمة دون اتصال. هذه المرحلة تترجم ملفات SRT/VTT ولا تستخرج الكلام مباشرة من صوت الفيلم.",
+                        color = Color(0xFF8F8B84), fontSize = 10.sp, lineHeight = 15.sp
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !smartTranslationBusy && pendingSmartSubtitleUri != null &&
+                        smartSourceLanguage != smartTargetLanguage,
+                    onClick = {
+                        val inputUri = pendingSmartSubtitleUri ?: return@Button
+                        smartTranslationScope.launch {
+                            smartTranslationBusy = true
+                            smartTranslationNotice = "جارٍ تنزيل نموذج اللغة وترجمة الجمل..."
+                            try {
+                                val translatedFile = translateSubtitleFile(
+                                    context, inputUri, title, smartSourceLanguage, smartTargetLanguage
+                                )
+                                val mime = if (translatedFile.extension.equals("vtt", true)) {
+                                    MimeTypes.TEXT_VTT
+                                } else MimeTypes.APPLICATION_SUBRIP
+                                val attached = attachExternalSubtitle(
+                                    player, Uri.fromFile(translatedFile), mime, smartTargetLanguage
+                                )
+                                if (!attached) {
+                                    smartTranslationNotice = "اكتملت الترجمة وحُفظت، لكن شغّل فيديو مباشراً أولاً لإرفاقها."
+                                } else {
+                                    playerSettings.edit()
+                                        .putString(smartSubtitleCurrentKey + "_path", translatedFile.absolutePath)
+                                        .putString(smartSubtitleCurrentKey + "_language", smartTargetLanguage)
+                                        .putString("subtitle_language", smartTargetLanguage)
+                                        .apply()
+                                    preferredSubtitleLanguage = smartTargetLanguage
+                                    subtitleNotice = "تم إنشاء الترجمة الذكية وإرفاقها بهذا الفيلم."
+                                    smartTranslationNotice = "اكتملت الترجمة وحُفظت لهذا الفيلم. يمكنك الآن اختيارها من CC."
+                                    showSmartTranslationDialog = false
+                                    pendingSmartSubtitleUri = null
+                                }
+                            } catch (error: Exception) {
+                                smartTranslationNotice = "تعذرت الترجمة: " +
+                                    (error.message ?: "تحقق من الملف والاتصال بالإنترنت.")
+                            } finally {
+                                smartTranslationBusy = false
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFD8B77A),
+                        contentColor = Color(0xFF090A0E)
+                    )
+                ) { Text("ترجمة وإرفاق") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !smartTranslationBusy,
+                    onClick = {
+                        showSmartTranslationDialog = false
+                        pendingSmartSubtitleUri = null
+                    }
+                ) { Text("إلغاء", color = Color(0xFFE4E0D8)) }
             },
             containerColor = Color(0xFF171920),
             titleContentColor = Color(0xFFF3F0E9)
@@ -1218,6 +1366,12 @@ fun CinemoraPlayerScreen(
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFD8B77A))
                     ) { Text("إرفاق SRT / VTT") }
                     }
+                    OutlinedButton(
+                        onClick = { smartSubtitleFilePicker.launch(arrayOf("*/*")) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFD8B77A))
+                    ) { Text("الترجمة الذكية • ترجمة SRT / VTT") }
                     Text(subtitleNotice, color = Color(0xFFAAA7A0), fontSize = 10.sp, lineHeight = 15.sp)
                 } else if (youtubeVideoId != null) {
                     Text(
