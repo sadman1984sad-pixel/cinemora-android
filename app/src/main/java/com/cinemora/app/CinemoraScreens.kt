@@ -1724,6 +1724,29 @@ private fun matchesCinematicSection(entry: CatalogEntry, section: String): Boole
                 includes(label, "أفلام صامتة", "silent") ||
                 (year != null && year <= 1979)
         }
+        "أكشن ومغامرات" -> includes(label, "action", "adventure", "أكشن", "مغامرات")
+        "دراما" -> includes(label, "drama", "دراما")
+        "رومانسية" -> includes(label, "romance", "رومانسي", "رومانسية")
+        "كوميديا" -> includes(label, "comedy", "كوميديا")
+        "رعب" -> includes(label, "horror", "رعب")
+        "تشويق وغموض" -> includes(label, "thriller", "mystery", "suspense", "تشويق", "غموض", "إثارة")
+        "خيال علمي" -> includes(label, "science fiction", "sci-fi", "scifi", "خيال علمي")
+        "فانتازيا" -> includes(label, "fantasy", "فانتازيا")
+        "جريمة وتحقيق" -> includes(label, "crime", "detective", "criminal", "جريمة", "تحقيق")
+        "أفلام وثائقية" -> includes(label, "documentary", "وثائقي")
+        "تاريخي وسِيَر" -> includes(label, "history", "historical", "biography", "تاريخي", "سيرة")
+        "أفلام الحروب" -> includes(label, "war", "حرب", "حروب")
+        "أفلام عائلية" -> includes(label, "family", "عائلي", "عائلية")
+        "أنيميشن وأنمي" -> includes(label, "animation", "anime", "أنيميشن", "أنمي")
+        "أفلام موسيقية" -> includes(label, "musical", "music", "موسيقي", "موسيقية")
+        "أفلام رياضية" -> includes(label, "sport", "sports", "رياضي", "رياضية")
+        "كلاسيكيات" -> {
+            val year = entry.year?.toIntOrNull()
+            includes(label, "classic", "classics", "كلاسيك") || (year != null && year <= 1979)
+        }
+        "الغرب الأمريكي" -> includes(label, "western", "غرب أمريكي")
+        "أفلام قصيرة" -> includes(label, "short film", "shorts", "قصير", "قصيرة")
+        "فيلم نوار" -> includes(label, "film noir", "noir", "نوار")
         "الأعمال الناضجة +18" ->
             isConfirmed18Rating(entry.ageRating) &&
                 !isExplicitAdultMetadata(entry.title, entry.category)
@@ -2549,32 +2572,40 @@ private fun CatalogSection(
         "القسم الخاص" -> if (showPrivateSection) privateItems else emptyList()
         else -> items
     }
+    // Public film taxonomy: deliberately excludes Vintage, age-restricted and private Sapphic shelves.
+    // These remain available in their dedicated hidden/private destinations and are not deleted.
     val cinematicSections = listOf(
-        "الرومانسية والدراما",
-        "الخيال العلمي والفانتازيا",
-        "الرعب والغموض",
-        "الكلاسيكيات والأفلام القديمة",
-        "الكوميديا",
         "أكشن ومغامرات",
-        "أنيميشن وأنمي",
-        "الجريمة والتحقيق",
+        "دراما",
+        "رومانسية",
+        "كوميديا",
+        "رعب",
+        "تشويق وغموض",
+        "خيال علمي",
+        "فانتازيا",
+        "جريمة وتحقيق",
         "أفلام وثائقية",
-        "أفلام عائلية",
-        "أفلام موسيقية",
-        "فيلم نوار",
-        "أفلام قصيرة",
+        "تاريخي وسِيَر",
         "أفلام الحروب",
+        "أفلام عائلية",
+        "أنيميشن وأنمي",
+        "أفلام موسيقية",
+        "أفلام رياضية",
+        "كلاسيكيات",
         "الغرب الأمريكي",
-        "الأعمال الناضجة +18",
-        "Lesbian / Sapphic",
-        "Lesbian +18"
+        "أفلام قصيرة",
+        "فيلم نوار"
     )
     val categories = remember(shelfItems, selectedShelf) {
-        val available = (shelfItems.map { it.category }.filter {
-            it.isNotBlank() && it != "متنوع" && it != VINTAGE_MATURE_CATEGORY
-        } + cinematicSections).distinct()
-        listOf("الأعمال الناضجة +18") +
-            available.filterNot { it == "الأعمال الناضجة +18" }.sorted()
+        val available = shelfItems.map { it.category }.filter { category ->
+            category.isNotBlank() && category != "متنوع" &&
+                category != VINTAGE_MATURE_CATEGORY &&
+                !category.contains("18+") &&
+                !category.contains("lesbian", ignoreCase = true) &&
+                !category.contains("sapphic", ignoreCase = true) &&
+                !category.contains("wlw", ignoreCase = true)
+        }
+        (cinematicSections + available).distinct().sorted()
     }
     val statusSnapshot = playbackStatuses.toMap()
     val statusCounts = Triple(
@@ -2613,7 +2644,7 @@ private fun CatalogSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        val primaryShelves = listOf("المكتبة", "الأفلام", "المسلسلات", "Vintage 18+")
+        val primaryShelves = listOf("المكتبة", "الأفلام", "المسلسلات")
         if (selectedShelf in primaryShelves) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -2642,6 +2673,14 @@ private fun CatalogSection(
                             text = { Text("إدارة قوائم M3U") },
                             onClick = {
                                 selectedShelf = "إدارة M3U"
+                                page = 0
+                                moreMenuExpanded = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("المجموعات الخاصة  ›") },
+                            onClick = {
+                                selectedShelf = "Vintage 18+"
                                 page = 0
                                 moreMenuExpanded = false
                             }
@@ -2731,7 +2770,6 @@ private fun CatalogSection(
             ) {
                 SummaryPill("أفلام " + items.count { it.contentType == "فيلم" })
                 SummaryPill("مسلسلات " + items.count { it.contentType == "مسلسل" })
-                SummaryPill("Vintage " + items.count { matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY) })
                 SummaryPill("جديد " + newItems.size)
             }
         }
