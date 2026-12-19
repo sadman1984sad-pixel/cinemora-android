@@ -2689,6 +2689,7 @@ private fun CatalogSection(
     onPlay: (CatalogEntry) -> Unit
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var filtersExpanded by rememberSaveable { mutableStateOf(false) }
     var typeFilter by rememberSaveable { mutableStateOf("الكل") }
     var categoryFilter by rememberSaveable { mutableStateOf("كل التصنيفات") }
     var statusFilter by rememberSaveable { mutableStateOf("كل الحالات") }
@@ -2958,6 +2959,21 @@ private fun CatalogSection(
                         ),
                         shape = RoundedCornerShape(12.dp)
                     )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = { filtersExpanded = !filtersExpanded },
+                            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                if (filtersExpanded) "إخفاء الفلاتر  ▴" else "تصفية حسب البلد والسنة والنوع  ▾",
+                                color = Gold, fontSize = 11.sp
+                            )
+                        }
+                    }
+                    if (filtersExpanded) {
                     val availableCountries = shelfItems.mapNotNull {
                         it.country?.takeIf(String::isNotBlank)
                     }.distinct().sorted()
@@ -3031,6 +3047,7 @@ private fun CatalogSection(
                                 Text("مسح عوامل التصفية", color = Gold, fontSize = 11.sp)
                             }
                         }
+                    }
                     }
                 }
             }
