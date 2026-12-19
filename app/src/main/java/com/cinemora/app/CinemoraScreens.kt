@@ -2560,8 +2560,12 @@ private fun FreeRomanceSourcesPanel(query: String) {
                     group.forEach { provider ->
                         OutlinedButton(
                             onClick = {
-                                val title = query.trim().ifBlank { "free romantic drama movie" }
-                                val terms = "site:${provider.domain} \"$title\" movie"
+                                val title = query.trim()
+                                val terms = if (title.isBlank()) {
+                                    "site:${provider.domain} \"romantic drama\" movie free"
+                                } else {
+                                    "site:${provider.domain} \"$title\" movie streaming"
+                                }
                                 val uri = Uri.parse("https://www.google.com/search")
                                     .buildUpon()
                                     .appendQueryParameter("q", terms)
