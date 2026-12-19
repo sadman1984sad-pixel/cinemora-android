@@ -47,6 +47,9 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.11.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
+    // Keep ML Kit common/provider classes in the base APK; the speech feature is on-demand.
+    implementation("com.google.mlkit:translate:17.0.3")
+    implementation("com.google.mlkit:language-id:17.0.6")
     implementation("com.google.android.play:feature-delivery:2.1.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
