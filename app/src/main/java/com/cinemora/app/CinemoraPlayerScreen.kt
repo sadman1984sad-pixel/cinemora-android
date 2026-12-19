@@ -3,6 +3,8 @@ package com.cinemora.app
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
@@ -50,6 +52,8 @@ import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.TranslatorOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import java.io.File
 import kotlinx.coroutines.flow.first
 import java.util.Locale
@@ -422,6 +426,37 @@ private fun mlKitLanguage(code: String): String = when (code) {
 private fun smartSubtitlePreferenceKey(title: String, source: String, target: String): String =
     "smart_subtitle_" + title.hashCode().toUInt().toString(16) + "_" + source + "_" + target
 
+private data class TimedSubtitleCue(val startMs: Long, val endMs: Long, val text: String)
+
+private fun parseTimedSubtitleCues(content: String): List<TimedSubtitleCue> {
+    val timestampPattern = Regex("""^\\s*((?:\\d{2}:)?\\d{2}:\\d{2}[,.]\\d{3})\\s+-->\\s+((?:\\d{2}:)?\\d{2}:\\d{2}[,.]\\d{3})""")
+    fun timeToMillis(value: String): Long {
+        val parts = value.replace(',', '.').split(':')
+        val hour = if (parts.size == 3) parts[0].toLongOrNull() ?: 0L else 0L
+        val minute = parts[parts.lastIndex - 1].toLongOrNull() ?: 0L
+        val secondsPart = parts.last().split('.')
+        val seconds = secondsPart.firstOrNull()?.toLongOrNull() ?: 0L
+        val millis = secondsPart.getOrNull(1)?.padEnd(3, '0')?.take(3)?.toLongOrNull() ?: 0L
+        return (((hour * 60L + minute) * 60L) + seconds) * 1000L + millis
+    }
+    return content.removePrefix("\\uFEFF").replace("\\r\\n", "\\n").replace("\\r", "\\n")
+        .split(Regex("\\n[\\t ]*\\n"))
+        .mapNotNull { block ->
+            val lines = block.lines()
+            val index = lines.indexOfFirst { timestampPattern.containsMatchIn(it) }
+            if (index < 0) return@mapNotNull null
+            val match = timestampPattern.find(lines[index]) ?: return@mapNotNull null
+            val text = lines.drop(index + 1).joinToString(" ")
+                .replace(Regex("<[^>]+>"), "").trim()
+            if (text.isBlank()) return@mapNotNull null
+            TimedSubtitleCue(
+                startMs = timeToMillis(match.groupValues[1]),
+                endMs = timeToMillis(match.groupValues[2]),
+                text = text
+            )
+        }
+}
+
 private suspend fun translateSubtitleFile(
     context: android.content.Context,
     sourceUri: Uri,
@@ -552,6 +587,21 @@ fun CinemoraPlayerScreen(
     val smartSubtitleCurrentKey = remember(title) {
         "smart_subtitle_current_" + title.hashCode().toUInt().toString(16)
     }
+    var translatedSubtitlePath by remember(title, context) {
+        mutableStateOf(playerSettings.getString(smartSubtitleCurrentKey + "_path", null))
+    }
+    var translatedSubtitleLanguage by remember(title, context) {
+        mutableStateOf(playerSettings.getString(smartSubtitleCurrentKey + "_language", "ar") ?: "ar")
+    }
+    var smartVoiceEnabled by rememberSaveable(title) { mutableStateOf(false) }
+    var smartVoiceReady by remember { mutableStateOf(false) }
+    var smartVoiceStatus by remember { mutableStateOf("الصوت الذكي يقرأ الترجمة المحفوظة بصوت جهازك.") }
+    val smartVoiceEngine = remember(context) {
+        TextToSpeech(context) { status ->
+            smartVoiceReady = status == TextToSpeech.SUCCESS
+            if (status != TextToSpeech.SUCCESS) smartVoiceStatus = "محرك تحويل النص إلى كلام غير متاح على هذا الجهاز."
+        }
+    }
 
     val youtubeVideoId = remember(urls) {
         extractYouTubeVideoId(urls.firstOrNull())
@@ -618,11 +668,96 @@ fun CinemoraPlayerScreen(
         }
     }
 
-    LaunchedEffect(player, preferredSubtitleLanguage) {
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .setPreferredTextLanguage(preferredSubtitleLanguage)
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-            .build()
+    DisposableEffect(smartVoiceEngine, player) {
+        val mainHandler = Handler(Looper.getMainLooper())
+        smartVoiceEngine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {
+                mainHandler.post { player.volume = 0.22f }
+            }
+            override fun onDone(utteranceId: String?) {
+                mainHandler.post { player.volume = 1.0f }
+            }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) {
+                mainHandler.post { player.volume = 1.0f }
+            }
+            override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                mainHandler.post { player.volume = 1.0f }
+            }
+        })
+        onDispose {
+            smartVoiceEngine.stop()
+            player.volume = 1.0f
+            smartVoiceEngine.shutdown()
+        }
+    }
+
+    LaunchedEffect(smartVoiceReady, smartTargetLanguage) {
+        if (smartVoiceReady) {
+            val result = smartVoiceEngine.setLanguage(Locale.forLanguageTag(smartTargetLanguage))
+            if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+                smartVoiceStatus = "صوت اللغة المختارة غير مثبت في جهازك. نزّل بيانات النطق من إعدادات Android."
+            }
+        }
+    }
+
+    LaunchedEffect(smartVoiceEnabled, translatedSubtitlePath, translatedSubtitleLanguage, smartVoiceReady) {
+        if (!smartVoiceEnabled) {
+            smartVoiceEngine.stop()
+            player.volume = 1.0f
+            return@LaunchedEffect
+        }
+        if (!smartVoiceReady || translatedSubtitlePath.isNullOrBlank()) {
+            smartVoiceEnabled = false
+            smartVoiceStatus = "أنشئ ترجمة ذكية أولاً وتأكد من توفر صوت اللغة في الجهاز."
+            return@LaunchedEffect
+        }
+        val subtitleFile = File(translatedSubtitlePath!!)
+        if (!subtitleFile.exists()) {
+            smartVoiceEnabled = false
+            smartVoiceStatus = "ملف الترجمة المحفوظ غير موجود؛ أعد إنشاء الترجمة."
+            return@LaunchedEffect
+        }
+        val cues = withContext(Dispatchers.IO) {
+            parseTimedSubtitleCues(subtitleFile.readText(Charsets.UTF_8))
+        }
+        if (cues.isEmpty()) {
+            smartVoiceEnabled = false
+            smartVoiceStatus = "لم أجد جملاً مؤقتة قابلة للنطق في ملف الترجمة."
+            return@LaunchedEffect
+        }
+        val languageResult = smartVoiceEngine.setLanguage(Locale.forLanguageTag(translatedSubtitleLanguage))
+        if (languageResult == TextToSpeech.LANG_MISSING_DATA || languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+            smartVoiceEnabled = false
+            smartVoiceStatus = "صوت اللغة غير مثبت. نزّل بيانات النطق من إعدادات تحويل النص إلى كلام."
+            return@LaunchedEffect
+        }
+        smartVoiceStatus = "الصوت الذكي يعمل؛ يخفض صوت الفيلم أثناء قراءة الجمل المترجمة."
+        val spoken = mutableSetOf<Int>()
+        var previousPosition = player.currentPosition
+        while (isActive && smartVoiceEnabled) {
+            if (player.isPlaying) {
+                val position = player.currentPosition
+                if (position + 1200L < previousPosition) spoken.clear()
+                val cueIndex = cues.indexOfFirst { position >= it.startMs && position <= it.endMs }
+                if (cueIndex >= 0 && cueIndex !in spoken && !smartVoiceEngine.isSpeaking) {
+                    spoken += cueIndex
+                    smartVoiceEngine.speak(
+                        cues[cueIndex].text,
+                        TextToSpeech.QUEUE_FLUSH,
+                        null,
+                        "cinemora-smart-voice-$cueIndex"
+                    )
+                }
+                previousPosition = position
+            } else if (smartVoiceEngine.isSpeaking) {
+                smartVoiceEngine.stop()
+                player.volume = 1.0f
+            }
+            delay(100L)
+        }
+        smartVoiceEngine.stop()
+        player.volume = 1.0f
     }
 
     LaunchedEffect(player, urls, title) {
@@ -981,6 +1116,9 @@ fun CinemoraPlayerScreen(
                                         .putString("subtitle_language", smartTargetLanguage)
                                         .apply()
                                     preferredSubtitleLanguage = smartTargetLanguage
+                                    translatedSubtitlePath = translatedFile.absolutePath
+                                    translatedSubtitleLanguage = smartTargetLanguage
+                                    smartVoiceStatus = "يمكنك تشغيل الصوت الذكي لقراءة هذه الترجمة أثناء الفيلم."
                                     subtitleNotice = "تم إنشاء الترجمة الذكية وإرفاقها بهذا الفيلم."
                                     smartTranslationNotice = "اكتملت الترجمة وحُفظت لهذا الفيلم. يمكنك الآن اختيارها من CC."
                                     showSmartTranslationDialog = false
@@ -1372,6 +1510,17 @@ fun CinemoraPlayerScreen(
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFD8B77A))
                     ) { Text("الترجمة الذكية • ترجمة SRT / VTT") }
+                    OutlinedButton(
+                        enabled = smartVoiceReady && !translatedSubtitlePath.isNullOrBlank() &&
+                            File(translatedSubtitlePath!!).exists(),
+                        onClick = { smartVoiceEnabled = !smartVoiceEnabled },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = if (smartVoiceEnabled) Color(0xFF8AD0A5) else Color(0xFFD8B77A)
+                        )
+                    ) { Text(if (smartVoiceEnabled) "إيقاف الصوت الذكي" else "الصوت الذكي • قراءة الترجمة بصوت الجهاز") }
+                    Text(smartVoiceStatus, color = Color(0xFFAAA7A0), fontSize = 10.sp, lineHeight = 15.sp)
                     Text(subtitleNotice, color = Color(0xFFAAA7A0), fontSize = 10.sp, lineHeight = 15.sp)
                 } else if (youtubeVideoId != null) {
                     Text(
