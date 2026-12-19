@@ -2414,12 +2414,14 @@ private fun CinemoraHomeScreen(
     onPlayCatalog: (CatalogEntry) -> Unit
 ) {
     var showDirectTester by rememberSaveable { mutableStateOf(false) }
+    var moreMenuExpanded by remember { mutableStateOf(false) }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        Column(
-            Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp).padding(top = 18.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
+        Column(Modifier.fillMaxSize().background(Ink)) {
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp).padding(top = 18.dp, bottom = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("CINEMORA", color = Gold, fontSize = 27.sp,
@@ -2497,6 +2499,8 @@ private fun CinemoraHomeScreen(
             }
 
             CatalogSection(
+                selectedShelf = selectedShelf,
+                onShelfSelected = { selectedShelf = it },
                 items = catalogItems,
                 newItems = newCatalogItems,
                 channels = channelItems,
@@ -2530,6 +2534,70 @@ private fun CinemoraHomeScreen(
             Text("CINEMORA  •  MADE FOR THE BIG MOMENTS", color = Color(0xFF77746E),
                 fontSize = 9.sp, letterSpacing = 1.1.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth())
+            }
+            NavigationBar(
+                containerColor = Panel,
+                contentColor = Gold,
+                tonalElevation = 0.dp
+            ) {
+                val navItems = listOf(
+                    Triple("الرئيسية", "⌂", "المكتبة"),
+                    Triple("الأفلام", "▣", "الأفلام"),
+                    Triple("المسلسلات", "▤", "المسلسلات"),
+                    Triple("مكتبتي", "♡", "مكتبتي")
+                )
+                navItems.forEach { (label, glyph, destination) ->
+                    NavigationBarItem(
+                        selected = selectedShelf == destination ||
+                            (destination == "المكتبة" && selectedShelf == "المكتبة"),
+                        onClick = { selectedShelf = destination },
+                        icon = { Text(glyph, fontSize = 19.sp, fontWeight = FontWeight.Bold) },
+                        label = { Text(label, fontSize = 10.sp, maxLines = 1) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Gold,
+                            selectedTextColor = Gold,
+                            indicatorColor = Color(0xFF332A1D),
+                            unselectedIconColor = Muted,
+                            unselectedTextColor = Muted
+                        )
+                    )
+                }
+                Box {
+                    NavigationBarItem(
+                        selected = moreMenuExpanded || selectedShelf in
+                            listOf("القنوات", "إدارة M3U", "Vintage 18+", "القائمة الجديدة", "القسم الخاص"),
+                        onClick = { moreMenuExpanded = true },
+                        icon = { Text("⋯", fontSize = 22.sp, fontWeight = FontWeight.Bold) },
+                        label = { Text("المزيد", fontSize = 10.sp) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Gold,
+                            selectedTextColor = Gold,
+                            indicatorColor = Color(0xFF332A1D),
+                            unselectedIconColor = Muted,
+                            unselectedTextColor = Muted
+                        )
+                    )
+                    DropdownMenu(
+                        expanded = moreMenuExpanded,
+                        onDismissRequest = { moreMenuExpanded = false }
+                    ) {
+                        listOf(
+                            "التلفزيون" to "القنوات",
+                            "إدارة قوائم M3U" to "إدارة M3U",
+                            "Vintage" to "Vintage 18+",
+                            "وصل حديثاً" to "القائمة الجديدة"
+                        ).forEach { (label, destination) ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    selectedShelf = destination
+                                    moreMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -2588,6 +2656,8 @@ private fun matchesSeriesSection(entry: CatalogEntry, section: String): Boolean 
 
 @Composable
 private fun CatalogSection(
+    selectedShelf: String,
+    onShelfSelected: (String) -> Unit,
     items: List<CatalogEntry>,
     newItems: List<CatalogEntry>,
     channels: List<CatalogEntry>,
@@ -2640,7 +2710,7 @@ private fun CatalogSection(
     LaunchedEffect(showPrivateSection) {
         // A restored tab selection must never reopen the private shelf without its PIN.
         if (!showPrivateSection && selectedShelf == "القسم الخاص") {
-            selectedShelf = "المكتبة"
+            onShelfSelected("المكتبة")
             page = 0
         }
     }
@@ -2648,7 +2718,7 @@ private fun CatalogSection(
     LaunchedEffect(Unit) {
         // Never restore the hidden Vintage shelf as the app's landing screen.
         if (selectedShelf == "Vintage 18+") {
-            selectedShelf = "المكتبة"
+            onShelfSelected("المكتبة")
             page = 0
         }
     }
@@ -2781,8 +2851,34 @@ private fun CatalogSection(
         page = 0
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        val primaryShelves = listOf("المكتبة", "الأفلام", "المسلسلات")
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val primaryShelves = listOf("المكتبة", "مكتبتي", "الأفلام", "المسلسلات")
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    when (selectedShelf) {
+                        "القنوات" -> "تلفزيون سينيمورا"
+                        "القائمة الجديدة" -> "وصل حديثاً"
+                        "إدارة M3U" -> "إدارة قوائم M3U"
+                        "القسم الخاص" -> "المكتبة الخاصة"
+                        "Vintage 18+" -> "سينما Vintage"
+                        "الأفلام" -> "اكتشف الأفلام"
+                        "المسلسلات" -> "المسلسلات"
+                        "مكتبتي" -> "مكتبتي"
+                        else -> "اكتشف عالم السينما"
+                    },
+                    color = Ivory, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold
+                )
+                Text("اختيارات مرتبة حسب ذوقك", color = Muted, fontSize = 10.sp)
+            }
+            Surface(color = Color(0xFF29251E), shape = RoundedCornerShape(50.dp)) {
+                Text("CINEMORA", color = Gold, fontSize = 9.sp,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+            }
+        }
         if (selectedShelf in primaryShelves) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -2802,7 +2898,7 @@ private fun CatalogSection(
                         DropdownMenuItem(
                             text = { Text("التلفزيون") },
                             onClick = {
-                                selectedShelf = "القنوات"
+                                onShelfSelected("القنوات")
                                 page = 0
                                 moreMenuExpanded = false
                             }
@@ -2810,7 +2906,7 @@ private fun CatalogSection(
                         DropdownMenuItem(
                             text = { Text("إدارة قوائم M3U") },
                             onClick = {
-                                selectedShelf = "إدارة M3U"
+                                onShelfSelected("إدارة M3U")
                                 page = 0
                                 moreMenuExpanded = false
                             }
@@ -2818,7 +2914,7 @@ private fun CatalogSection(
                         DropdownMenuItem(
                             text = { Text("المجموعات الخاصة  ›") },
                             onClick = {
-                                selectedShelf = "Vintage 18+"
+                                onShelfSelected("Vintage 18+")
                                 page = 0
                                 moreMenuExpanded = false
                             }
@@ -2826,7 +2922,7 @@ private fun CatalogSection(
                         DropdownMenuItem(
                             text = { Text("وصل حديثاً") },
                             onClick = {
-                                selectedShelf = "القائمة الجديدة"
+                                onShelfSelected("القائمة الجديدة")
                                 page = 0
                                 moreMenuExpanded = false
                             }
@@ -2846,7 +2942,7 @@ private fun CatalogSection(
                                 text = { Text("قفل المكتبة الخاصة") },
                                 onClick = {
                                     showPrivateSection = false
-                                    if (selectedShelf == "القسم الخاص") selectedShelf = "المكتبة"
+                                    if (selectedShelf == "القسم الخاص") onShelfSelected("المكتبة")
                                     moreMenuExpanded = false
                                 }
                             )
@@ -2864,7 +2960,7 @@ private fun CatalogSection(
                         Tab(
                             selected = selectedShelf == tab,
                             onClick = {
-                                selectedShelf = tab
+                                onShelfSelected(tab)
                                 page = 0
                                 typeFilter = when (tab) {
                                     "الأفلام", "Vintage 18+" -> "أفلام"
@@ -2895,7 +2991,7 @@ private fun CatalogSection(
                     )
                     Text("مساحة مستقلة لإدارة هذا القسم.", color = Muted, fontSize = 10.sp)
                 }
-                TextButton(onClick = { selectedShelf = "المكتبة"; page = 0 }) {
+                TextButton(onClick = { onShelfSelected("المكتبة"); page = 0 }) {
                     Text("العودة للمكتبة", color = Gold, fontSize = 11.sp)
                 }
             }
@@ -2924,7 +3020,7 @@ private fun CatalogSection(
         }
 
         if (selectedShelf == "الأفلام" || selectedShelf == "المكتبة" ||
-            selectedShelf == "المسلسلات" || selectedShelf == "Vintage 18+" ||
+            selectedShelf == "المسلسلات" || selectedShelf == "مكتبتي" || selectedShelf == "Vintage 18+" ||
             selectedShelf == "القسم الخاص" || selectedShelf == "القنوات" ||
             selectedShelf == "القائمة الجديدة") {
             Card(
@@ -3267,7 +3363,7 @@ private fun CatalogSection(
                             } else validLength && digestPin(enteredPrivatePin) == privatePinHash
                             if (accepted) {
                                 showPrivateSection = true
-                                selectedShelf = "القسم الخاص"
+                                onShelfSelected("القسم الخاص")
                                 page = 0
                                 showPrivateGate = false
                             } else {
