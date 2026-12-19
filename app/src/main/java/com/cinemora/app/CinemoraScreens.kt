@@ -2513,17 +2513,18 @@ private fun SmartFilmDiscoveryScreen(
 private data class FreeFilmProvider(
     val name: String,
     val domain: String,
-    val regionNote: String
+    val regionNote: String,
+    val browseUrl: String? = null
 )
 
 private val FREE_FILM_PROVIDERS = listOf(
-    FreeFilmProvider("ABEMA", "abema.tv", "اليابان"),
-    FreeFilmProvider("Plex", "watch.plex.tv", "دولي"),
+    FreeFilmProvider("ABEMA", "abema.tv", "اليابان", "https://abema.tv/video/genre/movie"),
+    FreeFilmProvider("Plex", "watch.plex.tv", "دولي", "https://watch.plex.tv/ja/on-demand/category/romance"),
     FreeFilmProvider("Viki", "viki.com", "مجاني جزئياً"),
-    FreeFilmProvider("iQIYI", "iq.com", "مجاني جزئياً"),
+    FreeFilmProvider("iQIYI", "iq.com", "مجاني جزئياً", "https://www.iq.com/movie?lang=en_us"),
     FreeFilmProvider("WeTV", "wetv.vip", "مجاني جزئياً"),
     FreeFilmProvider("Mango TV", "mgtv.com", "حسب المنطقة"),
-    FreeFilmProvider("ARTE", "arte.tv", "عناوين عالمية"),
+    FreeFilmProvider("ARTE", "arte.tv", "عناوين عالمية", "https://www.arte.tv/en/videos/cinema/"),
     FreeFilmProvider("ElectricNOW", "electricnow.tv", "تحقق من المنطقة"),
     FreeFilmProvider("Tubi", "tubitv.com", "غير مدرج لليابان"),
     FreeFilmProvider("Kanopy", "kanopy.com", "بطاقة مكتبة"),
@@ -2561,15 +2562,19 @@ private fun FreeRomanceSourcesPanel(query: String) {
                         OutlinedButton(
                             onClick = {
                                 val title = query.trim()
-                                val terms = if (title.isBlank()) {
-                                    "site:${provider.domain} \"romantic drama\" movie free"
+                                val uri = if (title.isBlank() && provider.browseUrl != null) {
+                                    Uri.parse(provider.browseUrl)
                                 } else {
-                                    "site:${provider.domain} \"$title\" movie streaming"
+                                    val terms = if (title.isBlank()) {
+                                        "site:${provider.domain} \"romantic drama\" movie free"
+                                    } else {
+                                        "site:${provider.domain} \"$title\" movie streaming"
+                                    }
+                                    Uri.parse("https://www.google.com/search")
+                                        .buildUpon()
+                                        .appendQueryParameter("q", terms)
+                                        .build()
                                 }
-                                val uri = Uri.parse("https://www.google.com/search")
-                                    .buildUpon()
-                                    .appendQueryParameter("q", terms)
-                                    .build()
                                 runCatching {
                                     context.startActivity(Intent(Intent.ACTION_VIEW, uri))
                                 }
