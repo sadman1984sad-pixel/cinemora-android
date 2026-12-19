@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -60,7 +61,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.currentCoroutineContext
 import java.io.File
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.flow.first
@@ -537,6 +537,12 @@ fun CinemoraPlayerScreen(
         }
     }
 
+    LaunchedEffect(player, speechSubtitlesEnabled) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, speechSubtitlesEnabled)
+            .build()
+    }
+
     LaunchedEffect(player, playbackSpeechCapture) {
         while (isActive) {
             playbackSpeechCapture.playbackPositionMs = player.currentPosition
@@ -673,9 +679,10 @@ fun CinemoraPlayerScreen(
                                                 )
                                             )
                                         }
-                                    } catch (downloadError: Exception) {
+                                    } catch (_: Exception) {
                                         downloadedTranslationModels.remove(translationLanguage!!)
-                                        throw downloadError
+                                        translator = null
+                                        speechSubtitleStatus = "تعذر تنزيل نموذج الترجمة العربية حالياً؛ سأعرض الكلام بلغته الأصلية."
                                     }
                                 }
                             } else if (detectedTag == "und") {
