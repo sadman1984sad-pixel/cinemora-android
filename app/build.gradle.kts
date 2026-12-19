@@ -11,8 +11,8 @@ android {
         applicationId = "com.cinemora.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 18
-        versionName = "0.6.8"
+        versionCode = 21
+        versionName = "0.8.0"
     }
     buildTypes {
         getByName("debug") {
@@ -45,5 +45,8 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.11.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
+    implementation("com.google.mlkit:translate:17.0.3")
+    implementation("com.google.mlkit:language-id:17.0.6")
+    implementation("dev.ffmpegkit-maintained:whisper-android:1.0.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

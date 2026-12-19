@@ -1,10 +1,12 @@
 package com.cinemora.app
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.os.Handler
 import android.os.Looper
+import android.view.LayoutInflater
 import android.webkit.JavascriptInterface
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,6 +33,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -40,11 +44,31 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.nl.languageid.LanguageIdentification
+import com.google.mlkit.common.model.DownloadConditions
+import com.google.mlkit.nl.translate.TranslateLanguage
+import com.google.mlkit.nl.translate.Translation
+import com.google.mlkit.nl.translate.TranslatorOptions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.File
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.flow.first
 import java.util.Locale
+import dev.ffmpegkit.whisper.Whisper
+import dev.ffmpegkit.whisper.WhisperConfig
+import dev.ffmpegkit.whisper.WhisperModel
 import kotlinx.coroutines.withTimeoutOrNull
 
 
@@ -402,13 +426,28 @@ fun CinemoraPlayerScreen(
     onPlaybackResult: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val player = remember(context) {
+    val playbackSpeechCapture = remember(context) { PlaybackSpeechAudioCapture() }
+    val player = remember(context, playbackSpeechCapture) {
         val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("CINEMORA-Android/0.6.5")
+            .setUserAgent("CINEMORA-Android/0.8.0")
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15000)
             .setReadTimeoutMs(20000)
-        ExoPlayer.Builder(context)
+        val teeProcessor = TeeAudioProcessor(playbackSpeechCapture)
+        val renderersFactory = object : DefaultRenderersFactory(context) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioOutputPlaybackParams: Boolean
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                    .setAudioProcessors(arrayOf(teeProcessor))
+                    .build()
+            }
+        }
+        ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
             .build()
     }
@@ -432,6 +471,27 @@ fun CinemoraPlayerScreen(
                 .getString("subtitle_language", "ar") ?: "ar"
         )
     }
+    val playerSettings = remember(context) {
+        context.getSharedPreferences("cinemora_player_settings", Context.MODE_PRIVATE)
+    }
+    val speechModePreferenceKey = remember(title) {
+        "speech_subtitle_mode_" + title.hashCode().toUInt().toString(16)
+    }
+    var smartSubtitleMode by remember(title, context) {
+        mutableStateOf(playerSettings.getString(speechModePreferenceKey, "off") ?: "off")
+    }
+    var speechSubtitleStatus by remember {
+        mutableStateOf("اختر النص باللغة الأصلية أو الترجمة العربية.")
+    }
+    var speechModelProgress by remember { mutableFloatStateOf(0f) }
+    val speechCaptions = remember(title) { mutableStateListOf<PlaybackSpeechCaption>() }
+    var displayedSpeechCaption by remember(title) { mutableStateOf("") }
+    val languageIdentifier = remember(context) { LanguageIdentification.getClient() }
+    DisposableEffect(languageIdentifier) {
+        onDispose { languageIdentifier.close() }
+    }
+    val currentSpeechSubtitleMode by rememberUpdatedState(smartSubtitleMode)
+    val speechSubtitlesEnabled = smartSubtitleMode != "off"
 
     val youtubeVideoId = remember(urls) {
         extractYouTubeVideoId(urls.firstOrNull())
@@ -478,11 +538,249 @@ fun CinemoraPlayerScreen(
         }
     }
 
-    LaunchedEffect(player, preferredSubtitleLanguage) {
+    LaunchedEffect(player, speechSubtitlesEnabled) {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .setPreferredTextLanguage(preferredSubtitleLanguage)
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, speechSubtitlesEnabled)
             .build()
+    }
+
+    LaunchedEffect(player, playbackSpeechCapture) {
+        while (isActive) {
+            playbackSpeechCapture.playbackPositionMs = player.currentPosition
+            delay(100L)
+        }
+    }
+
+    LaunchedEffect(speechSubtitlesEnabled, youtubeVideoId, providerPageUrl, title) {
+        if (!speechSubtitlesEnabled) {
+            playbackSpeechCapture.enabled = false
+            playbackSpeechCapture.clearPending()
+            speechCaptions.clear()
+            displayedSpeechCaption = ""
+            speechSubtitleStatus = "الترجمة الذكية متوقفة."
+            speechModelProgress = 0f
+            return@LaunchedEffect
+        }
+
+        if (youtubeVideoId != null || providerPageUrl != null) {
+            playbackSpeechCapture.enabled = false
+            speechSubtitleStatus = "هذا المصدر يعمل داخل صفحة WebView خارج مشغل الصوت الداخلي؛ استخدم ترجمة CC الخاصة بالمصدر أو ملف SRT/VTT."
+            return@LaunchedEffect
+        }
+
+        if (android.os.Build.SUPPORTED_ABIS.none { it == "arm64-v8a" }) {
+            playbackSpeechCapture.enabled = false
+            speechSubtitleStatus = "محرك التعرف المحلي الحالي يحتاج جهاز Android بمعمارية arm64-v8a."
+            return@LaunchedEffect
+        }
+
+        var whisperModel: WhisperModel? = null
+        val translators = mutableMapOf<String, com.google.mlkit.nl.translate.Translator>()
+        val downloadedTranslationModels = mutableSetOf<String>()
+        val sampleBuffer = ByteArrayOutputStream()
+        var chunkStartMs = -1L
+        var sampleRateHz = 0
+        var chunkDurationBytes = 0
+        var lastPositionMs = -1L
+
+        try {
+            speechSubtitleStatus = "جارٍ تجهيز نموذج التعرف متعدد اللغات (حوالي 142 ميغابايت)..."
+            val modelFile = ensureWhisperTinyModel(context) { downloaded, total ->
+                withContext(Dispatchers.Main) {
+                    speechModelProgress = if (total > 0L) {
+                        (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                    } else 0f
+                    val downloadedMb = downloaded / (1024L * 1024L)
+                    val totalMb = if (total > 0L) total / (1024L * 1024L) else 0L
+                    speechSubtitleStatus = if (totalMb > 0L) {
+                        "تنزيل نموذج الكلام على الجهاز: $downloadedMb من $totalMb ميغابايت"
+                    } else {
+                        "تنزيل نموذج الكلام على الجهاز: $downloadedMb ميغابايت"
+                    }
+                }
+            }
+
+            speechSubtitleStatus = "جارٍ تحميل محرك التعرف المحلي..."
+            whisperModel = withContext(Dispatchers.Default) {
+                Whisper.loadModel(context, modelFile.absolutePath)
+            }
+            speechModelProgress = 1f
+            speechSubtitleStatus = "استمع إلى صوت الفيلم؛ ستظهر الجمل المكتشفة أسفل الصورة."
+
+            playbackSpeechCapture.clearPending()
+            playbackSpeechCapture.enabled = true
+
+            while (isActive && currentSpeechSubtitleMode != "off") {
+                val packet = withTimeoutOrNull(1200L) {
+                    playbackSpeechCapture.packets.receive()
+                } ?: continue
+
+                val formatChanged = chunkDurationBytes == 0
+                val positionJump = lastPositionMs >= 0L &&
+                    (packet.positionMs < lastPositionMs - 800L ||
+                     packet.positionMs > lastPositionMs + 1800L)
+                if (formatChanged || positionJump) {
+                    sampleBuffer.reset()
+                    chunkStartMs = packet.positionMs
+                    sampleRateHz = 16000
+                    chunkDurationBytes = sampleRateHz * 2 * 5
+                }
+                lastPositionMs = packet.positionMs
+
+                // PCM conversion and resampling are CPU work: never run them on
+                // the Compose main thread while the video surface is active.
+                val monoPcm = withContext(Dispatchers.Default) {
+                    resampleMonoPcm16(
+                        convertPlaybackPcmToMono16(packet),
+                        packet.sampleRateHz,
+                        16000
+                    )
+                }
+                if (monoPcm.isEmpty()) continue
+                if (chunkStartMs < 0L) chunkStartMs = packet.positionMs
+                sampleBuffer.write(monoPcm)
+
+                while (chunkDurationBytes > 0 && sampleBuffer.size() >= chunkDurationBytes) {
+                    val (pcmChunk, remainingPcm) = withContext(Dispatchers.Default) {
+                        val allPcm = sampleBuffer.toByteArray()
+                        Pair(
+                            allPcm.copyOfRange(0, chunkDurationBytes),
+                            allPcm.copyOfRange(chunkDurationBytes, allPcm.size)
+                        )
+                    }
+                    val audioStartMs = chunkStartMs
+                    val audioDurationMs = (chunkDurationBytes.toLong() * 1000L) /
+                        (sampleRateHz.toLong() * 2L)
+                    val audioFile = File(context.cacheDir, "cinemora-speech-$audioStartMs.wav")
+                    withContext(Dispatchers.IO) {
+                        writeMonoPcmWav(audioFile, pcmChunk, sampleRateHz)
+                    }
+
+                    try {
+                        val transcript = withContext(Dispatchers.Default) {
+                            Whisper.transcribe(
+                                whisperModel ?: error("محرك التعرف غير جاهز."),
+                                audioFile.absolutePath,
+                                WhisperConfig(
+                                    language = "auto",
+                                    threads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 2)
+                                )
+                            )
+                        }
+
+                        val segments = transcript.segments.filter { it.text.isNotBlank() }
+                        var translationLanguage: String? = null
+                        var translator: com.google.mlkit.nl.translate.Translator? = null
+                        if (currentSpeechSubtitleMode == "ar" && segments.isNotEmpty()) {
+                            speechSubtitleStatus = "جارٍ تحديد لغة الحوار وترجمة السطور إلى العربية..."
+                            val wholeChunkText = segments.joinToString(" ") { it.text }.take(1200)
+                            val detectedTag = withContext(Dispatchers.IO) {
+                                Tasks.await(languageIdentifier.identifyLanguage(wholeChunkText))
+                            }
+                            translationLanguage = TranslateLanguage.fromLanguageTag(detectedTag)
+                            if (translationLanguage != null && translationLanguage != TranslateLanguage.ARABIC) {
+                                translator = translators.getOrPut(translationLanguage!!) {
+                                    Translation.getClient(
+                                        TranslatorOptions.Builder()
+                                            .setSourceLanguage(translationLanguage!!)
+                                            .setTargetLanguage(TranslateLanguage.ARABIC)
+                                            .build()
+                                    )
+                                }
+                                if (downloadedTranslationModels.add(translationLanguage!!)) {
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            Tasks.await(
+                                                translator!!.downloadModelIfNeeded(
+                                                    DownloadConditions.Builder().build()
+                                                )
+                                            )
+                                        }
+                                    } catch (_: Exception) {
+                                        downloadedTranslationModels.remove(translationLanguage!!)
+                                        translator = null
+                                        speechSubtitleStatus = "تعذر تنزيل نموذج الترجمة العربية حالياً؛ سأعرض الكلام بلغته الأصلية."
+                                    }
+                                }
+                            } else if (detectedTag == "und") {
+                                speechSubtitleStatus = "لم يتم التعرف على لغة الحوار بدقة؛ تظهر هذه الجمل بلغتها الأصلية."
+                            }
+                        }
+
+                        for (segment in segments) {
+                            val originalText = segment.text.trim()
+                            if (originalText.isBlank()) continue
+                            val displayText = if (
+                                currentSpeechSubtitleMode == "ar" &&
+                                translator != null &&
+                                translationLanguage != null
+                            ) {
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        Tasks.await(translator!!.translate(originalText))
+                                    }
+                                } catch (_: Exception) {
+                                    originalText
+                                }
+                            } else originalText
+
+                            if (displayText.isNotBlank()) {
+                                speechCaptions.add(
+                                    PlaybackSpeechCaption(
+                                        startMs = audioStartMs + segment.startMs,
+                                        endMs = audioStartMs + segment.endMs,
+                                        text = displayText
+                                    )
+                                )
+                                while (speechCaptions.size > 240) speechCaptions.removeAt(0)
+                            }
+                        }
+                        if (currentSpeechSubtitleMode == "original") {
+                            speechSubtitleStatus = "التعرف على الكلام باللغة الأصلية يعمل."
+                        } else if (translationLanguage != null || segments.isEmpty()) {
+                            speechSubtitleStatus = "الترجمة المكتوبة إلى العربية تعمل مع استمرار الصوت الأصلي."
+                        }
+                    } finally {
+                        audioFile.delete()
+                    }
+
+                    chunkStartMs += audioDurationMs
+                    sampleBuffer.reset()
+                    if (remainingPcm.isNotEmpty()) sampleBuffer.write(remainingPcm)
+                }
+            }
+        } catch (error: Exception) {
+            speechSubtitleStatus = "تعذّر إنشاء الترجمة من صوت الفيلم: " +
+                (error.message ?: "حدث خطأ في محرك التعرف أو نموذج اللغة.")
+        } finally {
+            playbackSpeechCapture.enabled = false
+            playbackSpeechCapture.clearPending()
+            translators.values.forEach { runCatching { it.close() } }
+            whisperModel?.let { runCatching { Whisper.releaseModel(it) } }
+            if (currentSpeechSubtitleMode == "off") {
+                speechSubtitleStatus = "الترجمة الذكية متوقفة."
+            }
+        }
+    }
+
+    LaunchedEffect(player, speechSubtitlesEnabled) {
+        if (!speechSubtitlesEnabled) {
+            displayedSpeechCaption = ""
+            return@LaunchedEffect
+        }
+        while (isActive) {
+            val position = player.currentPosition
+            val activeCaption = speechCaptions.lastOrNull {
+                position >= it.startMs && position <= it.endMs
+            }
+            displayedSpeechCaption = activeCaption?.text.orEmpty()
+            while (speechCaptions.isNotEmpty() &&
+                speechCaptions.first().endMs < position - 45000L
+            ) {
+                speechCaptions.removeAt(0)
+            }
+            delay(90L)
+        }
     }
 
     LaunchedEffect(youtubeVideoId, retryToken) {
@@ -800,6 +1098,24 @@ fun CinemoraPlayerScreen(
                         statusMessage = "قد تحتاج الصفحة إلى المتصفح الرسمي أو تكون مقيدة جغرافياً."
                     }
                 )
+                if (speechSubtitlesEnabled && displayedSpeechCaption.isNotBlank()) {
+                    Surface(
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.92f)
+                            .padding(bottom = 26.dp),
+                        color = Color(0xD9000000),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            displayedSpeechCaption,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                            color = Color.White,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 24.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
                 Button(
                     onClick = { expandedVideo = false },
                     modifier = Modifier.align(Alignment.TopStart).padding(14.dp),
@@ -926,6 +1242,24 @@ fun CinemoraPlayerScreen(
                             statusMessage = "قد تحتاج الصفحة إلى المتصفح الرسمي أو تكون مقيدة جغرافياً."
                         }
                     )
+                    if (speechSubtitlesEnabled && displayedSpeechCaption.isNotBlank()) {
+                        Surface(
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                                .fillMaxWidth(0.94f).padding(bottom = 8.dp),
+                            color = Color(0xD9000000),
+                            shape = RoundedCornerShape(9.dp)
+                        ) {
+                            Text(
+                                displayedSpeechCaption,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = 21.sp,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
                     if (isBuffering && errorMessage == null) {
                         Surface(
                             Modifier.align(Alignment.Center),
@@ -1111,6 +1445,49 @@ fun CinemoraPlayerScreen(
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFD8B77A))
                     ) { Text("إرفاق SRT / VTT") }
                     }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = smartSubtitleMode == "off",
+                            onClick = {
+                                smartSubtitleMode = "off"
+                                playerSettings.edit().putString(speechModePreferenceKey, "off").apply()
+                            },
+                            label = { Text("إيقاف", fontSize = 11.sp) }
+                        )
+                        FilterChip(
+                            selected = smartSubtitleMode == "original",
+                            onClick = {
+                                smartSubtitleMode = "original"
+                                playerSettings.edit().putString(speechModePreferenceKey, "original").apply()
+                            },
+                            label = { Text("النص الأصلي", fontSize = 11.sp) }
+                        )
+                        FilterChip(
+                            selected = smartSubtitleMode == "ar",
+                            onClick = {
+                                smartSubtitleMode = "ar"
+                                playerSettings.edit().putString(speechModePreferenceKey, "ar").apply()
+                            },
+                            label = { Text("العربية", fontSize = 11.sp) }
+                        )
+                    }
+                    if (speechSubtitlesEnabled && speechModelProgress in 0f..0.999f && speechModelProgress > 0f) {
+                        LinearProgressIndicator(
+                            progress = { speechModelProgress },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = Color(0xFFD8B77A),
+                            trackColor = Color(0xFF34343B)
+                        )
+                    }
+                    Text(
+                        speechSubtitleStatus,
+                        color = Color(0xFFAAA7A0),
+                        fontSize = 10.sp,
+                        lineHeight = 15.sp
+                    )
                     Text(subtitleNotice, color = Color(0xFFAAA7A0), fontSize = 10.sp, lineHeight = 15.sp)
                 } else if (youtubeVideoId != null) {
                     Text(
@@ -1220,7 +1597,8 @@ fun CinemoraPlayerScreen(
 private fun CinemoraVideoSurface(player: ExoPlayer, modifier: Modifier) {
     AndroidView(
         factory = { viewContext ->
-            PlayerView(viewContext).apply {
+            (LayoutInflater.from(viewContext)
+                .inflate(R.layout.cinemora_texture_player_view, null, false) as PlayerView).apply {
                 useController = true
                 controllerShowTimeoutMs = 3500
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
