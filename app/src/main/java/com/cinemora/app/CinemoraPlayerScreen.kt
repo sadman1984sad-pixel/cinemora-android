@@ -67,23 +67,38 @@ private fun extractSupportedProviderPage(rawUrl: String?): String? {
     val value = rawUrl?.takeIf { it.startsWith("https://") } ?: return null
     val uri = runCatching { Uri.parse(value) }.getOrNull() ?: return null
     val host = uri.host.orEmpty().lowercase(Locale.ROOT)
-    return value.takeIf {
-        host == "rtve.es" || host.endsWith(".rtve.es") ||
-            host == "watch.plex.tv" ||
-            host == "flickermagazine.art" || host.endsWith(".flickermagazine.art") ||
-            host == "omlhq.com" || host.endsWith(".omlhq.com") ||
-            host == "redcoraluniverse.com" || host.endsWith(".redcoraluniverse.com") ||
-            host == "tv5mondeplus.com" || host.endsWith(".tv5mondeplus.com") ||
-            host == "nfb.ca" || host.endsWith(".nfb.ca") ||
-            host == "youtube.com" || host.endsWith(".youtube.com") ||
-            host == "fuse.tv" || host.endsWith(".fuse.tv") ||
-            host == "france.tv" || host.endsWith(".france.tv") ||
-            host == "bfi.org.uk" || host.endsWith(".bfi.org.uk") ||
-            host == "sling.com" || host.endsWith(".sling.com") ||
-            host == "lesflicks.com" || host.endsWith(".lesflicks.com") ||
-            host == "tellofilms.com" || host.endsWith(".tellofilms.com") ||
-            host == "revry.tv" || host.endsWith(".revry.tv")
+    val path = uri.path.orEmpty().lowercase(Locale.ROOT)
+    val extension = path.substringAfterLast('.', "")
+    // Direct media stays in Media3; web pages are opened in the embedded provider surface.
+    if (extension in setOf("mp4", "m4v", "webm", "ogv", "mov", "mkv", "m3u8", "mpd", "3gp")) {
+        return null
     }
+    val knownProvider = host == "rtve.es" || host.endsWith(".rtve.es") ||
+        host == "watch.plex.tv" || host.endsWith(".plex.tv") ||
+        host == "flickermagazine.art" || host.endsWith(".flickermagazine.art") ||
+        host == "omlhq.com" || host.endsWith(".omlhq.com") ||
+        host == "redcoraluniverse.com" || host.endsWith(".redcoraluniverse.com") ||
+        host == "tv5mondeplus.com" || host.endsWith(".tv5mondeplus.com") ||
+        host == "nfb.ca" || host.endsWith(".nfb.ca") ||
+        host == "youtube.com" || host.endsWith(".youtube.com") ||
+        host == "fuse.tv" || host.endsWith(".fuse.tv") ||
+        host == "france.tv" || host.endsWith(".france.tv") ||
+        host == "bfi.org.uk" || host.endsWith(".bfi.org.uk") ||
+        host == "sling.com" || host.endsWith(".sling.com") ||
+        host == "lesflicks.com" || host.endsWith(".lesflicks.com") ||
+        host == "tellofilms.com" || host.endsWith(".tellofilms.com") ||
+        host == "revry.tv" || host.endsWith(".revry.tv") ||
+        host == "archive.org" || host.endsWith(".archive.org") ||
+        host == "tubitv.com" || host.endsWith(".tubitv.com") ||
+        host == "pluto.tv" || host.endsWith(".pluto.tv") ||
+        host == "filmzie.com" || host.endsWith(".filmzie.com") ||
+        host == "vimeo.com" || host.endsWith(".vimeo.com") ||
+        host == "dailymotion.com" || host.endsWith(".dailymotion.com")
+    val pageLike = path.isBlank() || listOf(
+        "/watch", "/movie", "/film", "/video", "/title", "/play",
+        "/details", "/on-demand", "/watch-films", "/watch-short-films"
+    ).any(path::contains)
+    return value.takeIf { knownProvider || pageLike }
 }
 private fun providerDisplayName(rawUrl: String?): String {
     val host = runCatching { Uri.parse(rawUrl.orEmpty()).host.orEmpty().lowercase(Locale.ROOT) }
@@ -191,6 +206,8 @@ private fun CinemoraProviderWebSurface(
                 settings.domStorageEnabled = true
                 settings.databaseEnabled = true
                 settings.mediaPlaybackRequiresUserGesture = false
+                settings.javaScriptCanOpenWindowsAutomatically = true
+                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 settings.setSupportZoom(false)
                 CookieManager.getInstance().setAcceptCookie(true)
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
@@ -483,11 +500,18 @@ fun CinemoraPlayerScreen(
     val currentSpeechSubtitleMode by rememberUpdatedState(smartSubtitleMode)
     val speechSubtitlesEnabled = smartSubtitleMode != "off"
 
-    val youtubeVideoId = remember(urls) {
-        extractYouTubeVideoId(urls.firstOrNull())
+    val playbackUrlList = remember(urls) {
+        urls.filter { it.startsWith("https://") || it.startsWith("http://") }.distinct()
     }
-    val providerPageUrl = remember(urls) {
-        urls.firstNotNullOfOrNull(::extractSupportedProviderPage)
+    val activePlaybackUrl = remember(playbackUrlList, preferredSourceIndex) {
+        playbackUrlList.getOrNull(preferredSourceIndex.coerceIn(0, (playbackUrlList.size - 1).coerceAtLeast(0)))
+            ?: playbackUrlList.firstOrNull()
+    }
+    val youtubeVideoId = remember(activePlaybackUrl) {
+        extractYouTubeVideoId(activePlaybackUrl)
+    }
+    val providerPageUrl = remember(activePlaybackUrl) {
+        extractSupportedProviderPage(activePlaybackUrl)
     }
     val providerName = remember(providerPageUrl) {
         providerDisplayName(providerPageUrl)
