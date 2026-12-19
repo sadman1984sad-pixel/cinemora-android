@@ -1584,6 +1584,8 @@ private fun CinemoraVideoSurface(player: ExoPlayer, modifier: Modifier) {
     AndroidView(
         factory = { viewContext ->
             PlayerView(viewContext).apply {
+                // TextureView allows Compose subtitle overlays to appear above the video surface.
+                useTextureView = true
                 useController = true
                 controllerShowTimeoutMs = 3500
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
