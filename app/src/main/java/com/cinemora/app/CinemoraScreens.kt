@@ -2421,19 +2421,19 @@ private fun CinemoraHomeScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("CINEMORA", color = Gold, fontSize = 25.sp,
-                        fontWeight = FontWeight.ExtraBold, letterSpacing = 2.2.sp)
-                    Text("عالمك السينمائي بلا حدود", color = Muted, fontSize = 12.sp)
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("CINEMORA", color = Gold, fontSize = 27.sp,
+                        fontWeight = FontWeight.ExtraBold, letterSpacing = 2.6.sp)
+                    Text("سينما • مسلسلات • عالم بلغتك", color = Muted, fontSize = 11.sp)
                 }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { showDirectTester = !showDirectTester }) {
-                    Text(if (showDirectTester) "إخفاء الاختبار" else "اختبار رابط",
-                        color = Gold, fontSize = 11.sp)
+                    Text(if (showDirectTester) "إخفاء المصدر" else "مصدر مباشر",
+                        color = Gold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Surface(color = Color(0xFF29251E), shape = RoundedCornerShape(50.dp)) {
-                    Text("0.7.1 • معاينة", color = Gold, fontSize = 10.sp,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp))
+                    Text("0.8.0 • تجربة", color = Gold, fontSize = 10.sp,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp))
                 }
             }
 
@@ -2475,19 +2475,23 @@ private fun CinemoraHomeScreen(
             }
 
             Box(
-                Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(20.dp))
+                Modifier.fillMaxWidth().height(158.dp).clip(RoundedCornerShape(24.dp))
                     .background(Brush.linearGradient(listOf(
-                        Color(0xFF3B2D1D), Color(0xFF211C20), Color(0xFF101117)
-                    ))).padding(18.dp)
+                        Color(0xFF4A351C), Color(0xFF29212A), Color(0xFF11131A)
+                    ))).padding(19.dp)
             ) {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-                    Text("مساحة اكتشاف واحدة", color = Gold, fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold)
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("أفلام ومسلسلات", color = Ivory,
-                            fontSize = 23.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold)
-                        Text("استكشف • شاهد • احفظ", color = Gold,
-                            fontSize = 10.sp, letterSpacing = 1.1.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("THE CINEMATIC SPACE", color = Gold, fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
+                        Spacer(Modifier.weight(1f))
+                        Text("✦  0.8", color = Color(0xFFE9D4AD), fontSize = 10.sp)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("شاهد قصتك بلغتك", color = Ivory,
+                            fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold)
+                        Text("مكتبتك السينمائية • اختياراتك • ترجمتك الذكية", color = Gold,
+                            fontSize = 10.sp, letterSpacing = 0.15.sp)
                     }
                 }
             }
