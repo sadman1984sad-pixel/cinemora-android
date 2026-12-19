@@ -2895,7 +2895,9 @@ private fun CatalogSection(
                     it.contentType == "فيلم" && !matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY)
                 })
                 SummaryPill("مسلسلات " + items.count { it.contentType == "مسلسل" })
-                SummaryPill("جديد " + newItems.size)
+                SummaryPill("جديد " + newItems.count {
+                    !matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY)
+                })
             }
         }
 
@@ -2946,7 +2948,13 @@ private fun CatalogSection(
                     val availableYears = shelfItems.mapNotNull {
                         it.year?.trim()?.takeIf { value -> value.toIntOrNull() != null }
                     }.distinct().sortedByDescending { it.toIntOrNull() ?: 0 }
-                    val contentTypes = listOf("الكل", "أفلام", "مسلسلات", "قنوات", "مكتبات")
+                    val contentTypes = when (selectedShelf) {
+                        "الأفلام", "Vintage 18+" -> listOf("الكل", "أفلام")
+                        "المسلسلات" -> listOf("الكل", "مسلسلات")
+                        "القنوات" -> listOf("الكل", "قنوات")
+                        "القسم الخاص" -> listOf("الكل", "أفلام", "مسلسلات", "مكتبات")
+                        else -> listOf("الكل", "أفلام", "مسلسلات", "قنوات", "مكتبات")
+                    }
                     val statusOptions = listOf("كل الحالات", "يعمل", "لم يُختبر", "لا يعمل")
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
