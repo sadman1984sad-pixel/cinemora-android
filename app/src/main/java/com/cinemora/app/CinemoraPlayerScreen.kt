@@ -629,7 +629,7 @@ fun CinemoraPlayerScreen(
         if (youtubeVideoId != null || providerPageUrl != null) return@LaunchedEffect
         val savedPath = playerSettings.getString(smartSubtitleCurrentKey + "_path", null)
         val savedLanguage = playerSettings.getString(smartSubtitleCurrentKey + "_language", "ar") ?: "ar"
-        val file = savedPath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
+        val file = savedPath?.let { File(it) }?.takeIf { it.exists() && it.length() > 0L }
         if (file != null) {
             val ready = withTimeoutOrNull(30000L) {
                 snapshotFlow { player.currentMediaItem != null && player.playbackState == Player.STATE_READY }
