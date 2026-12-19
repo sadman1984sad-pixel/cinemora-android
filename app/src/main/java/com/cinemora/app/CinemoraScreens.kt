@@ -2605,7 +2605,7 @@ private fun SmartFilmDiscoveryScreen(
             }
         }
 
-        FreeRomanceSourcesPanel(query = query)
+        FreeRomanceSourcesPanel(query = query, onPlay = onPlay)
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("نتائج المكتبة", color = Ivory, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -2676,28 +2676,31 @@ private data class FreeFilmProvider(
     val name: String,
     val domain: String,
     val regionNote: String,
-    val browseUrl: String? = null
+    val browseUrl: String
 )
 
 private val FREE_FILM_PROVIDERS = listOf(
     FreeFilmProvider("ABEMA", "abema.tv", "اليابان", "https://abema.tv/video/genre/movie"),
     FreeFilmProvider("Plex", "watch.plex.tv", "دولي", "https://watch.plex.tv/ja/on-demand/category/romance"),
-    FreeFilmProvider("Viki", "viki.com", "مجاني جزئياً"),
+    FreeFilmProvider("Viki", "viki.com", "مجاني جزئياً", "https://www.viki.com/"),
     FreeFilmProvider("iQIYI", "iq.com", "مجاني جزئياً", "https://www.iq.com/movie?lang=en_us"),
-    FreeFilmProvider("WeTV", "wetv.vip", "مجاني جزئياً"),
-    FreeFilmProvider("Mango TV", "mgtv.com", "حسب المنطقة"),
+    FreeFilmProvider("WeTV", "wetv.vip", "مجاني جزئياً", "https://wetv.vip/"),
+    FreeFilmProvider("Mango TV", "mgtv.com", "حسب المنطقة", "https://www.mgtv.com/"),
     FreeFilmProvider("ARTE", "arte.tv", "عناوين عالمية", "https://www.arte.tv/en/videos/cinema/"),
-    FreeFilmProvider("ElectricNOW", "electricnow.tv", "تحقق من المنطقة"),
-    FreeFilmProvider("Tubi", "tubitv.com", "غير مدرج لليابان"),
-    FreeFilmProvider("Kanopy", "kanopy.com", "بطاقة مكتبة"),
-    FreeFilmProvider("Hoopla", "hoopladigital.com", "مكتبة مشاركة"),
-    FreeFilmProvider("Prime Video", "primevideo.com", "حسب متجر الحساب"),
-    FreeFilmProvider("SBS On Demand", "sbs.com.au", "أستراليا فقط")
+    FreeFilmProvider("ElectricNOW", "electricnow.tv", "تحقق من المنطقة", "https://electricnow.tv/"),
+    FreeFilmProvider("Tubi", "tubitv.com", "حسب الدولة", "https://tubitv.com/"),
+    FreeFilmProvider("Kanopy", "kanopy.com", "بطاقة مكتبة", "https://www.kanopy.com/"),
+    FreeFilmProvider("Hoopla", "hoopladigital.com", "مكتبة مشاركة", "https://www.hoopladigital.com/"),
+    FreeFilmProvider("Prime Video", "primevideo.com", "حسب متجر الحساب", "https://www.primevideo.com/"),
+    FreeFilmProvider("SBS On Demand", "sbs.com.au", "أستراليا", "https://www.sbs.com.au/ondemand/"),
+    FreeFilmProvider("JustWatch Japan", "justwatch.com", "دليل التوفر", "https://www.justwatch.com/jp/")
 )
 
 @Composable
-private fun FreeRomanceSourcesPanel(query: String) {
-    val context = LocalContext.current
+private fun FreeRomanceSourcesPanel(
+    query: String,
+    onPlay: (CatalogEntry) -> Unit
+) {
     Card(
         Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -2708,48 +2711,45 @@ private fun FreeRomanceSourcesPanel(query: String) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                "مصادر الدراما الرومانسية المجانية",
+                "مكتبات الدراما الرومانسية والمنصات المجانية",
                 color = Gold, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold
             )
             Text(
-                "اختر منصة للبحث عن العنوان داخل نطاق موقعها. نتائج البحث لا تثبت وحدها أن الفيلم مجاني أو متاح في اليابان؛ افتح صفحة العرض الرسمية للتحقق.",
+                "تُفتح صفحة المنصة داخل CINEMORA لتصفح مكتبتها والبحث من واجهتها الرسمية. وجود العنوان لا يعني أنه مجاني أو متاح في بلدك؛ تحقق من شروط العرض داخل المنصة.",
                 color = Muted, fontSize = 10.sp, lineHeight = 15.sp
             )
-            FREE_FILM_PROVIDERS.chunked(3).forEach { group ->
+            FREE_FILM_PROVIDERS.chunked(2).forEach { group ->
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     group.forEach { provider ->
                         OutlinedButton(
                             onClick = {
-                                val title = query.trim()
-                                val uri = if (title.isBlank() && provider.browseUrl != null) {
-                                    Uri.parse(provider.browseUrl)
-                                } else {
-                                    val terms = if (title.isBlank()) {
-                                        "site:${provider.domain} \"romantic drama\" movie free"
-                                    } else {
-                                        "site:${provider.domain} \"$title\" movie streaming"
-                                    }
-                                    Uri.parse("https://search.brave.com/search")
-                                        .buildUpon()
-                                        .appendQueryParameter("q", terms)
-                                        .build()
-                                }
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-                                }
+                                val term = query.trim()
+                                val entry = CatalogEntry(
+                                    title = if (term.isBlank()) "استعراض مكتبة ${provider.name}"
+                                        else "البحث عن «$term» في ${provider.name}",
+                                    category = "مصادر الدراما الرومانسية",
+                                    contentType = "مصدر",
+                                    language = null,
+                                    year = null,
+                                    logoUrl = null,
+                                    streamUrls = listOf(provider.browseUrl),
+                                    source = "${provider.name} • الصفحة الرسمية • ${provider.regionNote}",
+                                    country = provider.regionNote
+                                )
+                                onPlay(entry)
                             },
                             modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 3.dp, vertical = 5.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 7.dp),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold),
                             border = androidx.compose.foundation.BorderStroke(1.dp, Border)
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
                                     provider.name,
-                                    color = Ivory, fontSize = 9.sp,
+                                    color = Ivory, fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold, maxLines = 1
                                 )
                                 Text(
@@ -2759,31 +2759,21 @@ private fun FreeRomanceSourcesPanel(query: String) {
                             }
                         }
                     }
-                    repeat(3 - group.size) { Spacer(Modifier.weight(1f)) }
+                    repeat(2 - group.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
-            Button(
-                onClick = {
-                    val title = query.trim().ifBlank { "romantic drama" }
-                    val uri = Uri.parse("https://www.justwatch.com/jp/search")
-                        .buildUpon()
-                        .appendQueryParameter("q", title)
-                        .build()
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
-            ) {
-                Text("تحقق من التوفر في اليابان عبر JustWatch", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
             Text(
-                "في JustWatch اختر مرشح «مجاني» أو «مجاني مع إعلانات». بعض الخدمات في القائمة مقيّدة جغرافياً أو تتطلب بطاقة مكتبة؛ ولا يتم تجاوز هذه القيود.",
+                if (query.isBlank()) "اكتب اسم الفيلم في خانة البحث ثم افتح المنصة المناسبة وابحث من داخلها."
+                else "عبارة البحث «${query.trim()}» جاهزة للاستخدام داخل صفحة المنصة. لا يتم تحويل نتائج البحث إلى روابط تشغيل غير مؤكدة.",
+                color = Gold, fontSize = 9.sp, lineHeight = 14.sp
+            )
+            Text(
+                "تعمل هذه الواجهة كمتصفح مدمج للمنصات التي تسمح بعرض صفحاتها داخل التطبيق. إذا منعت المنصة التشغيل المضمّن أو تطلبت DRM/تطبيقها الرسمي، فلن نتجاوز الحماية؛ وقد يلزم فتحها في تطبيقها الرسمي.",
                 color = Muted, fontSize = 9.sp, lineHeight = 14.sp
             )
         }
     }
 }
-
 private fun playbackUrlPriority(rawUrl: String): Int {
     val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return 9
     val path = uri.path.orEmpty().lowercase(Locale.ROOT)
