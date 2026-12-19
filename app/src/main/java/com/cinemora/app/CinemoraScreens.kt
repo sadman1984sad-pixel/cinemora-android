@@ -1,6 +1,7 @@
 package com.cinemora.app
 
 import android.content.Context
+import android.util.AtomicFile
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
@@ -745,7 +746,7 @@ private val SAPPHIC_FREE_CATALOG = listOf(
 )
 
 private const val CATALOG_CACHE_FILE = "cinemora-catalog-cache.json"
-private const val CATALOG_REFRESH_INTERVAL_HOURS = 6L
+private const val CATALOG_REFRESH_INTERVAL_HOURS = 24L
 private const val CATALOG_REFRESH_WORK_NAME = "cinemora-periodic-catalog-refresh"
 
 private data class PersistedCatalog(
@@ -800,9 +801,10 @@ private fun catalogEntryFromJson(value: org.json.JSONObject): CatalogEntry? {
 }
 
 private fun readCatalogCache(context: Context): PersistedCatalog? = runCatching {
-    val file = java.io.File(context.filesDir, CATALOG_CACHE_FILE)
-    if (!file.isFile || file.length() <= 0L) return@runCatching null
-    val root = org.json.JSONObject(file.readText(Charsets.UTF_8))
+    val cache = AtomicFile(java.io.File(context.filesDir, CATALOG_CACHE_FILE))
+    val root = cache.openRead().bufferedReader(Charsets.UTF_8).use { reader ->
+        org.json.JSONObject(reader.readText())
+    }
     fun readList(key: String): List<CatalogEntry> {
         val array = root.optJSONArray(key) ?: return emptyList()
         return (0 until array.length()).mapNotNull { index ->
@@ -822,21 +824,23 @@ private fun saveCatalogCache(
     channels: List<CatalogEntry>,
     mature: List<CatalogEntry>
 ) {
-    runCatching {
-        val root = org.json.JSONObject().apply {
-            put("version", 1)
-            put("savedAt", System.currentTimeMillis())
-            put("movies", org.json.JSONArray().apply { movies.forEach { put(catalogEntryJson(it)) } })
-            put("channels", org.json.JSONArray().apply { channels.forEach { put(catalogEntryJson(it)) } })
-            put("mature", org.json.JSONArray().apply { mature.forEach { put(catalogEntryJson(it)) } })
-        }
-        val target = java.io.File(context.filesDir, CATALOG_CACHE_FILE)
-        val temporary = java.io.File(context.filesDir, "$CATALOG_CACHE_FILE.tmp")
-        temporary.writeText(root.toString(), Charsets.UTF_8)
-        if (!temporary.renameTo(target)) {
-            temporary.copyTo(target, overwrite = true)
-            temporary.delete()
-        }
+    val root = org.json.JSONObject().apply {
+        put("version", 1)
+        put("savedAt", System.currentTimeMillis())
+        put("movies", org.json.JSONArray().apply { movies.forEach { put(catalogEntryJson(it)) } })
+        put("channels", org.json.JSONArray().apply { channels.forEach { put(catalogEntryJson(it)) } })
+        put("mature", org.json.JSONArray().apply { mature.forEach { put(catalogEntryJson(it)) } })
+    }
+    val cache = AtomicFile(java.io.File(context.filesDir, CATALOG_CACHE_FILE))
+    var output: java.io.FileOutputStream? = null
+    try {
+        output = cache.startWrite()
+        output.write(root.toString().toByteArray(Charsets.UTF_8))
+        cache.finishWrite(output)
+        output = null
+    } catch (error: Exception) {
+        output?.let { cache.failWrite(it) }
+        throw error
     }
 }
 
@@ -2052,8 +2056,10 @@ fun CinemoraRoot() {
 
     val loadCatalog: () -> Unit = {
         scope.launch {
+            if (loading) return@launch
             loading = true
-            catalogError = null
+            try {
+                catalogError = null
             val customSources = customPlaylistUrls.distinct().mapIndexed { index, url ->
                 val type = if (includes(url, "series", "shows", "مسلسلات")) "مسلسل" else "فيلم"
                 PlaylistSource("قائمة مضافة " + (index + 1), url, type)
@@ -2137,7 +2143,9 @@ fun CinemoraRoot() {
             ).filter { entry ->
                 entry.streamUrls.isNotEmpty() && entry.streamUrls.none(::isBlockedArchiveUrl)
             }.filterNot { deletionKey(it) in deletedCatalogKeys }
-            saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
+            withContext(Dispatchers.IO) {
+                saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
+            }
 
             val failedSources = (results + loadResult.channelResults + loadResult.adultResults)
                 .count { !it.second.isSuccess }
@@ -2145,7 +2153,12 @@ fun CinemoraRoot() {
             if (failedSources > 0) warnings += "تعذر تحديث " + failedSources + " من القوائم المحفوظة."
             loadResult.diagnostic?.let { warnings += it }
             catalogError = warnings.takeIf { it.isNotEmpty() }?.joinToString(" ")
-            loading = false
+            } catch (error: Exception) {
+                catalogError = "تعذر إكمال التحديث: " + (error.message ?: "خطأ غير معروف") +
+                    ". احتفظنا بالبيانات المحفوظة؛ حاول مرة أخرى عند استقرار الاتصال."
+            } finally {
+                loading = false
+            }
         }
     }
 
@@ -2452,7 +2465,7 @@ private fun CinemoraHomeScreen(
                     Text("مساحة اكتشاف واحدة", color = Gold, fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("أفلام ومسلسلات\nوسينما Vintage", color = Ivory,
+                        Text("أفلام ومسلسلات", color = Ivory,
                             fontSize = 23.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold)
                         Text("استكشف • شاهد • احفظ", color = Gold,
                             fontSize = 10.sp, letterSpacing = 1.1.sp)
@@ -2500,6 +2513,57 @@ private fun CinemoraHomeScreen(
 
 
 @Composable
+private fun CatalogFilterDropdown(
+    label: String,
+    selected: String,
+    options: List<String>,
+    modifier: Modifier = Modifier,
+    onSelected: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier) {
+        OutlinedButton(
+            onClick = { expanded = true },
+            enabled = options.size > 1,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+        ) {
+            Text(
+                if (selected == options.firstOrNull()) label else selected,
+                fontSize = 10.sp,
+                maxLines = 1
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option, fontSize = 12.sp) },
+                    onClick = {
+                        onSelected(option)
+                        expanded = false
+                    }
+                )
+            }
+        }
+    }
+}
+
+private fun matchesSeriesSection(entry: CatalogEntry, section: String): Boolean {
+    if (entry.contentType != "مسلسل") return false
+    val label = entry.category.lowercase(Locale.ROOT)
+    return when (section) {
+        "دراما تلفزيونية" -> includes(label, "drama", "دراما")
+        "كوميديا تلفزيونية" -> includes(label, "comedy", "كوميديا")
+        "جريمة وتحقيق" -> includes(label, "crime", "detective", "جريمة", "تحقيق")
+        "خيال علمي وفانتازيا" -> includes(label, "science fiction", "sci-fi", "fantasy", "خيال علمي", "فانتازيا")
+        "رومانسية" -> includes(label, "romance", "رومانسي", "رومانسية")
+        "أنيميشن وأنمي" -> includes(label, "animation", "anime", "أنيميشن", "أنمي")
+        "وثائقيات وسلاسل" -> includes(label, "documentary", "وثائقي")
+        else -> false
+    }
+}
+
+@Composable
 private fun CatalogSection(
     items: List<CatalogEntry>,
     newItems: List<CatalogEntry>,
@@ -2536,6 +2600,7 @@ private fun CatalogSection(
     var categoryFilter by rememberSaveable { mutableStateOf("كل التصنيفات") }
     var statusFilter by rememberSaveable { mutableStateOf("كل الحالات") }
     var countryFilter by rememberSaveable { mutableStateOf("كل الدول") }
+    var yearFilter by rememberSaveable { mutableStateOf("كل السنوات") }
     var page by rememberSaveable { mutableIntStateOf(0) }
     var playlistUrl by rememberSaveable { mutableStateOf("") }
     var playlistMessage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2559,11 +2624,13 @@ private fun CatalogSection(
 
     LaunchedEffect(selectedShelf) {
         countryFilter = "كل الدول"
+        yearFilter = "كل السنوات"
         categoryFilter = "كل التصنيفات"
         statusFilter = "كل الحالات"
         typeFilter = when (selectedShelf) {
             "الأفلام", "Vintage 18+" -> "أفلام"
             "المسلسلات" -> "مسلسلات"
+            "القنوات" -> "قنوات"
             else -> "الكل"
         }
         page = 0
@@ -2607,23 +2674,33 @@ private fun CatalogSection(
         if (selectedShelf != "Vintage 18+") emptyList()
         else shelfItems.mapNotNull { vintageEraLabel(it.year) }.distinct().sorted()
     }
+    val seriesSections = listOf(
+        "دراما تلفزيونية",
+        "كوميديا تلفزيونية",
+        "جريمة وتحقيق",
+        "خيال علمي وفانتازيا",
+        "رومانسية",
+        "أنيميشن وأنمي",
+        "وثائقيات وسلاسل"
+    )
+    val availableRawCategories = shelfItems.map { it.category }.filter { category ->
+        category.isNotBlank() && category != "متنوع" &&
+            category != VINTAGE_MATURE_CATEGORY &&
+            !category.contains("18+") &&
+            !category.contains("lesbian", ignoreCase = true) &&
+            !category.contains("sapphic", ignoreCase = true) &&
+            !category.contains("wlw", ignoreCase = true)
+    }.distinct().sorted()
     val categories = remember(shelfItems, selectedShelf) {
         when (selectedShelf) {
             "Vintage 18+" -> vintageEras
             "القسم الخاص" -> shelfItems.map { it.category }
                 .filter { it.isNotBlank() && it != "متنوع" }
                 .distinct().sorted()
-            else -> {
-                val available = shelfItems.map { it.category }.filter { category ->
-                    category.isNotBlank() && category != "متنوع" &&
-                        category != VINTAGE_MATURE_CATEGORY &&
-                        !category.contains("18+") &&
-                        !category.contains("lesbian", ignoreCase = true) &&
-                        !category.contains("sapphic", ignoreCase = true) &&
-                        !category.contains("wlw", ignoreCase = true)
-                }
-                (cinematicSections + available).distinct().sorted()
-            }
+            "الأفلام" -> (cinematicSections + availableRawCategories).distinct()
+            "المسلسلات" -> (seriesSections + availableRawCategories).distinct()
+            "القنوات" -> availableRawCategories
+            else -> (cinematicSections + seriesSections + availableRawCategories).distinct()
         }
     }
     val statusSnapshot = playbackStatuses.toMap()
@@ -2638,14 +2715,18 @@ private fun CatalogSection(
     val filtered = shelfItems.filter { item ->
         val typeOk = typeFilter == "الكل" ||
             (typeFilter == "أفلام" && item.contentType == "فيلم") ||
-            (typeFilter == "مسلسلات" && item.contentType == "مسلسل")
-        val categoryOk = categoryFilter == "كل التصنيفات" ||
-            (selectedShelf == "Vintage 18+" && vintageEraLabel(item.year) == categoryFilter) ||
-            (selectedShelf == "القسم الخاص" && item.category == categoryFilter) ||
-            (selectedShelf !in listOf("Vintage 18+", "القسم الخاص") &&
-                categoryFilter in cinematicSections && matchesCinematicSection(item, categoryFilter)) ||
-            (selectedShelf !in listOf("Vintage 18+", "القسم الخاص") && item.category == categoryFilter)
+            (typeFilter == "مسلسلات" && item.contentType == "مسلسل") ||
+            (typeFilter == "قنوات" && item.contentType == "قناة") ||
+            (typeFilter == "مكتبات" && item.contentType == "مكتبة")
+        val categoryOk = categoryFilter == "كل التصنيفات" || when {
+            selectedShelf == "Vintage 18+" -> vintageEraLabel(item.year) == categoryFilter
+            selectedShelf == "القسم الخاص" -> item.category == categoryFilter
+            categoryFilter in cinematicSections -> matchesCinematicSection(item, categoryFilter)
+            categoryFilter in seriesSections -> matchesSeriesSection(item, categoryFilter)
+            else -> item.category == categoryFilter
+        }
         val countryOk = countryFilter == "كل الدول" || item.country == countryFilter
+        val yearOk = yearFilter == "كل السنوات" || item.year == yearFilter
         val status = statusSnapshot[catalogKey(item)]
         val statusOk = statusFilter == "كل الحالات" ||
             (statusFilter == "يعمل" && status == "working") ||
@@ -2656,7 +2737,7 @@ private fun CatalogSection(
             item.category.contains(q, true) || item.year.orEmpty().contains(q, true) ||
             item.language.orEmpty().contains(q, true) ||
             item.country.orEmpty().contains(q, true)
-        typeOk && categoryOk && countryOk && statusOk && queryOk
+        typeOk && categoryOk && countryOk && yearOk && statusOk && queryOk
     }
     val pages = ((filtered.size + pageSize - 1) / pageSize).coerceAtLeast(1)
     val currentPage = page.coerceIn(0, pages - 1)
@@ -2803,7 +2884,8 @@ private fun CatalogSection(
 
         if (selectedShelf == "الأفلام" || selectedShelf == "المكتبة" ||
             selectedShelf == "المسلسلات" || selectedShelf == "Vintage 18+" ||
-            selectedShelf == "القسم الخاص") {
+            selectedShelf == "القسم الخاص" || selectedShelf == "القنوات" ||
+            selectedShelf == "القائمة الجديدة") {
             Card(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -2834,109 +2916,74 @@ private fun CatalogSection(
                         ),
                         shape = RoundedCornerShape(12.dp)
                     )
-                    val availableCountries = shelfItems.mapNotNull { it.country?.takeIf(String::isNotBlank) }
-                        .distinct().sorted()
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (categories.isNotEmpty()) {
-                            Box(Modifier.weight(1.15f)) {
-                                OutlinedButton(
-                                    onClick = { categoryMenuExpanded = true },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 8.dp)
-                                ) {
-                                    Text(
-                                        when (selectedShelf) {
-                                            "Vintage 18+" -> "الحقبة"
-                                            "القسم الخاص" -> "تصنيف القسم"
-                                            else -> "التصنيف"
-                                        },
-                                        fontSize = 10.sp,
-                                        maxLines = 1
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = categoryMenuExpanded,
-                                    onDismissRequest = { categoryMenuExpanded = false }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("كل التصنيفات") },
-                                        onClick = { categoryFilter = "كل التصنيفات"; categoryMenuExpanded = false; page = 0 }
-                                    )
-                                    categories.forEach { category ->
-                                        val count = when (selectedShelf) {
-                                            "Vintage 18+" -> shelfItems.count { vintageEraLabel(it.year) == category }
-                                            "القسم الخاص" -> shelfItems.count { it.category == category }
-                                            else -> shelfItems.count { matchesCinematicSection(it, category) }
-                                        }
-                                        DropdownMenuItem(
-                                            text = { Text(category + " (" + count + ")", fontSize = 12.sp) },
-                                            onClick = { categoryFilter = category; categoryMenuExpanded = false; page = 0 }
-                                        )
-                                    }
-                                }
-                            }
+                    val availableCountries = shelfItems.mapNotNull {
+                        it.country?.takeIf(String::isNotBlank)
+                    }.distinct().sorted()
+                    val availableYears = shelfItems.mapNotNull {
+                        it.year?.trim()?.takeIf { value -> value.toIntOrNull() != null }
+                    }.distinct().sortedByDescending { it.toIntOrNull() ?: 0 }
+                    val contentTypes = listOf("الكل", "أفلام", "مسلسلات", "قنوات", "مكتبات")
+                    val statusOptions = listOf("كل الحالات", "يعمل", "لم يُختبر", "لا يعمل")
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CatalogFilterDropdown(
+                                label = if (selectedShelf == "Vintage 18+") "الحقبة" else "التصنيف",
+                                selected = categoryFilter,
+                                options = (listOf("كل التصنيفات") + categories).distinct(),
+                                modifier = Modifier.weight(1.35f)
+                            ) { categoryFilter = it; page = 0 }
+                            CatalogFilterDropdown(
+                                label = "السنة",
+                                selected = yearFilter,
+                                options = listOf("كل السنوات") + availableYears,
+                                modifier = Modifier.weight(1f)
+                            ) { yearFilter = it; page = 0 }
                         }
-                        if (availableCountries.isNotEmpty()) {
-                            Box(Modifier.weight(1f)) {
-                                OutlinedButton(
-                                    onClick = { countryMenuExpanded = true },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 8.dp)
-                                ) { Text(if (countryFilter == "كل الدول") "الدولة" else countryFilter, fontSize = 10.sp, maxLines = 1) }
-                                DropdownMenu(
-                                    expanded = countryMenuExpanded,
-                                    onDismissRequest = { countryMenuExpanded = false }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("كل الدول") },
-                                        onClick = { countryFilter = "كل الدول"; countryMenuExpanded = false; page = 0 }
-                                    )
-                                    availableCountries.forEach { country ->
-                                        val count = shelfItems.count { it.country == country }
-                                        DropdownMenuItem(
-                                            text = { Text(country + " (" + count + ")") },
-                                            onClick = { countryFilter = country; countryMenuExpanded = false; page = 0 }
-                                        )
-                                    }
-                                }
-                            }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CatalogFilterDropdown(
+                                label = "البلد",
+                                selected = countryFilter,
+                                options = listOf("كل الدول") + availableCountries,
+                                modifier = Modifier.weight(1.1f)
+                            ) { countryFilter = it; page = 0 }
+                            CatalogFilterDropdown(
+                                label = "نوع المحتوى",
+                                selected = typeFilter,
+                                options = contentTypes,
+                                modifier = Modifier.weight(1.2f)
+                            ) { typeFilter = it; page = 0 }
+                            CatalogFilterDropdown(
+                                label = "حالة التشغيل",
+                                selected = statusFilter,
+                                options = statusOptions,
+                                modifier = Modifier.weight(1.1f)
+                            ) { statusFilter = it; page = 0 }
                         }
-                        Box(Modifier.weight(1f)) {
-                            OutlinedButton(
-                                onClick = { statusMenuExpanded = true },
-                                modifier = Modifier.fillMaxWidth(),
-                                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 8.dp)
-                            ) { Text(if (statusFilter == "كل الحالات") "حالة التشغيل" else statusFilter, fontSize = 10.sp, maxLines = 1) }
-                            DropdownMenu(
-                                expanded = statusMenuExpanded,
-                                onDismissRequest = { statusMenuExpanded = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("كل الحالات") },
-                                    onClick = { statusFilter = "كل الحالات"; statusMenuExpanded = false; page = 0 }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("يعمل " + statusCounts.first) },
-                                    onClick = { statusFilter = "يعمل"; statusMenuExpanded = false; page = 0 }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("لم يُختبر " + statusCounts.third) },
-                                    onClick = { statusFilter = "لم يُختبر"; statusMenuExpanded = false; page = 0 }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("لا يعمل " + statusCounts.second) },
-                                    onClick = { statusFilter = "لا يعمل"; statusMenuExpanded = false; page = 0 }
-                                )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = {
+                                categoryFilter = "كل التصنيفات"
+                                countryFilter = "كل الدول"
+                                yearFilter = "كل السنوات"
+                                statusFilter = "كل الحالات"
+                                typeFilter = when (selectedShelf) {
+                                    "الأفلام", "Vintage 18+" -> "أفلام"
+                                    "المسلسلات" -> "مسلسلات"
+                                    "القنوات" -> "قنوات"
+                                    else -> "الكل"
+                                }
+                                query = ""
+                                page = 0
+                            }) {
+                                Text("مسح عوامل التصفية", color = Gold, fontSize = 11.sp)
                             }
                         }
                     }
-
-                }
-            }
-        }
         Button(
             onClick = onLoad,
             enabled = !isLoading,
@@ -2951,7 +2998,7 @@ private fun CatalogSection(
             )
         }
         Text(
-            "تُحفظ المكتبة على هذا الجهاز وتظهر فور فتح التطبيق، مع تحديث تلقائي كل 6 ساعات عند توفر الإنترنت.",
+            "تُحفظ المكتبة على هذا الجهاز وتظهر فور فتح التطبيق. يمكنك تحديثها يدوياً متى شئت، ويعمل التحديث التلقائي كل 24 ساعة عند توفر الإنترنت.",
             color = Muted, fontSize = 10.sp, lineHeight = 15.sp
         )
         if (error != null) {
