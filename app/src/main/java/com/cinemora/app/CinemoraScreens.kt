@@ -2741,8 +2741,10 @@ private fun CatalogSection(
         val categoryOk = categoryFilter == "كل التصنيفات" || when {
             selectedShelf == "Vintage 18+" -> vintageEraLabel(item.year) == categoryFilter
             selectedShelf == "القسم الخاص" -> item.category == categoryFilter
-            categoryFilter in cinematicSections -> matchesCinematicSection(item, categoryFilter)
-            categoryFilter in seriesSections -> matchesSeriesSection(item, categoryFilter)
+            categoryFilter in cinematicSections && item.contentType == "فيلم" ->
+                matchesCinematicSection(item, categoryFilter)
+            categoryFilter in seriesSections && item.contentType == "مسلسل" ->
+                matchesSeriesSection(item, categoryFilter)
             else -> item.category == categoryFilter
         }
         val countryOk = countryFilter == "كل الدول" || item.country == countryFilter
