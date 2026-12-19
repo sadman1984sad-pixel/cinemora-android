@@ -58,6 +58,5 @@ object SpeechEngineBridge {
     fun closeTranslation() {
         translators.values.forEach { runCatching { it.close() } }
         translators.clear()
-        runCatching { languageIdentifier.close() }
     }
 }
