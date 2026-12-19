@@ -627,31 +627,44 @@ fun CinemoraPlayerScreen(
                 }
                 lastPositionMs = packet.positionMs
 
-                val monoPcm = resampleMonoPcm16(
-                    convertPlaybackPcmToMono16(packet),
-                    packet.sampleRateHz,
-                    16000
-                )
+                // PCM conversion and resampling are CPU work: never run them on
+                // the Compose main thread while the video surface is active.
+                val monoPcm = withContext(Dispatchers.Default) {
+                    resampleMonoPcm16(
+                        convertPlaybackPcmToMono16(packet),
+                        packet.sampleRateHz,
+                        16000
+                    )
+                }
                 if (monoPcm.isEmpty()) continue
                 if (chunkStartMs < 0L) chunkStartMs = packet.positionMs
                 sampleBuffer.write(monoPcm)
 
                 while (chunkDurationBytes > 0 && sampleBuffer.size() >= chunkDurationBytes) {
-                    val allPcm = sampleBuffer.toByteArray()
-                    val pcmChunk = allPcm.copyOfRange(0, chunkDurationBytes)
-                    val remainingPcm = allPcm.copyOfRange(chunkDurationBytes, allPcm.size)
+                    val (pcmChunk, remainingPcm) = withContext(Dispatchers.Default) {
+                        val allPcm = sampleBuffer.toByteArray()
+                        Pair(
+                            allPcm.copyOfRange(0, chunkDurationBytes),
+                            allPcm.copyOfRange(chunkDurationBytes, allPcm.size)
+                        )
+                    }
                     val audioStartMs = chunkStartMs
                     val audioDurationMs = (chunkDurationBytes.toLong() * 1000L) /
                         (sampleRateHz.toLong() * 2L)
                     val audioFile = File(context.cacheDir, "cinemora-speech-$audioStartMs.wav")
-                    writeMonoPcmWav(audioFile, pcmChunk, sampleRateHz)
+                    withContext(Dispatchers.IO) {
+                        writeMonoPcmWav(audioFile, pcmChunk, sampleRateHz)
+                    }
 
                     try {
                         val transcript = withContext(Dispatchers.Default) {
                             Whisper.transcribe(
                                 whisperModel ?: error("محرك التعرف غير جاهز."),
                                 audioFile.absolutePath,
-                                WhisperConfig(language = "auto", threads = 4)
+                                WhisperConfig(
+                                    language = "auto",
+                                    threads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 2)
+                                )
                             )
                         }
 
