@@ -12,6 +12,10 @@ on:
       - "foundation/**"
       - "feature/**"
 
+concurrency:
+  group: cinemora-android-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
