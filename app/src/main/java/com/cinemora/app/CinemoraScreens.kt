@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -2057,6 +2058,8 @@ fun CinemoraRoot() {
     var loading by remember { mutableStateOf(false) }
     var catalogError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    // Keep the home/library navigation and active filters alive while the player is shown.
+    val homeStateHolder = rememberSaveableStateHolder()
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("audio/x-mpegurl")
@@ -2280,6 +2283,7 @@ fun CinemoraRoot() {
             }
         )
     } else {
+        homeStateHolder.SaveableStateProvider("cinemora-home") {
         CinemoraHomeScreen(
             streamUrl = streamUrl,
             onStreamUrlChange = { streamUrl = it; validationMessage = null },
@@ -2373,6 +2377,7 @@ fun CinemoraRoot() {
                 }
             }
         )
+        }
     }
 }
 
