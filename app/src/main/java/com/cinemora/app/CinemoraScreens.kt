@@ -2846,7 +2846,17 @@ private fun CatalogSection(
                                     onClick = { categoryMenuExpanded = true },
                                     modifier = Modifier.fillMaxWidth(),
                                     contentPadding = PaddingValues(horizontal = 5.dp, vertical = 8.dp)
-                                ) { Text("التصنيف", fontSize = 10.sp, maxLines = 1) }
+                                ) {
+                                    Text(
+                                        when (selectedShelf) {
+                                            "Vintage 18+" -> "الحقبة"
+                                            "القسم الخاص" -> "تصنيف القسم"
+                                            else -> "التصنيف"
+                                        },
+                                        fontSize = 10.sp,
+                                        maxLines = 1
+                                    )
+                                }
                                 DropdownMenu(
                                     expanded = categoryMenuExpanded,
                                     onDismissRequest = { categoryMenuExpanded = false }
