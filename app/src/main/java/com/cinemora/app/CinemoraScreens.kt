@@ -1,6 +1,7 @@
 package com.cinemora.app
 
 import android.content.Context
+import android.content.Intent
 import android.util.AtomicFile
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -2717,7 +2718,7 @@ private fun CinemoraHomeScreen(
                 }
                 NavigationBarItem(
                     selected = moreMenuExpanded || selectedShelf in
-                        listOf("القنوات", "إدارة M3U", "Vintage 18+", "القائمة الجديدة", "القسم الخاص"),
+                        listOf("التتبّع الذكي", "القنوات", "إدارة M3U", "Vintage 18+", "القائمة الجديدة", "القسم الخاص"),
                     onClick = { moreMenuExpanded = true },
                     icon = {
                         Box {
