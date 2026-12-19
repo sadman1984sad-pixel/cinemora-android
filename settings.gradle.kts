@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "CINEMORA"
-include(":app")
+include(":app", ":speechpack")
