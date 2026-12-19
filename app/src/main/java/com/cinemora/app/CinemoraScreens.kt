@@ -2563,41 +2563,43 @@ private fun CinemoraHomeScreen(
                         )
                     )
                 }
-                Box {
-                    NavigationBarItem(
-                        selected = moreMenuExpanded || selectedShelf in
-                            listOf("القنوات", "إدارة M3U", "Vintage 18+", "القائمة الجديدة", "القسم الخاص"),
-                        onClick = { moreMenuExpanded = true },
-                        icon = { Text("⋯", fontSize = 22.sp, fontWeight = FontWeight.Bold) },
-                        label = { Text("المزيد", fontSize = 10.sp) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Gold,
-                            selectedTextColor = Gold,
-                            indicatorColor = Color(0xFF332A1D),
-                            unselectedIconColor = Muted,
-                            unselectedTextColor = Muted
-                        )
-                    )
-                    DropdownMenu(
-                        expanded = moreMenuExpanded,
-                        onDismissRequest = { moreMenuExpanded = false }
-                    ) {
-                        listOf(
-                            "التلفزيون" to "القنوات",
-                            "إدارة قوائم M3U" to "إدارة M3U",
-                            "Vintage" to "Vintage 18+",
-                            "وصل حديثاً" to "القائمة الجديدة"
-                        ).forEach { (label, destination) ->
-                            DropdownMenuItem(
-                                text = { Text(label) },
-                                onClick = {
-                                    selectedShelf = destination
-                                    moreMenuExpanded = false
+                NavigationBarItem(
+                    selected = moreMenuExpanded || selectedShelf in
+                        listOf("القنوات", "إدارة M3U", "Vintage 18+", "القائمة الجديدة", "القسم الخاص"),
+                    onClick = { moreMenuExpanded = true },
+                    icon = {
+                        Box {
+                            Text("⋯", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            DropdownMenu(
+                                expanded = moreMenuExpanded,
+                                onDismissRequest = { moreMenuExpanded = false }
+                            ) {
+                                listOf(
+                                    "التلفزيون" to "القنوات",
+                                    "إدارة قوائم M3U" to "إدارة M3U",
+                                    "Vintage" to "Vintage 18+",
+                                    "وصل حديثاً" to "القائمة الجديدة"
+                                ).forEach { (label, destination) ->
+                                    DropdownMenuItem(
+                                        text = { Text(label) },
+                                        onClick = {
+                                            selectedShelf = destination
+                                            moreMenuExpanded = false
+                                        }
+                                    )
                                 }
-                            )
+                            }
                         }
-                    }
-                }
+                    },
+                    label = { Text("المزيد", fontSize = 10.sp) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = Gold,
+                        selectedTextColor = Gold,
+                        indicatorColor = Color(0xFF332A1D),
+                        unselectedIconColor = Muted,
+                        unselectedTextColor = Muted
+                    )
+                )
             }
         }
     }
