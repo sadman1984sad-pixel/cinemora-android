@@ -456,6 +456,9 @@ fun CinemoraPlayerScreen(
     var pendingSubtitleMime by remember { mutableStateOf<String?>(null) }
     var subtitleNotice by remember { mutableStateOf("اختر مساراً مضمناً أو أرفق ملف SRT/VTT من هاتفك.") }
     var tracksVersion by remember { mutableStateOf(0) }
+    var playbackPositionMs by remember { mutableLongStateOf(0L) }
+    var showQualityDialog by remember { mutableStateOf(false) }
+    var showAudioDialog by remember { mutableStateOf(false) }
     var preferredSubtitleLanguage by remember(context) {
         mutableStateOf(
             context.getSharedPreferences("cinemora_player_settings", android.content.Context.MODE_PRIVATE)
@@ -529,6 +532,15 @@ fun CinemoraPlayerScreen(
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, speechSubtitlesEnabled)
             .build()
+    }
+
+    LaunchedEffect(player, youtubeVideoId, providerPageUrl) {
+        while (isActive) {
+            if (youtubeVideoId == null && providerPageUrl == null) {
+                playbackPositionMs = player.currentPosition.coerceAtLeast(0L)
+            }
+            delay(400L)
+        }
     }
 
     LaunchedEffect(player, playbackSpeechCapture) {
@@ -1024,6 +1036,86 @@ fun CinemoraPlayerScreen(
         )
     }
 
+    if (showQualityDialog) {
+        val videoGroups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+        AlertDialog(
+            onDismissRequest = { showQualityDialog = false },
+            title = { Text("جودة الفيديو", color = Color(0xFFD8B77A)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = {
+                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+                            .build()
+                        showQualityDialog = false
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Text("تلقائية (اختيار المشغل)", color = Color(0xFFD8B77A))
+                    }
+                    videoGroups.forEach { group ->
+                        for (index in 0 until group.length) {
+                            val format = group.getTrackFormat(index)
+                            val label = if (format.height > 0) {
+                                "${format.height}p" + if (format.bitrate > 0) " • ${format.bitrate / 1000} kbps" else ""
+                            } else {
+                                format.label?.takeIf { it.isNotBlank() } ?: "مسار فيديو ${index + 1}"
+                            }
+                            TextButton(onClick = {
+                                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+                                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                                    .addOverride(TrackSelectionOverride(group.mediaTrackGroup, listOf(index)))
+                                    .build()
+                                showQualityDialog = false
+                            }, modifier = Modifier.fillMaxWidth()) {
+                                Text(label, color = Color(0xFFE4E0D8))
+                            }
+                        }
+                    }
+                    if (videoGroups.isEmpty() || videoGroups.all { it.length == 0 }) {
+                        Text("هذا المصدر لا يعرض مسارات جودة يمكن اختيارها يدوياً.", color = Color(0xFFAAA7A0))
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showQualityDialog = false }) { Text("إغلاق") } },
+            containerColor = Color(0xFF171920)
+        )
+    }
+
+    if (showAudioDialog) {
+        val audioGroups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        AlertDialog(
+            onDismissRequest = { showAudioDialog = false },
+            title = { Text("مسار الصوت", color = Color(0xFFD8B77A)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    audioGroups.forEach { group ->
+                        for (index in 0 until group.length) {
+                            val format = group.getTrackFormat(index)
+                            val label = format.label?.takeIf { it.isNotBlank() }
+                                ?: subtitleLanguageName(format.language)
+                            TextButton(onClick = {
+                                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                                    .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                                    .addOverride(TrackSelectionOverride(group.mediaTrackGroup, listOf(index)))
+                                    .build()
+                                showAudioDialog = false
+                            }, modifier = Modifier.fillMaxWidth()) {
+                                Text(label, color = Color(0xFFE4E0D8))
+                            }
+                        }
+                    }
+                    if (audioGroups.isEmpty()) {
+                        Text("لا توجد مسارات صوت إضافية يتيحها المصدر.", color = Color(0xFFAAA7A0))
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showAudioDialog = false }) { Text("إغلاق") } },
+            containerColor = Color(0xFF171920)
+        )
+    }
+
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         if (expandedVideo) {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -1249,6 +1341,88 @@ fun CinemoraPlayerScreen(
                                     fontSize = 12.sp
                                 )
                             }
+                        }
+                    }
+                }
+
+                if (youtubeVideoId == null && providerPageUrl == null) {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF171920))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val durationMs = player.duration.takeIf { it > 0L } ?: 0L
+                        Slider(
+                            value = if (durationMs > 0L) playbackPositionMs.coerceIn(0L, durationMs).toFloat() else 0f,
+                            onValueChange = { playbackPositionMs = it.toLong() },
+                            onValueChangeFinished = {
+                                if (durationMs > 0L) player.seekTo(playbackPositionMs.coerceIn(0L, durationMs))
+                            },
+                            valueRange = 0f..(durationMs.coerceAtLeast(1L).toFloat()),
+                            enabled = durationMs > 0L,
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color(0xFFD8B77A),
+                                activeTrackColor = Color(0xFFD8B77A),
+                                inactiveTrackColor = Color(0xFF454650)
+                            )
+                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                String.format(Locale.ROOT, "%02d:%02d", playbackPositionMs / 60000L, (playbackPositionMs / 1000L) % 60L),
+                                color = Color(0xFFAAA7A0), fontSize = 10.sp
+                            )
+                            Text(
+                                String.format(Locale.ROOT, "%02d:%02d", durationMs / 60000L, (durationMs / 1000L) % 60L),
+                                color = Color(0xFFAAA7A0), fontSize = 10.sp
+                            )
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            TextButton(onClick = {
+                                player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
+                            }) { Text("−10 ث", color = Color(0xFFD8B77A)) }
+                            Button(
+                                onClick = {
+                                    if (player.isPlaying) player.pause() else player.play()
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFFD8B77A),
+                                    contentColor = Color(0xFF090A0E)
+                                )
+                            ) { Text(if (player.isPlaying) "إيقاف مؤقت" else "تشغيل") }
+                            TextButton(onClick = {
+                                val duration = player.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
+                                player.seekTo((player.currentPosition + 10_000L).coerceAtMost(duration))
+                            }) { Text("+10 ث", color = Color(0xFFD8B77A)) }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { showQualityDialog = true },
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFD8B77A))
+                            ) { Text("الجودة") }
+                            OutlinedButton(
+                                onClick = { showAudioDialog = true },
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFD8B77A))
+                            ) { Text("الصوت") }
+                            OutlinedButton(
+                                onClick = { expandedVideo = true },
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFD8B77A))
+                            ) { Text("ملء الشاشة") }
                         }
                     }
                 }
