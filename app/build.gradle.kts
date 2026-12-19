@@ -19,6 +19,7 @@ android {
             applicationIdSuffix = ".preview068"
         }
     }
+    dynamicFeatures += setOf(":speechpack")
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -47,6 +48,6 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("com.google.mlkit:translate:17.0.3")
     implementation("com.google.mlkit:language-id:17.0.6")
-    implementation("dev.ffmpegkit-maintained:whisper-android:1.0.0")
+    implementation("com.google.android.play:feature-delivery:2.1.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
