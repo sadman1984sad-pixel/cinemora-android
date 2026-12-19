@@ -54,12 +54,12 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.Locale
 
-private val Ink = Color(0xFF090A0E)
-private val Panel = Color(0xFF171920)
-private val Gold = Color(0xFFD8B77A)
-private val Ivory = Color(0xFFF3F0E9)
-private val Muted = Color(0xFFAAA7A0)
-private val Border = Color(0xFF34343B)
+private val Ink = Color(0xFF070B12)
+private val Panel = Color(0xFF111A26)
+private val Gold = Color(0xFFC6A66F)
+private val Ivory = Color(0xFFEEF2F7)
+private val Muted = Color(0xFF9AA8B8)
+private val Border = Color(0xFF293647)
 
 // Preferences may outlive several app versions. Read them defensively so a
 // legacy value with a different type cannot crash the launcher during composition.
@@ -3028,20 +3028,50 @@ private fun CinemoraHomeScreen(
                     .padding(horizontal = 18.dp).padding(top = 18.dp, bottom = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("CINEMORA", color = Gold, fontSize = 27.sp,
-                        fontWeight = FontWeight.ExtraBold, letterSpacing = 2.6.sp)
-                    Text("سينما • مسلسلات • عالم بلغتك", color = Muted, fontSize = 11.sp)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "CINEMORA",
+                        color = Ivory,
+                        fontSize = 23.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 2.2.sp
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.width(20.dp).height(1.dp)
+                                .background(Gold)
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text("عالم سينمائي بلغتك", color = Muted, fontSize = 10.sp)
+                    }
                 }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { showDirectTester = !showDirectTester }) {
-                    Text(if (showDirectTester) "إخفاء المصدر" else "مصدر مباشر",
-                        color = Gold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                TextButton(
+                    onClick = { showDirectTester = !showDirectTester },
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        if (showDirectTester) "إخفاء الاختبار" else "اختبار رابط",
+                        color = Muted,
+                        fontSize = 10.sp
+                    )
                 }
-                Surface(color = Color(0xFF29251E), shape = RoundedCornerShape(50.dp)) {
-                    Text("CINEMATIC EDITION", color = Gold, fontSize = 9.sp,
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp))
+                Surface(
+                    color = Panel,
+                    shape = RoundedCornerShape(13.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Border)
+                ) {
+                    Text(
+                        "C",
+                        color = Gold,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                    )
                 }
             }
 
@@ -3082,66 +3112,109 @@ private fun CinemoraHomeScreen(
                 }
             }
 
-            val heroPosterUrl = catalogItems.firstOrNull { !it.logoUrl.isNullOrBlank() }?.logoUrl
+            val heroEntry = catalogItems.firstOrNull {
+                !it.logoUrl.isNullOrBlank() &&
+                    !matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY)
+            } ?: catalogItems.firstOrNull {
+                !matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY)
+            }
             Box(
-                Modifier.fillMaxWidth().height(214.dp).clip(RoundedCornerShape(22.dp))
+                Modifier.fillMaxWidth().height(188.dp).clip(RoundedCornerShape(19.dp))
             ) {
-                if (heroPosterUrl != null) {
+                if (!heroEntry?.logoUrl.isNullOrBlank()) {
                     AsyncImage(
-                        model = heroPosterUrl,
-                        contentDescription = "CINEMORA featured film backdrop",
+                        model = heroEntry?.logoUrl,
+                        contentDescription = heroEntry?.title ?: "CINEMORA featured film",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
                     Box(
                         Modifier.fillMaxSize().background(
-                            Brush.linearGradient(listOf(Color(0xFF6A4920), Color(0xFF29212A), Color(0xFF11131A)))
+                            Brush.linearGradient(
+                                listOf(Color(0xFF26374B), Color(0xFF111B2A), Color(0xFF090F19))
+                            )
                         )
                     )
                 }
                 Box(
                     Modifier.fillMaxSize().background(
-                        Brush.linearGradient(
-                            listOf(Color(0xD90A0B10), Color(0xC9090A0E), Color(0xEE090A0E))
+                        Brush.horizontalGradient(
+                            listOf(Color(0xEE070B12), Color(0xA8070B12), Color(0x55070B12))
                         )
                     )
                 )
                 Column(
-                    Modifier.fillMaxSize().padding(19.dp),
+                    Modifier.fillMaxSize().padding(horizontal = 17.dp, vertical = 15.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("CINEMORA STUDIO", color = Gold, fontSize = 10.sp,
-                                fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp)
-                            Text("YOUR PERSONAL CINEMA", color = Color(0xFFE9D4AD), fontSize = 8.sp,
-                                letterSpacing = 1.2.sp)
-                        }
+                        Text(
+                            "CINEMORA  /  SELECTED",
+                            color = Gold,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.4.sp
+                        )
                         Spacer(Modifier.weight(1f))
-                        Surface(color = Color(0xAA171920), shape = RoundedCornerShape(50.dp)) {
-                            Text("EDITION  0.8.6", color = Gold, fontSize = 9.sp,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+                        Surface(
+                            color = Color(0x99111A26),
+                            shape = RoundedCornerShape(8.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x557F91A8))
+                        ) {
+                            Text(
+                                "اختيار من مكتبتك",
+                                color = Ivory,
+                                fontSize = 9.sp,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                            )
                         }
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Text("عالمك السينمائي يبدأ هنا", color = Ivory,
-                            fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.ExtraBold)
-                        Text("أفلام ومسلسلات مختارة • مكتبتك • ترجمة ذكية", color = Color(0xFFE8D4B1),
-                            fontSize = 11.sp, letterSpacing = 0.1.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            heroEntry?.title ?: "اكتشف عالماً من الحكايات",
+                            color = Ivory,
+                            fontSize = 21.sp,
+                            lineHeight = 27.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 2
+                        )
+                        Text(
+                            listOfNotNull(heroEntry?.year, heroEntry?.category)
+                                .joinToString("  •  ")
+                                .ifBlank { "أفلام ومسلسلات ومكتبتك الخاصة" },
+                            color = Color(0xFFD0D9E4),
+                            fontSize = 10.sp,
+                            maxLines = 1
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Button(
-                                onClick = { selectedShelf = "التتبّع الذكي" },
-                                shape = RoundedCornerShape(50.dp),
-                                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 5.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
-                            ) { Text("صيّاد الأفلام", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
-                            OutlinedButton(
-                                onClick = { selectedShelf = "Vintage 18+" },
-                                shape = RoundedCornerShape(50.dp),
-                                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 5.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Ivory)
-                            ) { Text("Vintage", fontSize = 10.sp) }
+                                onClick = {
+                                    if (heroEntry != null) onPlayCatalog(heroEntry)
+                                    else selectedShelf = "الأفلام"
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 15.dp, vertical = 5.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Gold,
+                                    contentColor = Color(0xFF101722)
+                                )
+                            ) {
+                                Text(
+                                    if (heroEntry != null) "شاهد الآن  ▶" else "اكتشف المكتبة",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            TextButton(
+                                onClick = { selectedShelf = "الأفلام" },
+                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 5.dp)
+                            ) {
+                                Text("استكشف الأفلام", color = Ivory, fontSize = 10.sp)
+                            }
                         }
                     }
                 }
@@ -3185,7 +3258,8 @@ private fun CinemoraHomeScreen(
                 modifier = Modifier.fillMaxWidth())
             }
             NavigationBar(
-                containerColor = Panel,
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = Color(0xFF0A111C),
                 contentColor = Gold,
                 tonalElevation = 0.dp
             ) {
@@ -3205,7 +3279,7 @@ private fun CinemoraHomeScreen(
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Gold,
                             selectedTextColor = Gold,
-                            indicatorColor = Color(0xFF332A1D),
+                            indicatorColor = Color(0xFF263548),
                             unselectedIconColor = Muted,
                             unselectedTextColor = Muted
                         )
@@ -3556,7 +3630,7 @@ private fun CatalogSection(
                         Text("قفل الخاص", color = Muted, fontSize = 10.sp)
                     }
                 }
-                Surface(color = Color(0xFF29251E), shape = RoundedCornerShape(50.dp)) {
+                Surface(color = Color(0xFF1A2737), shape = RoundedCornerShape(50.dp)) {
                     Text("CINEMORA", color = Gold, fontSize = 9.sp,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
                 }
@@ -3577,20 +3651,13 @@ private fun CatalogSection(
             }
         }
 
-        val featuredEntry = items.firstOrNull {
-            !matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY)
-        }
-        if (selectedShelf == "المكتبة" && featuredEntry != null) {
-            FeaturedCatalogCard(entry = featuredEntry, onPlay = onPlay)
-        }
-
         if (selectedShelf == "الأفلام" || selectedShelf == "المكتبة" ||
             selectedShelf == "المسلسلات" || selectedShelf == "مكتبتي" || selectedShelf == "Vintage 18+" ||
             selectedShelf == "القسم الخاص" || selectedShelf == "القنوات" ||
             selectedShelf == "القائمة الجديدة") {
             Card(
                 Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = Panel)
             ) {
                 Column(
@@ -4140,7 +4207,7 @@ private fun CinematicPosterCard(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Box(
-                Modifier.fillMaxWidth().height(218.dp).background(Color(0xFF252128))
+                Modifier.fillMaxWidth().height(190.dp).background(Color(0xFF182435))
             ) {
                 if (!entry.logoUrl.isNullOrBlank()) {
                     AsyncImage(
@@ -4239,7 +4306,7 @@ private fun StatusPill(status: String?) {
 
 @Composable
 private fun FormatPill(label: String) {
-    Surface(color = Color(0xFF292A31), shape = RoundedCornerShape(12.dp)) {
+    Surface(color = Color(0xFF1A2737), shape = RoundedCornerShape(12.dp)) {
         Text(label, color = Gold, textAlign = TextAlign.Center, fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
     }
