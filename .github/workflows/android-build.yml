@@ -107,12 +107,13 @@ jobs:
           disable-animations: true
           script: |
             set -eu
-            echo "Installing CINEMORA 0.8.9..."
+            pkg=com.cinemora.app.standalone089
+            echo "Installing CINEMORA 0.9.0..."
             adb wait-for-device
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb logcat -c
-            adb shell am force-stop com.cinemora.app.standalone089 || true
-            adb shell monkey -p com.cinemora.app.standalone089 -c android.intent.category.LAUNCHER 1
+            adb shell am force-stop "$pkg" || true
+            adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
             sleep 15
             if ! adb shell pidof com.cinemora.app.standalone089 >/dev/null 2>&1; then
               echo "CINEMORA failed on first launch."
@@ -126,7 +127,7 @@ jobs:
             fi
             adb shell am force-stop "$pkg"
             sleep 2
-            adb shell monkey -p "$pkg" 1
+            adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
             sleep 15
             if ! adb shell pidof "$pkg" >/dev/null 2>&1; then
               echo "CINEMORA process exited after cold relaunch."
