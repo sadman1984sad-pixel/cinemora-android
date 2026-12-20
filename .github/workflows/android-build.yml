@@ -108,10 +108,10 @@ jobs:
           emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -camera-back none"
           disable-animations: true
           script: |
-            set -eu
+            bash -euo pipefail <<'CINEMORA_SMOKE'
             pkg=com.cinemora.app.standalone090
             activity=com.cinemora.app.MainActivity
-            apk=app/build/outputs/apk/debug/app-debug.apk
+            apk="$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk"
 
             echo "Installing CINEMORA 0.9.4 ($pkg)..."
             adb wait-for-device
@@ -160,4 +160,5 @@ jobs:
             sleep 2
             launch_and_verify "cold relaunch"
             echo "CINEMORA 0.9.4 first-launch and cold-relaunch smoke tests passed."
+            CINEMORA_SMOKE
 
