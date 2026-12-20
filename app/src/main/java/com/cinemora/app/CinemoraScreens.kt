@@ -5150,7 +5150,7 @@ private fun CatalogSection(
                         onRemove = onRemovePlaylist,
                         onBrowse = { url ->
                             selectedCustomPlaylistSource = customPlaylistSourceName(url)
-                            selectedShelf = "الأفلام"
+                            onShelfSelected("الأفلام")
                             page = 0
                         }
                     )
@@ -5416,7 +5416,7 @@ private fun CatalogSection(
                         onRemove = onRemoveChannelPlaylist,
                         onBrowse = { url ->
                             selectedChannelSource = channelPlaylistSourceName(url)
-                            selectedShelf = "القنوات"
+                            onShelfSelected("القنوات")
                             page = 0
                         }
                     )
