@@ -106,7 +106,7 @@ jobs:
           emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim"
           disable-animations: true
           script: |
-            set -euo pipefail
+            set -eu
             echo "Waiting for Android emulator..."
             adb wait-for-device
             for attempt in $(seq 1 90); do
