@@ -2739,8 +2739,8 @@ fun CinemoraRoot() {
             true
         }
     }
-    val addStalkerPortal: (String, String, String, String, String, String) -> Boolean =
-        { name, rawPortal, rawMac, serial, device, signature ->
+    val addStalkerPortal: (String, String, String, String, String, String, String, String, String, String, String, String, String) -> Boolean =
+        { name, rawPortal, rawMac, serial, device, signature, username, password, serverUrl, epgUrl, expirationDate, countText, sourceLabel ->
             val portalUrl = rawPortal.trim().trimEnd('/')
             val normalizedMac = normalizeMacAddress(rawMac)
             if (!isValidStalkerPortal(portalUrl) || normalizedMac == null ||
@@ -2755,7 +2755,14 @@ fun CinemoraRoot() {
                     macAddress = normalizedMac,
                     serialNumber = serial.trim(),
                     deviceId = device.trim(),
-                    signature = signature.trim()
+                    signature = signature.trim(),
+                    username = username.trim(),
+                    password = password.trim(),
+                    serverUrl = serverUrl.trim(),
+                    epgUrl = epgUrl.trim(),
+                    expirationDate = expirationDate.trim(),
+                    advertisedChannelCount = countText.trim().toIntOrNull(),
+                    sourceLabel = sourceLabel.trim().ifBlank { "إضافة يدوية" }
                 )
                 val updated = stalkerPortals + portal
                 stalkerPortals = updated
@@ -3873,7 +3880,7 @@ private fun CinemoraHomeScreen(
     channelPlaylistUrls: List<String>,
     privatePlaylistUrls: List<String>,
     stalkerPortals: List<StalkerPortalSubscription>,
-    onAddStalkerPortal: (String, String, String, String, String, String) -> Boolean,
+    onAddStalkerPortal: (String, String, String, String, String, String, String, String, String, String, String, String, String) -> Boolean,
     onRemoveStalkerPortal: (String) -> Unit,
     privatePinHash: String,
     privateShelfUnlocked: Boolean,
@@ -4281,7 +4288,7 @@ private fun CatalogSection(
     channelPlaylistUrls: List<String>,
     privatePlaylistUrls: List<String>,
     stalkerPortals: List<StalkerPortalSubscription>,
-    onAddStalkerPortal: (String, String, String, String, String, String) -> Boolean,
+    onAddStalkerPortal: (String, String, String, String, String, String, String, String, String, String, String, String, String) -> Boolean,
     onRemoveStalkerPortal: (String) -> Unit,
     privatePinHash: String,
     privateShelfUnlocked: Boolean,
@@ -4355,7 +4362,8 @@ private fun CatalogSection(
             return
         }
         val added = onAddStalkerPortal(
-            magPortalName, magPortalUrl, normalizedMac, magSerial, magDeviceId, magSignature
+            magPortalName, magPortalUrl, normalizedMac, magSerial, magDeviceId, magSignature,
+            "", "", "", "", "", "", "إضافة يدوية"
         )
         magMessage = if (added) {
             magPortalName = ""
@@ -4403,17 +4411,16 @@ private fun CatalogSection(
 
     fun saveSmartImport(parsed: SmartSubscriptionPaste) {
         val addedPlaylists = onAddChannelPlaylists(parsed.playlistUrls)
-        val portalAdded = if (
-            !parsed.portalUrl.isNullOrBlank() &&
-            !parsed.macAddress.isNullOrBlank() &&
-            isValidStalkerPortal(parsed.portalUrl)
-        ) {
-            val normalizedMac = normalizeMacAddress(parsed.macAddress)
-            if (normalizedMac != null) {
-                val hostName = Uri.parse(parsed.portalUrl).host.orEmpty()
-                onAddStalkerPortal(hostName, parsed.portalUrl, normalizedMac, "", "", "")
-            } else false
-        } else false
+        val addedMagCount = parsed.magSubscriptions.count { mag ->
+            val hostName = Uri.parse(mag.portalUrl).host.orEmpty()
+            onAddStalkerPortal(
+                mag.name.ifBlank { hostName }, mag.portalUrl, mag.macAddress,
+                mag.serialNumber, mag.deviceId, mag.signature, mag.username,
+                mag.password, mag.serverUrl, mag.epgUrl, mag.expirationDate,
+                mag.advertisedChannelCount?.toString().orEmpty(), "استيراد جماعي • MAG"
+            )
+        }
+        val portalAdded = addedMagCount > 0
 
         // Keep an EPG source encrypted for the guide integration; do not imply
         // that an EPG is active until the guide parser actually consumes it.
@@ -4424,9 +4431,9 @@ private fun CatalogSection(
 
         val summary = buildList {
             if (addedPlaylists > 0) add("تم حفظ $addedPlaylists قائمة M3U/Xtream مشفّرة")
-            if (portalAdded) add("تم حفظ بوابة MAG وبدأ التحقق منها")
-            if (!parsed.portalUrl.isNullOrBlank() && parsed.macAddress.isNullOrBlank()) {
-                add("تم التعرف على بوابة MAG؛ يلزم MAC مفعّل من مزوّد الخدمة لإضافتها")
+            if (portalAdded) add("تم حفظ $addedMagCount اشتراك MAG منفصل، حتى عند تكرار عنوان البوابة")
+            if (parsed.hasPortalLabel && parsed.magSubscriptions.isEmpty()) {
+                add("تم التعرف على Portal لكن لم يُعثر على MAC صالح مرتبط به")
             }
             if (!parsed.epgUrl.isNullOrBlank()) add("تم حفظ رابط EPG مشفّراً لربطه بدليل البرامج")
             if (addedPlaylists == 0 && !portalAdded) add("لم تُضف اشتراكات جديدة؛ الروابط مكررة أو غير صالحة")
@@ -4438,7 +4445,7 @@ private fun CatalogSection(
         }
         lastAutoImportFingerprint = (
             parsed.playlistUrls.sorted().joinToString("|") +
-                "|" + parsed.portalUrl.orEmpty() + "|" + parsed.macAddress.orEmpty() +
+                "|" + parsed.magSubscriptions.map { it.portalUrl + "|" + it.macAddress }.sorted().joinToString("|") +
                 "|" + parsed.epgUrl.orEmpty()
             ).hashCode().toString()
         if (addedPlaylists > 0 || portalAdded) {
@@ -4462,10 +4469,7 @@ private fun CatalogSection(
         if (selectedShelf != "القنوات" || smartImportText.isBlank()) return@LaunchedEffect
         kotlinx.coroutines.delay(1000)
         val parsed = parseSmartSubscriptionPaste(smartImportText)
-        val validMag = parsed.hasPortalLabel &&
-            !parsed.portalUrl.isNullOrBlank() &&
-            isValidStalkerPortal(parsed.portalUrl) &&
-            normalizeMacAddress(parsed.macAddress.orEmpty()) != null
+        val validMag = parsed.magSubscriptions.isNotEmpty()
         val hasImportableItems = parsed.playlistUrls.isNotEmpty() || validMag
         if (!hasImportableItems) {
             if (parsed.hasPortalLabel && parsed.macAddress.isNullOrBlank()) {
@@ -4480,7 +4484,7 @@ private fun CatalogSection(
         }
         val fingerprint = (
             parsed.playlistUrls.sorted().joinToString("|") +
-                "|" + parsed.portalUrl.orEmpty() + "|" + parsed.macAddress.orEmpty() +
+                "|" + parsed.magSubscriptions.map { it.portalUrl + "|" + it.macAddress }.sorted().joinToString("|") +
                 "|" + parsed.epgUrl.orEmpty()
             ).hashCode().toString()
         if (fingerprint == lastAutoImportFingerprint) return@LaunchedEffect
@@ -5690,31 +5694,70 @@ private fun SavedStalkerPortalsPanel(
     ) {
         Column(
             Modifier.fillMaxWidth().padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text("بوابات MAG المحفوظة • ${portals.size}", color = Gold,
+            Text("اشتراكات MAG المحفوظة • ${portals.size}", color = Gold,
                 fontSize = 12.sp, fontWeight = FontWeight.Bold)
             portals.forEachIndexed { index, portal ->
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(portal.name.ifBlank { "بوابة MAG ${index + 1}" }, color = Ivory,
-                            fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            Uri.parse(portal.portalUrl).host.orEmpty() + " • MAC محفوظ ومشفّر",
-                            color = Muted, fontSize = 10.sp, maxLines = 1
-                        )
+                var expanded by remember(portal.id) { mutableStateOf(false) }
+                var revealPassword by remember(portal.id) { mutableStateOf(false) }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(portal.name.ifBlank { "اشتراك MAG ${index + 1}" }, color = Ivory,
+                                fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                Uri.parse(portal.portalUrl).host.orEmpty() +
+                                    " • MAC …" + portal.macAddress.takeLast(5) + " • محفوظ مشفّراً",
+                                color = Muted, fontSize = 10.sp, maxLines = 1
+                            )
+                        }
+                        TextButton(onClick = { expanded = !expanded }) {
+                            Text(if (expanded) "إخفاء" else "التفاصيل", color = Gold, fontSize = 10.sp)
+                        }
+                        TextButton(onClick = { onRemove(portal.id) }) {
+                            Text("حذف", color = Color(0xFFFF9B91), fontSize = 10.sp)
+                        }
                     }
-                    TextButton(onClick = { onRemove(portal.id) }) {
-                        Text("حذف", color = Color(0xFFFF9B91), fontSize = 10.sp)
+                    if (expanded) {
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF111A26)).padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text("نوع المصدر: MAG / Stalker", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text("مصدر الإضافة: ${portal.sourceLabel}", color = Muted, fontSize = 10.sp)
+                            Text("عنوان Portal: ${portal.portalUrl}", color = Ivory, fontSize = 10.sp)
+                            if (portal.serverUrl.isNotBlank()) Text("الخادم: ${portal.serverUrl}", color = Ivory, fontSize = 10.sp)
+                            if (portal.username.isNotBlank()) Text("اسم المستخدم: ${portal.username}", color = Ivory, fontSize = 10.sp)
+                            if (portal.password.isNotBlank()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("كلمة المرور: " + if (revealPassword) portal.password else "••••••••",
+                                        color = Ivory, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = { revealPassword = !revealPassword }) {
+                                        Text(if (revealPassword) "إخفاء" else "إظهار", color = Gold, fontSize = 10.sp)
+                                    }
+                                }
+                            } else Text("كلمة المرور: غير مطلوبة في نمط MAC / MAG القياسي", color = Muted, fontSize = 10.sp)
+                            Text("عنوان MAC: محفوظ مشفّراً • …" + portal.macAddress.takeLast(5), color = Muted, fontSize = 10.sp)
+                            if (portal.serialNumber.isNotBlank()) Text("Serial Number: ${portal.serialNumber}", color = Ivory, fontSize = 10.sp)
+                            if (portal.deviceId.isNotBlank()) Text("Device ID: ${portal.deviceId}", color = Ivory, fontSize = 10.sp)
+                            if (portal.signature.isNotBlank()) Text("Device Signature: محفوظ", color = Muted, fontSize = 10.sp)
+                            if (portal.expirationDate.isNotBlank()) Text("تاريخ الانتهاء: ${portal.expirationDate}", color = Ivory, fontSize = 10.sp)
+                            portal.advertisedChannelCount?.let {
+                                Text("عدد القنوات المعلن من المزود: $it (ليس عدد القنوات التي تم جلبها)", color = Ivory, fontSize = 10.sp)
+                            }
+                            if (portal.epgUrl.isNotBlank()) Text("EPG: ${portal.epgUrl}", color = Ivory, fontSize = 10.sp)
+                            Text("الحالة: بيانات محفوظة؛ لا يُعد الاشتراك مفعّلاً حتى ينجح اتصال المزود.",
+                                color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
+                        }
                     }
                 }
-                if (index != portals.lastIndex) {
-                    Spacer(Modifier.fillMaxWidth().height(1.dp).background(Border))
-                }
+                if (index != portals.lastIndex) Spacer(Modifier.fillMaxWidth().height(1.dp).background(Border))
             }
         }
     }
