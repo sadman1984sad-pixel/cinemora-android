@@ -6,6 +6,7 @@ on:
       - main
       - "foundation/**"
       - "feature/**"
+      - "design/**"
   pull_request:
     branches:
       - main
