@@ -1147,21 +1147,19 @@ private fun catalogEntryFromJson(value: org.json.JSONObject): CatalogEntry? {
     }
     if (streams.isEmpty()) return null
     fun nullable(key: String) = value.optString(key).takeIf { it.isNotBlank() && it != "null" }
-    return restoreVintageShelfEntry(
-        CatalogEntry(
-            title = title,
-            category = value.optString("category", "متنوع"),
-            contentType = value.optString("contentType", "فيلم"),
-            language = nullable("language"),
-            year = nullable("year"),
-            logoUrl = nullable("logoUrl"),
-            streamUrls = streams,
-            source = value.optString("source", "محفوظ محلياً"),
-            license = nullable("license"),
-            author = nullable("author"),
-            ageRating = nullable("ageRating"),
-            country = nullable("country")
-        )
+    return CatalogEntry(
+        title = title,
+        category = value.optString("category", "متنوع"),
+        contentType = value.optString("contentType", "فيلم"),
+        language = nullable("language"),
+        year = nullable("year"),
+        logoUrl = nullable("logoUrl"),
+        streamUrls = streams,
+        source = value.optString("source", "محفوظ محلياً"),
+        license = nullable("license"),
+        author = nullable("author"),
+        ageRating = nullable("ageRating"),
+        country = nullable("country")
     )
 }
 
@@ -1352,9 +1350,7 @@ private fun enrichWithImdaM18(
     if (officialRating.isNullOrBlank()) entry
     else entry.copy(
         // Keep the dedicated Vintage shelf label; otherwise the standalone tab becomes empty.
-        category = if (entry.category == VINTAGE_MATURE_CATEGORY)
-            VINTAGE_MATURE_CATEGORY
-        else "الأعمال الناضجة +18",
+        category = "الأعمال الناضجة +18",
         ageRating = officialRating
     )
 }
@@ -1366,115 +1362,7 @@ private data class PlaylistSource(
     val categoryOverride: String? = null,
     val allowLicensedArchive: Boolean = false
 )
-private const val VINTAGE_MATURE_CATEGORY = "Vintage 18+ • السينما الناضجة الكلاسيكية"
-
-private val VINTAGE_MATURE_CATALOG = listOf(
-    CatalogEntry(
-        title = "Últimas imágenes del naufragio (1989) • آخر صور الغرق",
-        category = VINTAGE_MATURE_CATEGORY,
-        contentType = "فيلم",
-        language = "الإسبانية",
-        year = "1989",
-        logoUrl = "https://img.rtve.es/v/6677892/square/?h=400",
-        streamUrls = listOf("https://www.rtve.es/play/videos/cine-de-siempre/ultimas-imagenes-naufragio/6677892/"),
-        source = "RTVE Play • صفحة بث رسمية",
-        author = "Eliseo Subiela",
-        ageRating = "18+ (تصنيف RTVE الإسباني)",
-        country = "الأرجنتين"
-    ),
-    CatalogEntry(
-        title = "Dios los cría (1991)",
-        category = VINTAGE_MATURE_CATEGORY,
-        contentType = "فيلم",
-        language = "الإسبانية",
-        year = "1991",
-        logoUrl = "https://img.rtve.es/v/6672916/square/?h=400",
-        streamUrls = listOf("https://www.rtve.es/play/videos/cine-de-siempre/dios-cria/6672916/"),
-        source = "RTVE Play • صفحة بث رسمية",
-        author = "Fernando Ayala",
-        ageRating = "18+ (تصنيف RTVE الإسباني)",
-        country = "الأرجنتين"
-    ),
-    CatalogEntry(
-        title = "Siete mil días juntos (1994)",
-        category = VINTAGE_MATURE_CATEGORY,
-        contentType = "فيلم",
-        language = "الإسبانية",
-        year = "1994",
-        logoUrl = "https://img.rtve.es/v/5747665/square/?h=400",
-        streamUrls = listOf("https://www.rtve.es/play/videos/cine-de-siempre/siete-mil-dias-juntos/5747665/"),
-        source = "RTVE Play • صفحة بث رسمية",
-        author = "Fernando Fernán Gómez",
-        ageRating = "18+ (تصنيف RTVE الإسباني)",
-        country = "إسبانيا"
-    ),
-    CatalogEntry(
-        title = "Night Journey (1977) • 야행",
-        category = VINTAGE_MATURE_CATEGORY,
-        contentType = "فيلم",
-        language = "الكورية",
-        year = "1977",
-        logoUrl = "https://img.youtube.com/vi/DnrgRbIL6bY/hqdefault.jpg",
-        streamUrls = listOf("https://www.youtube.com/watch?v=DnrgRbIL6bY"),
-        source = "Korean Film Archive • قناة رسمية",
-        author = "Kim Soo-yong",
-        ageRating = "19+ (كوريا الجنوبية)",
-        country = "كوريا الجنوبية"
-    ),
-    CatalogEntry(
-        title = "A Student Boarder (1966) • 하숙생",
-        category = VINTAGE_MATURE_CATEGORY,
-        contentType = "فيلم",
-        language = "الكورية",
-        year = "1966",
-        logoUrl = "https://img.youtube.com/vi/UmQfRqau3yg/hqdefault.jpg",
-        streamUrls = listOf("https://www.youtube.com/watch?v=UmQfRqau3yg"),
-        source = "Korean Film Archive • قناة رسمية",
-        author = "Jeong Jin-woo",
-        ageRating = "19+ (كوريا الجنوبية)",
-        country = "كوريا الجنوبية"
-    ),
-    CatalogEntry(
-        title = "Between the Knees (1984) • 무릎과 무릎 사이",
-        category = VINTAGE_MATURE_CATEGORY,
-        contentType = "فيلم",
-        language = "الكورية",
-        year = "1984",
-        logoUrl = "https://img.youtube.com/vi/LJIzKFtcM0I/hqdefault.jpg",
-        streamUrls = listOf("https://www.youtube.com/watch?v=LJIzKFtcM0I"),
-        source = "Korean Cultural Center • مصدر رسمي",
-        author = "Lee Jang-ho",
-        ageRating = "19+ (كوريا الجنوبية)",
-        country = "كوريا الجنوبية"
-    ),
-    CatalogEntry(
-        title = "The Pollen of Flowers (1972) • 화분",
-        category = VINTAGE_MATURE_CATEGORY,
-        contentType = "فيلم",
-        language = "الكورية",
-        year = "1972",
-        logoUrl = "https://img.youtube.com/vi/jLvJBBHSRaw/hqdefault.jpg",
-        streamUrls = listOf("https://www.youtube.com/watch?v=jLvJBBHSRaw"),
-        source = "Korean Film Archive • قناة رسمية",
-        author = "Ha Gil-jong",
-        ageRating = "19+ (كوريا الجنوبية)",
-        country = "كوريا الجنوبية"
-    )
-)
-
-private fun restoreVintageShelfEntry(entry: CatalogEntry): CatalogEntry {
-    val reference = VINTAGE_MATURE_CATALOG.firstOrNull { candidate ->
-        candidate.streamUrls.any { it in entry.streamUrls } ||
-            normalizeFilmTitle(candidate.title) == normalizeFilmTitle(entry.title)
-    } ?: return entry
-
-    // Migrate old cache rows whose Vintage category was replaced by the generic 18+ label.
-    return entry.copy(
-        category = VINTAGE_MATURE_CATEGORY,
-        ageRating = entry.ageRating?.takeIf(::isConfirmed18Rating) ?: reference.ageRating,
-        country = entry.country?.takeIf(String::isNotBlank) ?: reference.country
-    )
-}
+private const val LEGACY_REMOVED_MATURE_CATEGORY = "Vintage 18+ • السينما الناضجة الكلاسيكية"
 
 private data class FullCatalogLoad(
     val regularResults: List<Pair<String, Result<List<CatalogEntry>>>>,
@@ -2030,8 +1918,8 @@ private fun matchesCinematicSection(entry: CatalogEntry, section: String): Boole
                 includes(entry.source, "lesbian", "sapphic", "wlw")) &&
                 (isConfirmed18Rating(entry.ageRating) ||
                     isExplicitAdultMetadata(entry.title, entry.category))
-        VINTAGE_MATURE_CATEGORY ->
-            entry.category == VINTAGE_MATURE_CATEGORY &&
+        LEGACY_REMOVED_MATURE_CATEGORY ->
+            entry.category == LEGACY_REMOVED_MATURE_CATEGORY &&
                 isConfirmed18Rating(entry.ageRating) &&
                 !isExplicitAdultMetadata(entry.title, entry.category)
         else -> entry.category == section
@@ -2500,7 +2388,7 @@ fun CinemoraRoot() {
             )
                 .filter { entry ->
                     entry.streamUrls.isNotEmpty() &&
-                        entry.category != VINTAGE_MATURE_CATEGORY &&
+                        entry.category != LEGACY_REMOVED_MATURE_CATEGORY &&
                         entry.category != "الأعمال الناضجة +18" &&
                         !isExplicitAdultMetadata(entry.title, entry.category)
                 }
@@ -2692,7 +2580,7 @@ fun CinemoraRoot() {
         val cached = withContext(Dispatchers.IO) { readCatalogCache(context) }
         if (cached != null) {
             catalog = cached.movies.filterNot {
-                deletionKey(it) in deletedCatalogKeys || it.category == VINTAGE_MATURE_CATEGORY ||
+                deletionKey(it) in deletedCatalogKeys || it.category == LEGACY_REMOVED_MATURE_CATEGORY ||
                     it.category == "الأعمال الناضجة +18"
             }
             channelCatalog = cached.channels.filterNot { deletionKey(it) in deletedCatalogKeys }
@@ -3817,9 +3705,9 @@ private fun CinemoraHomeScreen(
 
             val heroEntry = catalogItems.firstOrNull {
                 !it.logoUrl.isNullOrBlank() &&
-                    !matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY)
+                    !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
             } ?: catalogItems.firstOrNull {
-                !matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY)
+                !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
             }
             Box(
                 Modifier.fillMaxWidth().height(188.dp).clip(RoundedCornerShape(19.dp))
@@ -4274,7 +4162,7 @@ private fun CatalogSection(
 
     if (selectedShelf == "التتبّع الذكي") {
         SmartFilmDiscoveryScreen(
-            items = items.filterNot { matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY) },
+            items = items.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) },
             playbackStatuses = playbackStatuses,
             onPlay = onPlay
         )
@@ -4324,17 +4212,17 @@ private fun CatalogSection(
 
     val shelfItems = when (selectedShelf) {
         "إدارة M3U" -> emptyList()
-        "القائمة الجديدة" -> newItems.filterNot { matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY) }
+        "القائمة الجديدة" -> newItems.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) }
         "الأفلام" -> items.filter {
-            it.contentType == "فيلم" && !matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY)
+            it.contentType == "فيلم" && !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
         }
         "المسلسلات" -> items.filter { it.contentType == "مسلسل" }
         "القنوات" -> channels
         "القسم الخاص" -> if (privateShelfUnlocked) privateItems else emptyList()
-        else -> items.filterNot { matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY) }
+        else -> items.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) }
     }
     // Public film taxonomy: deliberately excludes Vintage, age-restricted and private Sapphic shelves.
-    // These remain available in their dedicated hidden/private destinations and are not deleted.
+    // Legacy adult and discontinued Vintage entries are excluded from the public catalog.
     val cinematicSections = listOf(
         "أكشن ومغامرات",
         "دراما",
@@ -4368,7 +4256,7 @@ private fun CatalogSection(
     )
     val availableRawCategories = shelfItems.map { it.category }.filter { category ->
         category.isNotBlank() && category != "متنوع" &&
-            category != VINTAGE_MATURE_CATEGORY &&
+            category != LEGACY_REMOVED_MATURE_CATEGORY &&
             !category.contains("18+") &&
             !category.contains("lesbian", ignoreCase = true) &&
             !category.contains("sapphic", ignoreCase = true) &&
@@ -4487,17 +4375,17 @@ private fun CatalogSection(
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 SummaryPill("أفلام " + items.count {
-                    it.contentType == "فيلم" && !matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY)
+                    it.contentType == "فيلم" && !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
                 })
                 SummaryPill("مسلسلات " + items.count { it.contentType == "مسلسل" })
                 SummaryPill("جديد " + newItems.count {
-                    !matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY)
+                    !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
                 })
             }
         }
 
         if (selectedShelf == "الأفلام" || selectedShelf == "المكتبة" ||
-            selectedShelf == "المسلسلات" || selectedShelf == "مكتبتي" || selectedShelf == "Vintage 18+" ||
+            selectedShelf == "المسلسلات" || selectedShelf == "مكتبتي" ||
             selectedShelf == "القسم الخاص" || selectedShelf == "القنوات" ||
             selectedShelf == "القائمة الجديدة") {
             Card(
