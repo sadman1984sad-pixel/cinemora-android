@@ -1131,6 +1131,7 @@ private data class FullCatalogLoad(
     val channelResults: List<Pair<String, Result<List<CatalogEntry>>>>,
     val adultResults: List<Pair<String, Result<List<CatalogEntry>>>>,
     val commonsItems: List<CatalogEntry>,
+    val peerTubeItems: List<CatalogEntry>,
     val diagnostic: String?
 )
 
@@ -1837,11 +1838,12 @@ class CinemoraCatalogRefreshWorker(
         val channelResults = fetchCatalogSources(channelSources)
         val matureResults = fetchCatalogSources(matureSources, includeExplicit = true)
         val commons = withContext(Dispatchers.IO) { loadWikimediaPublicDomainFilms() }
+        val peerTubeItems = discoverPeerTubeFeatureFilms()
         val imdaRatings = withContext(Dispatchers.IO) { loadImdaM18Ratings(context) }
 
         val previous = readCatalogCache(context) ?: PersistedCatalog(emptyList(), emptyList(), emptyList())
         val freshRegular = enrichWithImdaM18(
-            OPEN_FILM_CATALOG + VINTAGE_MATURE_CATALOG + commons.items +
+            OPEN_FILM_CATALOG + VINTAGE_MATURE_CATALOG + commons.items + peerTubeItems +
                 regularResults.filter { it.second.isSuccess }.flatMap { it.second.getOrDefault(emptyList()) },
             imdaRatings
         )
@@ -1864,7 +1866,7 @@ class CinemoraCatalogRefreshWorker(
             .filterNot { deletionKey(it) in deletedKeys }
 
         val succeeded = (regularResults + channelResults + matureResults).any { it.second.isSuccess } ||
-            commons.items.isNotEmpty()
+            commons.items.isNotEmpty() || peerTubeItems.isNotEmpty()
         if (!succeeded) return Result.retry()
 
         saveCatalogCache(context, movies, channels, mature)
@@ -1998,7 +2000,11 @@ fun CinemoraRoot() {
                     async { source.name to fetchPlaylistEntries(source, includeExplicit = true) }
                 }.awaitAll()
                 val commons = async { loadWikimediaPublicDomainFilms() }.await()
-                FullCatalogLoad(results, channelResults, adultResults, commons.items, commons.diagnostic)
+                val peerTubeItems = async { discoverPeerTubeFeatureFilms() }.await()
+                FullCatalogLoad(
+                    results, channelResults, adultResults, commons.items,
+                    peerTubeItems, commons.diagnostic
+                )
             }
 
             val results = loadResult.regularResults
@@ -2006,7 +2012,8 @@ fun CinemoraRoot() {
             val m3uEntries = successful.flatMap { it.second.getOrDefault(emptyList()) }
             val imdaRatings = withContext(Dispatchers.IO) { loadImdaM18Ratings(context) }
             val freshEntries = enrichWithImdaM18(
-                OPEN_FILM_CATALOG + VINTAGE_MATURE_CATALOG + loadResult.commonsItems + m3uEntries,
+                OPEN_FILM_CATALOG + VINTAGE_MATURE_CATALOG + loadResult.commonsItems +
+                    loadResult.peerTubeItems + m3uEntries,
                 imdaRatings
             )
             val verifiedMatureEntries = enrichWithImdaM18(
@@ -2039,7 +2046,8 @@ fun CinemoraRoot() {
             newCatalogItems = merged.filter { catalogKey(it) in updatedNewKeys }
             catalog = merged
             val anySourceLoaded = (results + loadResult.channelResults + loadResult.adultResults)
-                .any { it.second.isSuccess } || loadResult.commonsItems.isNotEmpty()
+                .any { it.second.isSuccess } || loadResult.commonsItems.isNotEmpty() ||
+                loadResult.peerTubeItems.isNotEmpty()
             if (anySourceLoaded) {
                 statusPrefs.edit().putLong("last_catalog_refresh", System.currentTimeMillis()).apply()
             }
@@ -3039,6 +3047,23 @@ private fun searchWikimediaCommonsFilms(rawQuery: String): List<DeepScoutResult>
         )
     }
     return results.distinctBy { it.pageUrl }
+}
+
+private suspend fun discoverPeerTubeFeatureFilms(): List<CatalogEntry> = withContext(Dispatchers.IO) {
+    // Query a small spread of public discovery terms once per catalog refresh.
+    val terms = listOf("feature film", "full-length film", "public domain film")
+    val batches = terms.map { term ->
+        async {
+            runCatching { searchSepiaPeerTubeFilms(term) }.getOrDefault(emptyList())
+        }
+    }.awaitAll()
+    batches.flatten()
+        .mapNotNull { it.playableEntry }
+        // Only PeerTube records with a declared open licence and duration >= 40 minutes
+        // are turned into movie-catalog candidates. The licence is creator-declared.
+        .map { it.copy(contentType = "فيلم") }
+        .distinctBy { catalogKey(it) }
+        .take(30)
 }
 
 private fun searchWikidataFilms(rawQuery: String): List<DeepScoutResult> {
