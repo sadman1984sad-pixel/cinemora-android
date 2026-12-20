@@ -607,7 +607,6 @@ fun CinemoraPlayerScreen(
     var tracksVersion by remember { mutableStateOf(0) }
     var playbackPositionMs by remember { mutableLongStateOf(0L) }
     var runtimeRecoveryMessage by remember { mutableStateOf<String?>(null) }
-    var resolvingQueueSelection by remember { mutableStateOf(false) }
     var showQualityDialog by remember { mutableStateOf(false) }
     var showAudioDialog by remember { mutableStateOf(false) }
     var preferredSubtitleLanguage by remember(context) {
@@ -1775,7 +1774,7 @@ fun CinemoraPlayerScreen(
                                             .background(
                                                 if (selected) Color(0xFF263246) else Color(0xFF0B111B)
                                             )
-                                            .clickable(enabled = !resolvingQueueSelection) {
+                                            .clickable {
                                                 onQueueSelect(index)
                                             }
                                             .padding(horizontal = 11.dp, vertical = 10.dp),
