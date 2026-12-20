@@ -76,7 +76,7 @@ jobs:
         run: |
           set -euo pipefail
           yes | sdkmanager --licenses > /dev/null || true
-          image="system-images;android-35;google_apis;x86_64"
+          image="system-images;android-30;default;x86_64"
           for attempt in 1 2 3; do
             echo "Installing emulator image (attempt ${attempt}/3)..."
             if sdkmanager --install "$image" --channel=0; then
@@ -84,7 +84,7 @@ jobs:
               exit 0
             fi
             echo "SDK image download failed; removing partial files before retry."
-            rm -rf "$ANDROID_HOME/system-images/android-35/google_apis/x86_64"
+            rm -rf "$ANDROID_HOME/system-images/android-30/default/x86_64"
             rm -rf "$HOME/.android/cache"
             sleep 5
           done
@@ -92,18 +92,16 @@ jobs:
           exit 1
 
       - name: Launch smoke test on Android emulator
-        timeout-minutes: 15
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
+        timeout-minutes: 12
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
-          target: google_apis
+          api-level: 30
+          target: default
           arch: x86_64
-          profile: pixel_6
+          profile: pixel_2
           force-avd-creation: true
-          emulator-boot-timeout: 600
-          emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim"
+          emulator-boot-timeout: 300
+          emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none"
           disable-animations: true
           script: |
             set -eu
