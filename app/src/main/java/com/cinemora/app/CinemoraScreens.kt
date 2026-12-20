@@ -2860,9 +2860,22 @@ fun CinemoraRoot() {
         }
     }
     val removePlaylist: (String) -> Unit = { value ->
+        val sourceToRemove = customPlaylistSourceName(value)
+        val legacyIndex = customPlaylistUrls.indexOf(value) + 1
         val updated = customPlaylistUrls.filterNot { it == value }
         customPlaylistUrls = updated
         playlistPrefs.writePlaylistUrls("urls", updated)
+        catalog = catalog.filterNot {
+            it.source == sourceToRemove || it.source == "قائمة مضافة $legacyIndex"
+        }
+        newCatalogItems = newCatalogItems.filterNot {
+            it.source == sourceToRemove || it.source == "قائمة مضافة $legacyIndex"
+        }
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { saveCatalogCache(context, catalog, channelCatalog, adultCatalog) }
+            }
+        }
         loadCatalog()
     }
     val removeChannelPlaylist: (String) -> Unit = { value ->
@@ -2902,7 +2915,13 @@ fun CinemoraRoot() {
     LaunchedEffect(Unit) {
         val cached = withContext(Dispatchers.IO) { readCatalogCache(context) }
         if (cached != null) {
-            catalog = cached.movies.filterNot {
+            catalog = cached.movies.map { entry ->
+                val legacyIndex = Regex("^قائمة مضافة (\\d+)$")
+                    .matchEntire(entry.source)?.groupValues?.getOrNull(1)?.toIntOrNull()?.minus(1)
+                val matchingUrl = legacyIndex?.let { customPlaylistUrls.getOrNull(it) }
+                if (matchingUrl != null) entry.copy(source = customPlaylistSourceName(matchingUrl))
+                else entry
+            }.filterNot {
                 deletionKey(it) in deletedCatalogKeys || it.category == LEGACY_REMOVED_MATURE_CATEGORY ||
                     it.category == "الأعمال الناضجة +18"
             }
@@ -4375,10 +4394,8 @@ private fun CatalogSection(
     var selectedChannelSource by rememberSaveable { mutableStateOf("الكل") }
     var selectedCustomPlaylistSource by rememberSaveable { mutableStateOf("الكل") }
     val channelSourceOptions = remember(channels) { channels.map { it.source }.distinct().sorted() }
-    val customPlaylistSourceOptions = remember(items, customPlaylistUrls) {
-        customPlaylistUrls.map(::customPlaylistSourceName).filter { source ->
-            items.any { it.source == source }
-        }.distinct()
+    val customPlaylistSourceOptions = remember(customPlaylistUrls) {
+        customPlaylistUrls.map(::customPlaylistSourceName).distinct()
     }
     LaunchedEffect(customPlaylistSourceOptions) {
         if (selectedCustomPlaylistSource != "الكل" &&
