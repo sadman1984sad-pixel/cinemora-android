@@ -2193,7 +2193,7 @@ class CinemoraCatalogRefreshWorker(
             .filterNot { deletionKey(it) in deletedKeys }
 
         val succeeded = (regularResults + channelResults + matureResults).any { it.second.isSuccess } ||
-            commons.items.isNotEmpty() || peerTubeItems.isNotEmpty()
+            freshStalkerChannels.isNotEmpty() || commons.items.isNotEmpty() || peerTubeItems.isNotEmpty()
         if (!succeeded) return Result.retry()
 
         saveCatalogCache(context, movies, channels, mature)
@@ -2450,7 +2450,7 @@ fun CinemoraRoot() {
                 .apply()
             newCatalogItems = merged.filter { catalogKey(it) in updatedNewKeys }
             catalog = merged
-            val anySourceLoaded = (results + loadResult.channelResults + loadResult.adultResults)
+            val anySourceLoaded = (results + loadResult.channelResults + loadResult.adultResults + stalkerResults)
                 .any { it.second.isSuccess } || loadResult.commonsItems.isNotEmpty() ||
                 loadResult.peerTubeItems.isNotEmpty()
             if (anySourceLoaded) {
@@ -5215,6 +5215,49 @@ private fun FormatPill(label: String) {
     }
 }
 
+
+@Composable
+private fun SavedStalkerPortalsPanel(
+    portals: List<StalkerPortalSubscription>,
+    onRemove: (String) -> Unit
+) {
+    if (portals.isEmpty()) return
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF202127))
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("بوابات MAG المحفوظة • ${portals.size}", color = Gold,
+                fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            portals.forEachIndexed { index, portal ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(portal.name.ifBlank { "بوابة MAG ${index + 1}" }, color = Ivory,
+                            fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            Uri.parse(portal.portalUrl).host.orEmpty() + " • MAC محفوظ ومشفّر",
+                            color = Muted, fontSize = 10.sp, maxLines = 1
+                        )
+                    }
+                    TextButton(onClick = { onRemove(portal.id) }) {
+                        Text("حذف", color = Color(0xFFFF9B91), fontSize = 10.sp)
+                    }
+                }
+                if (index != portals.lastIndex) {
+                    Spacer(Modifier.fillMaxWidth().height(1.dp).background(Border))
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun SavedPlaylistsPanel(
