@@ -4172,6 +4172,10 @@ private fun CatalogSection(
             if (addedPlaylists == 0 && !portalAdded) add("لم تُضف اشتراكات جديدة؛ الروابط مكررة أو غير صالحة")
         }.joinToString(" • ")
         smartImportStatus = "$summary. اضغط «تحديث المصادر» لجلب القنوات."
+        lastAutoImportFingerprint = (
+            parsed.playlistUrls.sorted().joinToString("|") +
+                "|" + parsed.portalUrl.orEmpty() + "|" + parsed.macAddress.orEmpty()
+            ).hashCode().toString()
         if (addedPlaylists > 0 || portalAdded) smartImportText = ""
     }
 
@@ -4201,7 +4205,6 @@ private fun CatalogSection(
                 "|" + parsed.portalUrl.orEmpty() + "|" + parsed.macAddress.orEmpty()
             ).hashCode().toString()
         if (fingerprint == lastAutoImportFingerprint) return@LaunchedEffect
-        lastAutoImportFingerprint = fingerprint
         val hasHttp = parsed.urls.any { it.startsWith("http://", true) }
         if (hasHttp) {
             pendingSmartImport = parsed
@@ -4265,6 +4268,8 @@ private fun CatalogSection(
                     showHttpWarning = false
                     pendingHttpUrl = null
                     pendingHttpTarget = null
+                    pendingSmartImport = null
+                    smartImportStatus = "أُلغي استيراد روابط HTTP."
                 }) { Text("إلغاء") }
             }
         )
