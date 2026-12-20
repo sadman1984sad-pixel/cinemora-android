@@ -2315,6 +2315,54 @@ private fun SmartFilmDiscoveryScreen(
             .toList()
     }
 
+    fun launchDeepSearch(term: String) {
+        if (term.length < 2 || deepLoading) return
+        deepLoading = true
+        deepMessage = "يجري البحث بالتوازي في Internet Archive وWikimedia Commons وSepiaSearch وWikidata…"
+        scope.launch {
+            try {
+                val searchReport = kotlinx.coroutines.withTimeout(45000L) {
+                    withContext(Dispatchers.IO) {
+                        val archiveJob = async {
+                            runCatching { searchInternetArchiveFilms(term) }.getOrDefault(emptyList())
+                        }
+                        val commonsJob = async {
+                            runCatching { searchWikimediaCommonsFilms(term) }.getOrDefault(emptyList())
+                        }
+                        val peerTubeJob = async {
+                            runCatching { searchSepiaPeerTubeFilms(term) }.getOrDefault(emptyList())
+                        }
+                        val knowledgeJob = async {
+                            runCatching { searchWikidataFilms(term) }.getOrDefault(emptyList())
+                        }
+                        val archive = archiveJob.await()
+                        val commons = commonsJob.await()
+                        val peerTube = peerTubeJob.await()
+                        val knowledge = knowledgeJob.await()
+                        val combined = (archive + commons + peerTube + knowledge)
+                            .distinctBy { it.pageUrl }
+                            .take(48)
+                        Pair(combined, listOf(archive.size, commons.size, peerTube.size, knowledge.size))
+                    }
+                }
+                deepResults = searchReport.first
+                val counts = searchReport.second
+                val sourceSummary = "الأرشيف ${counts[0]} • Commons ${counts[1]} • PeerTube ${counts[2]} • Wikidata ${counts[3]}"
+                deepMessage = if (deepResults.isEmpty()) {
+                    "لم تظهر نتائج لهذه العبارة. $sourceSummary. جرّب الاسم الأصلي أو اسم المخرج أو الممثل."
+                } else {
+                    "اكتمل البحث في 4 فهارس: ${deepResults.size} نتيجة. $sourceSummary. نتائج PeerTube وCommons قد تكون فيديوهات طويلة أو مواد أرشيفية؛ تحقق من المدة قبل اعتبارها فيلماً كاملاً."
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                deepMessage = "تعذر إكمال البحث حالياً. تحقق من الاتصال ثم أعد المحاولة؛ بقيت مكتبتك المحلية دون تغيير."
+            } finally {
+                deepLoading = false
+            }
+        }
+    }
+
     fun openSearch(baseUrl: String, terms: String) {
         val uri = Uri.parse(baseUrl).buildUpon()
             .appendQueryParameter("q", terms)
@@ -2360,43 +2408,7 @@ private fun SmartFilmDiscoveryScreen(
                     shape = RoundedCornerShape(13.dp)
                 )
                 Button(
-                    onClick = {
-                        val term = query.trim()
-                        if (term.length >= 2 && !deepLoading) {
-                            deepLoading = true
-                            deepMessage = "يجري البحث في فهارس الأرشيف المفتوح وقاعدة Wikidata…"
-                            scope.launch {
-                                try {
-                                    val found = kotlinx.coroutines.withTimeout(30000L) {
-                                        withContext(Dispatchers.IO) {
-                                            val archiveJob = async {
-                                                runCatching { searchInternetArchiveFilms(term) }
-                                                    .getOrDefault(emptyList())
-                                            }
-                                            val knowledgeJob = async {
-                                                runCatching { searchWikidataFilms(term) }
-                                                    .getOrDefault(emptyList())
-                                            }
-                                            (archiveJob.await() + knowledgeJob.await())
-                                                .distinctBy { it.pageUrl }.take(24)
-                                        }
-                                    }
-                                    deepResults = found
-                                    deepMessage = if (found.isEmpty()) {
-                                        "لم نعثر على سجلات مطابقة في الفهارس المفتوحة. جرّب اسماً بديلاً أو استخدم محركات البحث المستقلة أدناه."
-                                    } else {
-                                        "اكتمل البحث متعدد المصادر: ${found.size} سجل. نتائج الأرشيف المرخّص فقط هي التي قد تتضمن تشغيلًا داخل CINEMORA."
-                                    }
-                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                    throw cancelled
-                                } catch (_: Exception) {
-                                    deepMessage = "تعذر إكمال البحث حالياً. تحقق من الاتصال ثم أعد المحاولة؛ بقيت مكتبتك المحلية دون تغيير."
-                                } finally {
-                                    deepLoading = false
-                                }
-                            }
-                        }
-                    },
+                    onClick = { launchDeepSearch(query.trim()) },
                     enabled = query.trim().length >= 2 && !deepLoading,
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink),
@@ -2406,7 +2418,7 @@ private fun SmartFilmDiscoveryScreen(
                         CircularProgressIndicator(Modifier.size(17.dp), color = Ink, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                     }
-                    Text(if (deepLoading) "جارٍ الصيد عبر الفهارس…" else "ابدأ البحث العميق متعدد المصادر",
+                    Text(if (deepLoading) "جارٍ البحث في 4 فهارس عامة…" else "ابدأ البحث العميق متعدد المصادر",
                         fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
                 Row(
@@ -2489,7 +2501,7 @@ private fun SmartFilmDiscoveryScreen(
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(result.title, color = Ivory, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     Text(result.description, color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
-                    Text(result.source + (result.licenseUrl?.let { " • رخصة موثقة في سجل المصدر" } ?: ""),
+                    Text(result.source + (result.licenseUrl?.let { " • بيانات الترخيص متاحة" } ?: ""),
                         color = Gold, fontSize = 9.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (result.playableEntry != null) {
@@ -2603,7 +2615,13 @@ private val FREE_FILM_PROVIDERS = listOf(
     FreeFilmProvider("Hoopla", "hoopladigital.com", "مكتبة مشاركة", "https://www.hoopladigital.com/"),
     FreeFilmProvider("Prime Video", "primevideo.com", "حسب متجر الحساب", "https://www.primevideo.com/"),
     FreeFilmProvider("SBS On Demand", "sbs.com.au", "أستراليا", "https://www.sbs.com.au/ondemand/"),
-    FreeFilmProvider("JustWatch Japan", "justwatch.com", "دليل التوفر", "https://www.justwatch.com/jp/")
+    FreeFilmProvider("JustWatch Japan", "justwatch.com", "دليل التوفر", "https://www.justwatch.com/jp/"),
+    FreeFilmProvider("Pluto TV", "pluto.tv", "مجاني بالإعلانات • حسب الدولة", "https://pluto.tv/"),
+    FreeFilmProvider("Filmzie", "filmzie.com", "أفلام مجانية • حسب المنطقة", "https://filmzie.com/"),
+    FreeFilmProvider("RTVE Play", "rtve.es", "إسبانيا • حقوق إقليمية", "https://www.rtve.es/play/"),
+    FreeFilmProvider("France.tv", "france.tv", "فرنسا • بعض العناوين محجوبة إقليمياً", "https://www.france.tv/"),
+    FreeFilmProvider("TV5MONDEplus", "tv5mondeplus.com", "مجموعة أفلام فرنكوفونية • حسب البلد", "https://www.tv5mondeplus.com/"),
+    FreeFilmProvider("The Roku Channel", "therokuchannel.roku.com", "الولايات المتحدة ومناطق محددة", "https://therokuchannel.roku.com/")
 )
 
 @Composable
@@ -2729,7 +2747,7 @@ private fun deepScoutJson(url: String): org.json.JSONObject {
         readTimeout = 7000
         instanceFollowRedirects = true
         useCaches = false
-        setRequestProperty("User-Agent", "CINEMORA-Android/0.8.6 (film-discovery)")
+        setRequestProperty("User-Agent", "CINEMORA-Android/0.9.0 (public-film-discovery)")
         setRequestProperty("Accept", "application/json")
     }
     try {
@@ -2836,6 +2854,179 @@ private fun searchInternetArchiveFilms(rawQuery: String): List<DeepScoutResult> 
             pageUrl = pageUrl,
             playableEntry = entry,
             licenseUrl = licenseUrl
+        )
+    }
+    return results.distinctBy { it.pageUrl }
+}
+
+private fun safePublicHttpsUrl(rawUrl: String): Boolean {
+    val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return false
+    val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+    if (uri.scheme != "https" || host.isBlank()) return false
+    if (host == "localhost" || host.endsWith(".localhost") ||
+        host.endsWith(".local") || host.endsWith(".onion") ||
+        host.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))) return false
+    return true
+}
+
+private fun isOpenPeerTubeLicense(label: String): Boolean {
+    val value = label.lowercase(Locale.ROOT)
+    return value.contains("creative commons") ||
+        value.contains("attribution") ||
+        value.contains("public domain")
+}
+
+private fun formatDiscoveryDuration(seconds: Int): String {
+    val safe = seconds.coerceAtLeast(0)
+    val hours = safe / 3600
+    val minutes = (safe % 3600) / 60
+    return if (hours > 0) "${hours}س ${minutes}د" else "${minutes}د"
+}
+
+/**
+ * SepiaSearch is a public index of federated PeerTube videos. NSFW results and
+ * short clips are excluded; only public HTTPS watch pages are returned.
+ */
+private fun searchSepiaPeerTubeFilms(rawQuery: String): List<DeepScoutResult> {
+    val clean = rawQuery.trim()
+        .replace(Regex("""[^\p{L}\p{N}\s'-]"""), " ")
+        .replace(Regex("""\s+"""), " ")
+        .take(100)
+    if (clean.length < 2) return emptyList()
+    val searchUrl = Uri.parse("https://sepiasearch.org/api/v1/search/videos")
+        .buildUpon()
+        .appendQueryParameter("search", clean)
+        .appendQueryParameter("count", "12")
+        .appendQueryParameter("sort", "-match")
+        .appendQueryParameter("nsfw", "false")
+        .build().toString()
+    val videos = deepScoutJson(searchUrl).optJSONArray("data") ?: return emptyList()
+    val results = mutableListOf<DeepScoutResult>()
+    for (index in 0 until minOf(videos.length(), 12)) {
+        val video = videos.optJSONObject(index) ?: continue
+        if (video.optBoolean("nsfw", false) || video.optBoolean("isLive", false)) continue
+        val duration = video.optInt("duration", 0)
+        if (duration < 40 * 60) continue
+        val pageUrl = video.optString("url").trim()
+        val title = video.optString("name").trim()
+        if (title.isBlank() || !safePublicHttpsUrl(pageUrl)) continue
+        val licenseLabel = video.optJSONObject("licence")?.optString("label").orEmpty()
+            .ifBlank { "غير معلن" }
+        val openLicense = isOpenPeerTubeLicense(licenseLabel)
+        val account = video.optJSONObject("account")
+        val creator = account?.optString("displayName").orEmpty()
+            .ifBlank { account?.optString("name").orEmpty() }
+        val description = buildList {
+            add("المدة: ${formatDiscoveryDuration(duration)}")
+            if (creator.isNotBlank()) add("الناشر: $creator")
+            add("الترخيص المعلن: $licenseLabel")
+            add("فيديو طويل من شبكة PeerTube؛ لم يُختبر التشغيل حتى الآن.")
+        }.joinToString(" • ")
+        val entry = if (openLicense) CatalogEntry(
+            title = title,
+            category = "أفلام وفيديوهات طويلة مفتوحة",
+            contentType = "فيلم طويل",
+            language = video.optJSONObject("language")?.optString("label"),
+            year = video.optString("publishedAt").take(4).takeIf { it.matches(Regex("""\d{4}""")) },
+            logoUrl = null,
+            streamUrls = listOf(pageUrl),
+            source = "SepiaSearch / PeerTube • الترخيص المعلن: $licenseLabel",
+            license = null,
+            author = creator.takeIf { it.isNotBlank() }
+        ) else null
+        results += DeepScoutResult(
+            title = title,
+            description = description,
+            year = video.optString("publishedAt").take(4).takeIf { it.matches(Regex("""\d{4}""")) },
+            source = "SepiaSearch • فهرس PeerTube العام",
+            pageUrl = pageUrl,
+            playableEntry = entry
+        )
+    }
+    return results.distinctBy { it.pageUrl }
+}
+
+/**
+ * Wikimedia Commons exposes a MediaWiki search API with machine-readable
+ * media URLs and license metadata. Duration is intentionally not inferred.
+ */
+private fun searchWikimediaCommonsFilms(rawQuery: String): List<DeepScoutResult> {
+    val clean = rawQuery.trim()
+        .replace(Regex("""[^\p{L}\p{N}\s'-]"""), " ")
+        .replace(Regex("""\s+"""), " ")
+        .take(100)
+    if (clean.length < 2) return emptyList()
+    val apiUrl = Uri.parse("https://commons.wikimedia.org/w/api.php")
+        .buildUpon()
+        .appendQueryParameter("action", "query")
+        .appendQueryParameter("format", "json")
+        .appendQueryParameter("formatversion", "2")
+        .appendQueryParameter("generator", "search")
+        .appendQueryParameter("gsrnamespace", "6")
+        .appendQueryParameter("gsrlimit", "10")
+        .appendQueryParameter("gsrsearch", "filetype:video $clean")
+        .appendQueryParameter("prop", "imageinfo")
+        .appendQueryParameter("inprop", "url")
+        .appendQueryParameter("iiprop", "url|extmetadata")
+        .appendQueryParameter("iiextmetadatafilter", "LicenseShortName|LicenseUrl|Artist")
+        .build().toString()
+    val pages = deepScoutJson(apiUrl).optJSONObject("query")?.optJSONArray("pages")
+        ?: return emptyList()
+    val results = mutableListOf<DeepScoutResult>()
+    for (index in 0 until minOf(pages.length(), 10)) {
+        val page = pages.optJSONObject(index) ?: continue
+        val title = page.optString("title").removePrefix("File:").trim()
+        val info = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+        val mediaUrl = info.optString("url").trim()
+        val mediaPath = runCatching { Uri.parse(mediaUrl).path.orEmpty().lowercase(Locale.ROOT) }
+            .getOrDefault("")
+        val extension = mediaPath.substringAfterLast('.', "")
+        if (title.isBlank() || extension !in setOf("webm", "ogv", "mp4", "mov") ||
+            !safePublicHttpsUrl(mediaUrl)) continue
+        val metadata = info.optJSONObject("extmetadata")
+        val shortLicense = metadata?.optJSONObject("LicenseShortName")?.optString("value").orEmpty()
+        val licenseUrl = metadata?.optJSONObject("LicenseUrl")?.optString("value").orEmpty()
+        val licenseSignal = (shortLicense + " " + licenseUrl).lowercase(Locale.ROOT)
+        val openLicense = licenseSignal.contains("public domain") ||
+            licenseSignal.contains("creativecommons.org/licenses/") ||
+            licenseSignal.contains("creativecommons.org/publicdomain/") ||
+            licenseSignal.contains("cc0")
+        if (!openLicense) continue
+        val artist = metadata?.optJSONObject("Artist")?.optString("value").orEmpty()
+            .replace(Regex("<[^>]+>"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        val pageUrl = page.optString("canonicalurl").ifBlank {
+            "https://commons.wikimedia.org/wiki/" +
+                java.net.URLEncoder.encode(page.optString("title"), "UTF-8").replace("+", "_")
+        }
+        if (!safePublicHttpsUrl(pageUrl)) continue
+        val licenseLabel = shortLicense.ifBlank { "ترخيص حر معلن" }
+        val entry = CatalogEntry(
+            title = title,
+            category = "فيديوهات وأعمال أرشيفية مفتوحة",
+            contentType = "فيديو مفتوح",
+            language = null,
+            year = null,
+            logoUrl = null,
+            streamUrls = listOf(mediaUrl, pageUrl),
+            source = "Wikimedia Commons • $licenseLabel",
+            license = licenseUrl.takeIf { it.isNotBlank() },
+            author = artist.takeIf { it.isNotBlank() }
+        )
+        results += DeepScoutResult(
+            title = title,
+            description = buildList {
+                add("ملف فيديو مباشر من Wikimedia Commons")
+                if (artist.isNotBlank()) add("الناشر/المؤلف: $artist")
+                add("الترخيص المعلن: $licenseLabel")
+                add("المدة غير محسومة من بيانات الفهرس؛ قد يكون مقطعاً وليس فيلماً كاملاً.")
+            }.joinToString(" • "),
+            year = null,
+            source = "Wikimedia Commons • فيديو مفتوح",
+            pageUrl = pageUrl,
+            playableEntry = entry,
+            licenseUrl = licenseUrl.takeIf { it.isNotBlank() }
         )
     }
     return results.distinctBy { it.pageUrl }
@@ -3170,7 +3361,7 @@ private fun CinemoraHomeScreen(
                     Triple("الرئيسية", "⌂", "المكتبة"),
                     Triple("الأفلام", "▣", "الأفلام"),
                     Triple("المسلسلات", "▤", "المسلسلات"),
-                    Triple("مكتبتي", "♡", "مكتبتي")
+                    Triple("صيّاد", "⌕", "التتبّع الذكي")
                 )
                 navItems.forEach { (label, glyph, destination) ->
                     NavigationBarItem(
@@ -3190,7 +3381,7 @@ private fun CinemoraHomeScreen(
                 }
                 NavigationBarItem(
                     selected = moreMenuExpanded || selectedShelf in
-                        listOf("التتبّع الذكي", "القنوات", "إدارة M3U", "Vintage 18+", "القائمة الجديدة", "القسم الخاص"),
+                        listOf("القنوات", "إدارة M3U", "Vintage 18+", "القائمة الجديدة", "القسم الخاص", "مكتبتي"),
                     onClick = { moreMenuExpanded = true },
                     icon = {
                         Box {
@@ -3200,7 +3391,7 @@ private fun CinemoraHomeScreen(
                                 onDismissRequest = { moreMenuExpanded = false }
                             ) {
                                 listOf(
-                                    "التتبّع الذكي وصيّاد الأفلام" to "التتبّع الذكي",
+                                    "مكتبتي" to "مكتبتي",
                                     "التلفزيون" to "القنوات",
                                     "إدارة قوائم M3U" to "إدارة M3U",
                                     "Vintage" to "Vintage 18+",
