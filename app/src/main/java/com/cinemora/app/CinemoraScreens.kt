@@ -4153,6 +4153,7 @@ private fun CatalogSection(
     var pendingSmartImport by remember { mutableStateOf<SmartSubscriptionPaste?>(null) }
     var smartImportText by remember { mutableStateOf("") }
     var smartImportStatus by remember { mutableStateOf<String?>(null) }
+    var autoLoadAfterSmartImport by remember { mutableStateOf(false) }
     var lastAutoImportFingerprint by remember { mutableStateOf("") }
     var xtreamServer by remember { mutableStateOf("") }
     var xtreamUsername by remember { mutableStateOf("") }
@@ -4242,13 +4243,31 @@ private fun CatalogSection(
             if (!parsed.epgUrl.isNullOrBlank()) add("تم حفظ رابط EPG مشفّراً لربطه بدليل البرامج")
             if (addedPlaylists == 0 && !portalAdded) add("لم تُضف اشتراكات جديدة؛ الروابط مكررة أو غير صالحة")
         }.joinToString(" • ")
-        smartImportStatus = "$summary. اضغط «تحديث المصادر» لجلب القنوات."
+        smartImportStatus = if (addedPlaylists > 0 || portalAdded) {
+            "$summary. جارٍ تحديث المصادر تلقائياً."
+        } else {
+            summary
+        }
         lastAutoImportFingerprint = (
             parsed.playlistUrls.sorted().joinToString("|") +
                 "|" + parsed.portalUrl.orEmpty() + "|" + parsed.macAddress.orEmpty() +
                 "|" + parsed.epgUrl.orEmpty()
             ).hashCode().toString()
-        if (addedPlaylists > 0 || portalAdded) smartImportText = ""
+        if (addedPlaylists > 0 || portalAdded) {
+            smartImportText = ""
+            autoLoadAfterSmartImport = true
+        }
+    }
+
+    // Wait for Compose to publish the newly saved playlist list before invoking
+    // the catalog loader, so its snapshot includes the just-imported subscription.
+    LaunchedEffect(autoLoadAfterSmartImport, channelPlaylistCount, isLoading) {
+        if (!autoLoadAfterSmartImport || isLoading) return@LaunchedEffect
+        kotlinx.coroutines.delay(350)
+        if (autoLoadAfterSmartImport && !isLoading) {
+            autoLoadAfterSmartImport = false
+            onLoad()
+        }
     }
 
     LaunchedEffect(smartImportText, selectedShelf) {
