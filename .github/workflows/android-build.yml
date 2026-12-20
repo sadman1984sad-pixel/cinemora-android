@@ -108,7 +108,10 @@ jobs:
           emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -camera-back none"
           disable-animations: true
           script: |
-
+            set -euo pipefail
+            pkg=com.cinemora.app.standalone090
+            activity=com.cinemora.app.MainActivity
+            apk="$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk"
             echo "Installing CINEMORA 0.9.4 ($pkg)..."
             adb wait-for-device
             test -s "$apk"
