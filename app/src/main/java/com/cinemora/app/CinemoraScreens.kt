@@ -4223,6 +4223,13 @@ private fun CatalogSection(
     var countryFilter by rememberSaveable { mutableStateOf("كل الدول") }
     var yearFilter by rememberSaveable { mutableStateOf("كل السنوات") }
     var page by rememberSaveable { mutableIntStateOf(0) }
+    var selectedChannelSource by rememberSaveable { mutableStateOf("الكل") }
+    val channelSourceOptions = remember(channels) { channels.map { it.source }.distinct().sorted() }
+    LaunchedEffect(channelSourceOptions) {
+        if (selectedChannelSource != "الكل" && selectedChannelSource !in channelSourceOptions) {
+            selectedChannelSource = "الكل"
+        }
+    }
     // Subscription URLs can contain credentials. Keep the edit field transient; saved values are encrypted.
     var playlistUrl by remember { mutableStateOf("") }
     var playlistMessage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -4527,7 +4534,8 @@ private fun CatalogSection(
             it.contentType == "فيلم" && !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
         }
         "المسلسلات" -> items.filter { it.contentType == "مسلسل" }
-        "القنوات" -> channels
+        "القنوات" -> if (selectedChannelSource == "الكل") channels
+            else channels.filter { it.source == selectedChannelSource }
         "القسم الخاص" -> if (privateShelfUnlocked) privateItems else emptyList()
         else -> items.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) }
     }
@@ -4911,6 +4919,50 @@ private fun CatalogSection(
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text("تلفزيون سينيمورا", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text("قوائمك المستقلة • اختر ملفاً لعرض قنواته وحدها", color = Ivory,
+                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = selectedChannelSource == "الكل",
+                            onClick = { selectedChannelSource = "الكل"; page = 0 },
+                            label = { Text("كل القوائم (${channels.size})", maxLines = 1) }
+                        )
+                        channelSourceOptions.forEach { source ->
+                            val count = channels.count { it.source == source }
+                            FilterChip(
+                                selected = selectedChannelSource == source,
+                                onClick = { selectedChannelSource = source; page = 0 },
+                                label = { Text("$source ($count)", maxLines = 1) }
+                            )
+                        }
+                    }
+                    if (selectedChannelSource != "الكل") {
+                        val selectedSourceUrl = channelPlaylistUrls.firstOrNull {
+                            channelPlaylistSourceName(it) == selectedChannelSource
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "المعروض: " + channels.count { it.source == selectedChannelSource } + " قناة",
+                                color = Muted, fontSize = 10.sp, modifier = Modifier.weight(1f)
+                            )
+                            if (selectedSourceUrl != null || selectedChannelSource.startsWith("ملف محلي •")) {
+                                TextButton(onClick = {
+                                    onRemoveChannelPlaylist(selectedSourceUrl ?: selectedChannelSource)
+                                    selectedChannelSource = "الكل"
+                                    page = 0
+                                }) {
+                                    Text("حذف هذه القائمة", color = Color(0xFFFF9B91), fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
                     Text(
                         "أضف اشتراكك المصرّح به عبر M3U/M3U8 أو رابط Xtream get.php. ستظهر القنوات والتصنيفات بعد تحديث المصادر؛ وجود القناة لا يثبت أن بثها يعمل.",
                         color = Muted, fontSize = 11.sp, lineHeight = 17.sp
