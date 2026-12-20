@@ -3008,7 +3008,8 @@ fun CinemoraRoot() {
             privateItems = adultCatalog,
             playbackStatuses = playbackStatuses,
             customPlaylistCount = customPlaylistUrls.size,
-            channelPlaylistCount = channelPlaylistUrls.size + CHANNEL_PLAYLIST_SOURCES.size + stalkerPortals.size,
+            channelPlaylistCount = channelPlaylistUrls.size + CHANNEL_PLAYLIST_SOURCES.size + stalkerPortals.size +
+                channelCatalog.map { it.source }.filter { it.startsWith("ملف محلي •") }.distinct().size,
             privatePlaylistCount = adultPlaylistUrls.size,
             stalkerPortals = stalkerPortals,
             onAddStalkerPortal = addStalkerPortal,
@@ -5304,6 +5305,14 @@ private fun CatalogSection(
                         urls = channelPlaylistUrls,
                         onRemove = onRemoveChannelPlaylist
                     )
+                    SavedLocalM3uFilesPanel(
+                        sources = channels.map { it.source }
+                            .filter { it.startsWith("ملف محلي •") }.distinct(),
+                        counts = channels.filter { it.source.startsWith("ملف محلي •") }
+                            .groupingBy { it.source }.eachCount(),
+                        onSelect = { source -> selectedChannelSource = source; page = 0 },
+                        onRemove = onRemoveChannelPlaylist
+                    )
                     if (playlistMessage != null) {
                         Text(playlistMessage.orEmpty(), color = Gold, fontSize = 11.sp)
                     }
@@ -5795,6 +5804,51 @@ private fun SavedStalkerPortalsPanel(
                     }
                 }
                 if (index != portals.lastIndex) Spacer(Modifier.fillMaxWidth().height(1.dp).background(Border))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedLocalM3uFilesPanel(
+    sources: List<String>,
+    counts: Map<String, Int>,
+    onSelect: (String) -> Unit,
+    onRemove: (String) -> Unit
+) {
+    if (sources.isEmpty()) return
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF202127))
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            Text("ملفات M3U المحلية المستوردة • ${sources.size}", color = Gold,
+                fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            sources.forEachIndexed { index, source ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(source.substringAfter("ملف محلي • "), color = Ivory,
+                            fontSize = 10.sp, maxLines = 2)
+                        Text("${counts[source] ?: 0} قناة محفوظة محلياً", color = Muted, fontSize = 10.sp)
+                    }
+                    TextButton(onClick = { onSelect(source) }) {
+                        Text("عرض", color = Gold, fontSize = 10.sp)
+                    }
+                    TextButton(onClick = { onRemove(source) }) {
+                        Text("حذف", color = Color(0xFFFF9B91), fontSize = 10.sp)
+                    }
+                }
+                if (index != sources.lastIndex) {
+                    Spacer(Modifier.fillMaxWidth().height(1.dp).background(Border))
+                }
             }
         }
     }
