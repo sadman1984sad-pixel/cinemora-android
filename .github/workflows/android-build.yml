@@ -106,7 +106,7 @@ jobs:
           script: |
             set -eu
             pkg=com.cinemora.app.standalone090
-            echo "Installing CINEMORA 0.9.0..."
+            echo "Installing CINEMORA 0.9.1..."
             adb wait-for-device
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb logcat -c
