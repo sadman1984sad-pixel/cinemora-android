@@ -1178,129 +1178,19 @@ private fun isExplicitAdultMetadata(title: String, metadata: String): Boolean {
 
 private val PLAYLIST_SOURCES = listOf(
     PlaylistSource(
-        "Nexonic • الأفلام والوسائط المفتوحة",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/media/all.m3u",
+        "Nexonic • الأفلام المجانية المرخّصة",
+        "https://nexonic-technologies.github.io/nexonic-iptv/playlists/vod/movies.m3u",
         "فيلم"
     ),
     PlaylistSource(
-        "Nexonic VOD • الرومانسية",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/romance.m3u",
-        "فيلم", categoryOverride = "الرومانسية والدراما", allowLicensedArchive = true
+        "Nexonic • المسلسلات المجانية المرخّصة",
+        "https://nexonic-technologies.github.io/nexonic-iptv/playlists/vod/series.m3u",
+        "مسلسل"
     ),
     PlaylistSource(
-        "Nexonic VOD • الدراما",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/drama.m3u",
-        "فيلم", categoryOverride = "الرومانسية والدراما", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الخيال العلمي",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/scifi.m3u",
-        "فيلم", categoryOverride = "الخيال العلمي والفانتازيا", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الرعب",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/horror.m3u",
-        "فيلم", categoryOverride = "الرعب والغموض", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • رعب وخيال علمي",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/scifi-horror.m3u",
-        "فيلم", categoryOverride = "الرعب والغموض", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الغموض",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/mystery.m3u",
-        "فيلم", categoryOverride = "الرعب والغموض", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الكوميديا",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/comedy.m3u",
-        "فيلم", categoryOverride = "الكوميديا", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • المغامرات",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/adventure.m3u",
-        "فيلم", categoryOverride = "أكشن ومغامرات", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الرسوم المتحركة",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/animation.m3u",
-        "فيلم", categoryOverride = "أنيميشن وأنمي", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الجريمة",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/crime.m3u",
-        "فيلم", categoryOverride = "الجريمة والتحقيق", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الأفلام الوثائقية",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/documentary.m3u",
-        "فيلم", categoryOverride = "أفلام وثائقية", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • العائلة",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/family.m3u",
-        "فيلم", categoryOverride = "أفلام عائلية", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الأفلام الموسيقية",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/musical.m3u",
-        "فيلم", categoryOverride = "أفلام موسيقية", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الفيلم نوار",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/noir.m3u",
-        "فيلم", categoryOverride = "فيلم نوار", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الأفلام القصيرة",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/short.m3u",
-        "فيلم", categoryOverride = "أفلام قصيرة", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الحروب",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/war.m3u",
-        "فيلم", categoryOverride = "أفلام الحروب", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الغرب الأمريكي",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/western.m3u",
-        "فيلم", categoryOverride = "الغرب الأمريكي", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الأفلام الصامتة",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/silent.m3u",
-        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • كلاسيكيات العشرينيات",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1920s.m3u",
-        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • كلاسيكيات الثلاثينيات",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1930s.m3u",
-        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • كلاسيكيات الأربعينيات",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1940s.m3u",
-        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • كلاسيكيات الخمسينيات",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1950s.m3u",
-        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • كلاسيكيات الستينيات",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1960s.m3u",
-        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • كلاسيكيات السبعينيات",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1970s.m3u",
-        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
+        "Nexonic • الوسائط والأفلام المفتوحة",
+        "https://nexonic-technologies.github.io/nexonic-iptv/playlists/media/all.m3u",
+        "فيلم"
     )
 )
 
@@ -2171,10 +2061,18 @@ fun CinemoraRoot() {
                 saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
             }
 
-            val failedSources = (results + loadResult.channelResults + loadResult.adultResults)
-                .count { !it.second.isSuccess }
+            val allSourceResults = results + loadResult.channelResults + loadResult.adultResults
+            val failedSourceResults = allSourceResults.filter { !it.second.isSuccess }
+            val failedSources = failedSourceResults.size
             val warnings = mutableListOf<String>()
-            if (failedSources > 0) warnings += "تعذر تحديث " + failedSources + " من القوائم المحفوظة."
+            if (failedSources > 0) {
+                val failedNames = failedSourceResults.take(4).joinToString("، ") { (name, result) ->
+                    val reason = result.exceptionOrNull()?.message?.take(70)
+                    if (reason.isNullOrBlank()) name else "$name ($reason)"
+                }
+                val remainder = if (failedSources > 4) "، و" + (failedSources - 4) + " مصادر أخرى" else ""
+                warnings += "تعذر تحديث $failedSources من المصادر: $failedNames$remainder. بقيت النسخة المحفوظة كما هي."
+            }
             loadResult.diagnostic?.let { warnings += it }
             catalogError = warnings.takeIf { it.isNotEmpty() }?.joinToString(" ")
             } catch (error: Exception) {
