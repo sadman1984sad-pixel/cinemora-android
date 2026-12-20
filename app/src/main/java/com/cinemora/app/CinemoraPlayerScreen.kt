@@ -1077,7 +1077,7 @@ fun CinemoraPlayerScreen(
             val now = SystemClock.elapsedRealtime()
             if (!hasRenderedFirstFrame || !player.playWhenReady ||
                 player.playbackState == Player.STATE_ENDED ||
-                player.playbackState == Player.STATE_IDLE
+                (player.playbackState == Player.STATE_IDLE && errorMessage == null)
             ) {
                 lastPositionMs = player.currentPosition.coerceAtLeast(0L)
                 lastProgressAt = now
