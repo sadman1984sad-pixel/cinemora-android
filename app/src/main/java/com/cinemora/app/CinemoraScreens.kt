@@ -258,7 +258,7 @@ private fun stalkerRequest(
         if (!token.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $token")
         setRequestProperty("Accept", "application/json, text/plain, */*")
     }
-    try {
+    return try {
         val status = connection.responseCode
         val stream = if (status in 200..299) connection.inputStream else connection.errorStream
         val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
