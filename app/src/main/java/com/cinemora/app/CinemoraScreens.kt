@@ -1477,6 +1477,10 @@ private data class SmartSubscriptionPaste(
     val portalUrl: String?,
     val macAddress: String?,
     val hasPortalLabel: Boolean,
+    val serverUrl: String?,
+    val username: String?,
+    val password: String?,
+    val epgUrl: String?,
     val unrecognizedUrls: List<String>
 )
 
@@ -1487,23 +1491,78 @@ private fun parseSmartSubscriptionPaste(raw: String): SmartSubscriptionPaste {
         .filter { it.isNotBlank() }
         .distinct()
         .toList()
-    val portalMatch = Regex(
-        "(?im)^\\s*(?:portal(?:\\s*url)?|بوابة)\\s*[:=]\\s*(https?://[^\\s]+)"
-    ).find(raw)
-    val portalUrl = portalMatch?.groupValues?.getOrNull(1)
-        ?.trim()?.trimEnd('.', ',', ';', ')', ']', '،', '؛')
+
+    // Accept provider-style account blocks such as:
+    // "Your Username", "Your Password", "URL", "MAG Portal URL",
+    // "M3U Plus Playlist URL", and "EPG URL".
+    val serverUrl = Regex(
+        "(?im)^\\s*(?:your\\s+)?(?:server\\s+)?url\\s*[:=]\\s*(https?://[^\\s<>\\\"']+)"
+    ).find(raw)?.groupValues?.getOrNull(1)
+        ?.trim()?.trimEnd('.', ',', ';', ':', ')', ']', '،', '؛')
+
+    val portalUrl = Regex(
+        "(?im)^\\s*(?:(?:your\\s+)?mag\\s+)?portal(?:\\s+url)?\\s*[:=]\\s*(https?://[^\\s<>\\\"']+)"
+    ).find(raw)?.groupValues?.getOrNull(1)
+        ?.trim()?.trimEnd('.', ',', ';', ':', ')', ']', '،', '؛')
+
+    val username = Regex(
+        "(?im)^\\s*(?:your\\s+)?username\\s*[:=]\\s*([^\\s]+)"
+    ).find(raw)?.groupValues?.getOrNull(1)?.trim()
+
+    val password = Regex(
+        "(?im)^\\s*(?:your\\s+)?password\\s*[:=]\\s*([^\\s]+)"
+    ).find(raw)?.groupValues?.getOrNull(1)?.trim()
+
+    val epgUrl = Regex(
+        "(?im)^\\s*(?:epg(?:\\s+url)?|xmltv(?:\\s+url)?)\\s*[:=]\\s*(https?://[^\\s<>\\\"']+)"
+    ).find(raw)?.groupValues?.getOrNull(1)
+        ?.trim()?.trimEnd('.', ',', ';', ':', ')', ']', '،', '؛')
+        ?: urls.firstOrNull {
+            runCatching { Uri.parse(it).path.orEmpty().endsWith("/xmltv.php", true) }
+                .getOrDefault(false)
+        }
+
     val macAddress = Regex(
         "(?im)^\\s*(?:mac(?:\\s*addr(?:ess)?)?|عنوان\\s*mac)\\s*[:=]\\s*([0-9A-F]{2}(?:[:-][0-9A-F]{2}){5})\\b",
         RegexOption.IGNORE_CASE
     ).find(raw)?.groupValues?.getOrNull(1)
-    val playlistUrls = urls.filter { it != portalUrl && isValidPlaylistUrl(it) }
-    val unrecognized = urls.filter { it != portalUrl && !isValidPlaylistUrl(it) }
+
+    val explicitPlaylists = urls.filter(::isValidPlaylistUrl)
+    val generatedXtreamPlaylist = if (
+        explicitPlaylists.isEmpty() &&
+        !serverUrl.isNullOrBlank() &&
+        !username.isNullOrBlank() &&
+        !password.isNullOrBlank()
+    ) {
+        runCatching {
+            val server = Uri.parse(serverUrl.trim().trimEnd('/'))
+            require(server.scheme?.lowercase(Locale.ROOT) in setOf("http", "https"))
+            require(!server.host.isNullOrBlank())
+            server.buildUpon()
+                .appendPath("get.php")
+                .appendQueryParameter("username", username)
+                .appendQueryParameter("password", password)
+                .appendQueryParameter("type", "m3u_plus")
+                .appendQueryParameter("output", "mpegts")
+                .build()
+                .toString()
+        }.getOrNull()?.takeIf(::isValidPlaylistUrl)
+    } else null
+
+    val playlistUrls = (explicitPlaylists + listOfNotNull(generatedXtreamPlaylist)).distinct()
+    val auxiliaryUrls = listOfNotNull(serverUrl, portalUrl, epgUrl).toSet()
+    val unrecognized = urls.filter { it !in playlistUrls && it !in auxiliaryUrls }
+
     return SmartSubscriptionPaste(
         urls = urls,
         playlistUrls = playlistUrls,
         portalUrl = portalUrl,
         macAddress = macAddress,
-        hasPortalLabel = portalMatch != null,
+        hasPortalLabel = portalUrl != null,
+        serverUrl = serverUrl,
+        username = username,
+        password = password,
+        epgUrl = epgUrl,
         unrecognizedUrls = unrecognized
     )
 }
@@ -4167,15 +4226,27 @@ private fun CatalogSection(
             } else false
         } else false
 
+        // Keep an EPG source encrypted for the guide integration; do not imply
+        // that an EPG is active until the guide parser actually consumes it.
+        if (!parsed.epgUrl.isNullOrBlank()) {
+            val epgPrefs = context.getSharedPreferences("cinemora-epg-sources", Context.MODE_PRIVATE)
+            epgPrefs.writePlaylistUrls("urls", epgPrefs.readPlaylistUrls("urls") + parsed.epgUrl)
+        }
+
         val summary = buildList {
             if (addedPlaylists > 0) add("تم حفظ $addedPlaylists قائمة M3U/Xtream مشفّرة")
             if (portalAdded) add("تم حفظ بوابة MAG وبدأ التحقق منها")
+            if (!parsed.portalUrl.isNullOrBlank() && parsed.macAddress.isNullOrBlank()) {
+                add("تم التعرف على بوابة MAG؛ يلزم MAC مفعّل من مزوّد الخدمة لإضافتها")
+            }
+            if (!parsed.epgUrl.isNullOrBlank()) add("تم حفظ رابط EPG مشفّراً لربطه بدليل البرامج")
             if (addedPlaylists == 0 && !portalAdded) add("لم تُضف اشتراكات جديدة؛ الروابط مكررة أو غير صالحة")
         }.joinToString(" • ")
         smartImportStatus = "$summary. اضغط «تحديث المصادر» لجلب القنوات."
         lastAutoImportFingerprint = (
             parsed.playlistUrls.sorted().joinToString("|") +
-                "|" + parsed.portalUrl.orEmpty() + "|" + parsed.macAddress.orEmpty()
+                "|" + parsed.portalUrl.orEmpty() + "|" + parsed.macAddress.orEmpty() +
+                "|" + parsed.epgUrl.orEmpty()
             ).hashCode().toString()
         if (addedPlaylists > 0 || portalAdded) smartImportText = ""
     }
@@ -4184,26 +4255,26 @@ private fun CatalogSection(
         if (selectedShelf != "القنوات" || smartImportText.isBlank()) return@LaunchedEffect
         kotlinx.coroutines.delay(1000)
         val parsed = parseSmartSubscriptionPaste(smartImportText)
-        if (parsed.hasPortalLabel && parsed.macAddress.isNullOrBlank()) {
-            smartImportStatus = "تم التعرف على بوابة MAG؛ أضف سطر MAC Address لإكمال الاستيراد."
-            return@LaunchedEffect
-        }
         val validMag = parsed.hasPortalLabel &&
             !parsed.portalUrl.isNullOrBlank() &&
             isValidStalkerPortal(parsed.portalUrl) &&
             normalizeMacAddress(parsed.macAddress.orEmpty()) != null
         val hasImportableItems = parsed.playlistUrls.isNotEmpty() || validMag
-        if (!hasImportableItems) return@LaunchedEffect
-        val allLinksRecognized = parsed.urls.isNotEmpty() &&
-            parsed.unrecognizedUrls.isEmpty() &&
-            parsed.urls.all { it == parsed.portalUrl || it in parsed.playlistUrls }
+        if (!hasImportableItems) {
+            if (parsed.hasPortalLabel && parsed.macAddress.isNullOrBlank()) {
+                smartImportStatus = "تم التعرف على بوابة MAG؛ أضف MAC Address مفعّلاً من مزوّد الخدمة، أو أكمل الاستيراد عبر رابط M3U."
+            }
+            return@LaunchedEffect
+        }
+        val allLinksRecognized = parsed.urls.isNotEmpty() && parsed.unrecognizedUrls.isEmpty()
         if (!allLinksRecognized) {
-            smartImportStatus = "بعض الروابط غير معروفة. الصق روابط M3U/get.php أو Portal مع MAC صحيح."
+            smartImportStatus = "بعض الروابط غير معروفة. تحقق من رابط M3U/get.php أو عنوان الخادم أو EPG أو Portal."
             return@LaunchedEffect
         }
         val fingerprint = (
             parsed.playlistUrls.sorted().joinToString("|") +
-                "|" + parsed.portalUrl.orEmpty() + "|" + parsed.macAddress.orEmpty()
+                "|" + parsed.portalUrl.orEmpty() + "|" + parsed.macAddress.orEmpty() +
+                "|" + parsed.epgUrl.orEmpty()
             ).hashCode().toString()
         if (fingerprint == lastAutoImportFingerprint) return@LaunchedEffect
         val hasHttp = parsed.urls.any { it.startsWith("http://", true) }
@@ -4757,9 +4828,9 @@ private fun CatalogSection(
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 3,
                         maxLines = 6,
-                        label = { Text("روابط M3U / Xtream أو Portal + MAC") },
+                        label = { Text("الصق بيانات اشتراك IPTV كاملة") },
                         placeholder = {
-                            Text("الصق رابطاً واحداً أو عدة روابط في أسطر متتالية.\nلـ MAG استخدم: Portal: https://… ثم MAC Addr: XX:XX:XX:XX:XX:XX")
+                            Text("الصق رسالة المزود كاملة: Server URL وUsername وPassword وM3U Plus وEPG وMAG Portal. أضف MAC فقط إذا كان اشتراك MAG يتطلبه.")
                         },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                         colors = OutlinedTextFieldDefaults.colors(
