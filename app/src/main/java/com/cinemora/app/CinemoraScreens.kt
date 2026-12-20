@@ -5244,12 +5244,11 @@ private fun CatalogSection(
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
                     ) { Text("اختيار ملف M3U من الهاتف") }
                     Text(
-                        "القوائم الإضافية المحفوظة: " + customPlaylistCount +
-                            " • أضف فقط قوائم تملك حق استخدامها أو يصرّح مصدرها بإعادة تشغيلها.",
+                        "اشتراكات الأفلام: $customPlaylistCount • اشتراكات القنوات: ${channelPlaylistUrls.size} • القوائم الخاصة: ${privatePlaylistUrls.size}",
                         color = Muted, fontSize = 10.sp, lineHeight = 16.sp
                     )
                     SavedPlaylistsPanel(
-                        title = "إدارة قوائم الأفلام الإضافية",
+                        title = "قوائم الأفلام والمسلسلات",
                         urls = customPlaylistUrls,
                         onRemove = onRemovePlaylist,
                         onBrowse = { url ->
@@ -5257,6 +5256,21 @@ private fun CatalogSection(
                             onShelfSelected("الأفلام")
                             page = 0
                         }
+                    )
+                    SavedPlaylistsPanel(
+                        title = "قوائم القنوات واشتراكات IPTV",
+                        urls = channelPlaylistUrls,
+                        onRemove = onRemoveChannelPlaylist,
+                        onBrowse = { url ->
+                            selectedChannelSource = channelPlaylistSourceName(url)
+                            onShelfSelected("القنوات")
+                            page = 0
+                        }
+                    )
+                    SavedPlaylistsPanel(
+                        title = "القوائم الخاصة",
+                        urls = privatePlaylistUrls,
+                        onRemove = onRemovePrivatePlaylist
                     )
                 }
             }
@@ -6092,41 +6106,44 @@ private fun SavedPlaylistsPanel(
     onBrowse: ((String) -> Unit)? = null
 ) {
     if (urls.isEmpty()) return
-    Card(
+    Column(
         Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF202127))
+        verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        Column(
-            Modifier.fillMaxWidth().padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp)
-        ) {
-            Text(title + " • " + urls.size, color = Gold,
-                fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            urls.forEachIndexed { index, url ->
-                var expanded by remember(url) { mutableStateOf(false) }
-                var revealPassword by remember(url) { mutableStateOf(false) }
-                val address = Uri.parse(url)
-                val username = address.getQueryParameter("username").orEmpty()
-                val password = address.getQueryParameter("password").orEmpty()
-                val baseAddress = address.buildUpon().clearQuery().fragment(null).build().toString()
-                val sourceType = if (address.path.orEmpty().contains("get.php", true) ||
-                    (!username.isBlank() && !password.isBlank())) "Xtream Codes / get.php" else "M3U / M3U8"
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(title + " • " + urls.size, color = Gold,
+            fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        urls.forEachIndexed { index, url ->
+            var expanded by remember(url) { mutableStateOf(false) }
+            var revealPassword by remember(url) { mutableStateOf(false) }
+            val address = Uri.parse(url)
+            val username = address.getQueryParameter("username").orEmpty()
+            val password = address.getQueryParameter("password").orEmpty()
+            val baseAddress = address.buildUpon().clearQuery().fragment(null).build().toString()
+            val sourceType = if (address.path.orEmpty().contains("get.php", true) ||
+                (!username.isBlank() && !password.isBlank())) "Xtream Codes / get.php" else "M3U / M3U8"
+            Card(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF202127))
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("قائمة " + (index + 1), color = Ivory,
-                                fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                            Text(address.host.orEmpty().ifBlank { "مصدر محفوظ" } + " • " + sourceType,
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(address.host.orEmpty().ifBlank { "مصدر محلي محفوظ" },
+                                color = Ivory, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("اشتراك ${index + 1} • $sourceType",
                                 color = Muted, fontSize = 10.sp, maxLines = 1)
                         }
                         if (onBrowse != null) {
                             TextButton(onClick = { onBrowse(url) }) {
-                                Text("تصفح", color = Gold, fontSize = 10.sp)
+                                Text("فتح", color = Gold, fontSize = 10.sp)
                             }
                         }
                         TextButton(onClick = { expanded = !expanded }) {
@@ -6154,13 +6171,13 @@ private fun SavedPlaylistsPanel(
                                     }
                                 }
                             } else Text("بيانات المستخدم: لا توجد حقول username/password ضمن الرابط", color = Muted, fontSize = 10.sp)
-                            Text("المصدر: رابط اشتراك محفوظ محلياً ومشفّر", color = Muted, fontSize = 10.sp)
-                            Text("تفاصيل الخطة وتاريخ الانتهاء وعدد القنوات لا تظهر إلا إذا وفرها مزوّد الخدمة أو أرسلها ضمن رسالة الاشتراك.",
+                            Text("بيانات الاشتراك محفوظة محلياً ومشفّرة على الجهاز.",
+                                color = Muted, fontSize = 10.sp)
+                            Text("تفاصيل الخطة وتاريخ الانتهاء وعدد العناصر تعتمد على المعلومات التي يوفرها مزوّد الخدمة.",
                                 color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
                         }
                     }
                 }
-                if (index != urls.lastIndex) Spacer(Modifier.fillMaxWidth().height(1.dp).background(Border))
             }
         }
     }
