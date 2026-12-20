@@ -3165,7 +3165,7 @@ private fun SmartFilmDiscoveryScreen(
     fun launchDeepSearch(term: String) {
         if (term.length < 2 || deepLoading) return
         deepLoading = true
-        deepMessage = "يجري البحث بالتوازي في Internet Archive وWikimedia Commons وSepiaSearch وWikidata…"
+        deepMessage = "يجري البحث في الفهارس المفتوحة وصفحات الويب العامة وخدمات التخزين السحابي…"
         scope.launch {
             try {
                 val searchReport = kotlinx.coroutines.withTimeout(45000L) {
@@ -3182,24 +3182,28 @@ private fun SmartFilmDiscoveryScreen(
                         val knowledgeJob = async {
                             runCatching { searchWikidataFilms(term) }.getOrDefault(emptyList())
                         }
+                        val webJob = async {
+                            runCatching { searchPublicWebPages(term) }.getOrDefault(emptyList())
+                        }
                         val archive = archiveJob.await()
                         val commons = commonsJob.await()
                         val peerTube = peerTubeJob.await()
                         val knowledge = knowledgeJob.await()
-                        val combined = (archive + commons + peerTube + knowledge)
+                        val web = webJob.await()
+                        val combined = (archive + commons + peerTube + knowledge + web)
                             .distinctBy { it.pageUrl }
-                            .take(48)
-                        Pair(combined, listOf(archive.size, commons.size, peerTube.size, knowledge.size))
+                            .take(80)
+                        Pair(combined, listOf(archive.size, commons.size, peerTube.size, knowledge.size, web.size))
                     }
                 }
                 deepResults = searchReport.first
                 val counts = searchReport.second
-                val sourceSummary = "الأرشيف ${counts[0]} • Commons ${counts[1]} • PeerTube ${counts[2]} • Wikidata ${counts[3]}"
+                val sourceSummary = "الأرشيف ${counts[0]} • Commons ${counts[1]} • PeerTube ${counts[2]} • Wikidata ${counts[3]} • الويب والسحابة ${counts[4]}"
                 val playableCount = deepResults.count { it.playableEntry != null }
                 deepMessage = if (deepResults.isEmpty()) {
                     "لم تظهر نتائج لهذه العبارة. $sourceSummary. جرّب الاسم الأصلي أو اسم المخرج أو الممثل."
                 } else {
-                    "اكتمل البحث في 4 فهارس: ${deepResults.size} نتيجة؛ ${playableCount} نتيجة يمكن تجربة فتحها داخل CINEMORA. $sourceSummary. تحقق من المدة قبل اعتبار أي مادة فيلماً كاملاً."
+                    "اكتمل البحث في الفهارس وصفحات الويب العامة: ${deepResults.size} نتيجة؛ ${playableCount} نتيجة يمكن تجربة فتحها داخل CINEMORA. $sourceSummary. نتائج التخزين السحابي صفحات اكتشاف وليست تأكيداً لصلاحية الملف أو الوصول."
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
@@ -3238,7 +3242,7 @@ private fun SmartFilmDiscoveryScreen(
                     }
                 }
                 Text(
-                    "ابحث في مكتبتك، وفهارس الأفلام المفتوحة، وقواعد المعرفة العامة ومحركات بحث مستقلة. لا نعتمد على Google وحده.",
+                    "ابحث في فهارس الأفلام وصفحات الويب العامة، بما فيها صفحات MediaFire وTeraBox وGoogle Drive وMEGA وDropbox.",
                     color = Muted, fontSize = 11.sp, lineHeight = 17.sp
                 )
                 OutlinedTextField(
@@ -3266,7 +3270,7 @@ private fun SmartFilmDiscoveryScreen(
                         CircularProgressIndicator(Modifier.size(17.dp), color = Ink, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                     }
-                    Text(if (deepLoading) "جارٍ البحث في 4 فهارس عامة…" else "ابدأ البحث العميق متعدد المصادر",
+                    Text(if (deepLoading) "جارٍ البحث في الويب والفهارس العامة…" else "ابدأ البحث العميق متعدد المصادر",
                         fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
                 TextButton(
@@ -3713,6 +3717,74 @@ private fun searchInternetArchiveFilms(rawQuery: String): List<DeepScoutResult> 
         )
     }
     return results.distinctBy { it.pageUrl }
+}
+
+
+/** Public search-index landing pages only; never bypass provider access controls. */
+private fun searchPublicWebPages(rawQuery: String): List<DeepScoutResult> {
+    val clean = rawQuery.trim().replace(Regex("""[^\p{L}\p{N}\s'-]"""), " ")
+        .replace(Regex("""\s+"""), " ").take(100)
+    if (clean.length < 2) return emptyList()
+    val terms = listOf(
+        "\"$clean\" movie watch",
+        "site:mediafire.com \"$clean\"",
+        "(site:terabox.com OR site:1024terabox.com) \"$clean\"",
+        "(site:drive.google.com OR site:mega.nz OR site:dropbox.com) \"$clean\"",
+        "\"$clean\" film streaming page"
+    )
+    val found = mutableListOf<DeepScoutResult>()
+    for (term in terms) {
+        val endpoint = "https://html.duckduckgo.com/html/?q=" + java.net.URLEncoder.encode(term, "UTF-8")
+        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 6500
+            readTimeout = 8000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+            setRequestProperty("Accept", "text/html")
+        }
+        try {
+            if (connection.responseCode !in 200..299) continue
+            val html = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().take(1_500_000) }
+            val anchorPattern = Regex("""(?is)<a[^>]+class=["'][^"']*result__a[^"']*["'][^>]+href=["']([^"']+)["'][^>]*>(.*?)</a>""")
+            for (match in anchorPattern.findAll(html)) {
+                if (found.size >= 50) break
+                var href = match.groupValues[1]
+                if (href.startsWith("//")) href = "https:$href"
+                if (href.contains("uddg=")) {
+                    href = runCatching {
+                        Uri.parse("https://duckduckgo.com$href").getQueryParameter("uddg") ?: href
+                    }.getOrDefault(href)
+                }
+                val uri = runCatching { Uri.parse(href) }.getOrNull() ?: continue
+                val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+                if (uri.scheme != "https" || host.isBlank() || host.contains("duckduckgo.com") ||
+                    host == "localhost" || host.endsWith(".local") || host.endsWith(".onion") ||
+                    host.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))) continue
+                val title = android.text.Html.fromHtml(match.groupValues[2], android.text.Html.FROM_HTML_MODE_COMPACT)
+                    .toString().replace(Regex("""\s+"""), " ").trim().take(180)
+                if (title.isBlank()) continue
+                val source = when {
+                    host.contains("mediafire") -> "Cloud Media Scout • MediaFire"
+                    host.contains("terabox") || host.contains("1024tera") -> "Cloud Media Scout • TeraBox"
+                    host.contains("drive.google") -> "Cloud Media Scout • Google Drive"
+                    host.contains("mega.nz") -> "Cloud Media Scout • MEGA"
+                    host.contains("dropbox") -> "Cloud Media Scout • Dropbox"
+                    else -> "Deep Scout • فهرس ويب عام"
+                }
+                found += DeepScoutResult(
+                    title = title,
+                    description = "صفحة عامة اكتُشفت عبر فهرس الويب. لم يتم التحقق من وجود فيلم كامل أو صلاحية الوصول.",
+                    year = null,
+                    source = source,
+                    pageUrl = uri.toString(),
+                    playableEntry = null
+                )
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+    return found.distinctBy { it.pageUrl }.take(50)
 }
 
 private fun safePublicHttpsUrl(rawUrl: String): Boolean {
