@@ -351,7 +351,7 @@ private fun CinemoraYouTubeSurface(
             webViewRef.value?.let { webView ->
                 runCatching {
                     webView.stopLoading()
-                    webView.loadUrl("about:blank")
+                    (webView.parent as? android.view.ViewGroup)?.removeView(webView)
                     webView.removeJavascriptInterface("CinemoraBridge")
                     webView.destroy()
                 }
