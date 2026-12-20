@@ -154,7 +154,10 @@ private data class StalkerPortalSubscription(
     val epgUrl: String = "",
     val expirationDate: String = "",
     val advertisedChannelCount: Int? = null,
-    val sourceLabel: String = "إضافة يدوية"
+    val sourceLabel: String = "إضافة يدوية",
+    val connectionStatus: String = "لم يتم التحقق",
+    val fetchedChannelCount: Int? = null,
+    val lastCheckedAt: Long? = null
 )
 
 private fun StalkerPortalSubscription.toJsonString(): String =
@@ -165,7 +168,9 @@ private fun StalkerPortalSubscription.toJsonString(): String =
         .put("password", password).put("serverUrl", serverUrl)
         .put("epgUrl", epgUrl).put("expirationDate", expirationDate)
         .put("advertisedChannelCount", advertisedChannelCount)
-        .put("sourceLabel", sourceLabel).toString()
+        .put("sourceLabel", sourceLabel).put("connectionStatus", connectionStatus)
+        .put("fetchedChannelCount", fetchedChannelCount).put("lastCheckedAt", lastCheckedAt)
+        .toString()
 
 private fun parseStalkerPortalSubscription(raw: String): StalkerPortalSubscription? =
     runCatching {
@@ -185,7 +190,12 @@ private fun parseStalkerPortalSubscription(raw: String): StalkerPortalSubscripti
             expirationDate = json.optString("expirationDate"),
             advertisedChannelCount = if (json.has("advertisedChannelCount") &&
                 !json.isNull("advertisedChannelCount")) json.optInt("advertisedChannelCount") else null,
-            sourceLabel = json.optString("sourceLabel", "إضافة يدوية")
+            sourceLabel = json.optString("sourceLabel", "إضافة يدوية"),
+            connectionStatus = json.optString("connectionStatus", "لم يتم التحقق"),
+            fetchedChannelCount = if (json.has("fetchedChannelCount") &&
+                !json.isNull("fetchedChannelCount")) json.optInt("fetchedChannelCount") else null,
+            lastCheckedAt = if (json.has("lastCheckedAt") &&
+                !json.isNull("lastCheckedAt")) json.optLong("lastCheckedAt") else null
         )
     }.getOrNull()
 
@@ -2739,6 +2749,18 @@ fun CinemoraRoot() {
             true
         }
     }
+    fun updateStalkerPortalStatus(id: String, status: String, fetchedCount: Int?) {
+        val updated = stalkerPortals.map { portal ->
+            if (portal.id == id) portal.copy(
+                connectionStatus = status,
+                fetchedChannelCount = fetchedCount,
+                lastCheckedAt = System.currentTimeMillis()
+            ) else portal
+        }
+        stalkerPortals = updated
+        writeStalkerPortals(context, updated)
+    }
+
     val addStalkerPortal: (String, String, String, String, String, String, String, String, String, String, String, String, String) -> Boolean =
         { name, rawPortal, rawMac, serial, device, signature, username, password, serverUrl, epgUrl, expirationDate, countText, sourceLabel ->
             val portalUrl = rawPortal.trim().trimEnd('/')
@@ -2762,7 +2784,8 @@ fun CinemoraRoot() {
                     epgUrl = epgUrl.trim(),
                     expirationDate = expirationDate.trim(),
                     advertisedChannelCount = countText.trim().toIntOrNull(),
-                    sourceLabel = sourceLabel.trim().ifBlank { "إضافة يدوية" }
+                    sourceLabel = sourceLabel.trim().ifBlank { "إضافة يدوية" },
+                    connectionStatus = "جارٍ الاتصال"
                 )
                 val updated = stalkerPortals + portal
                 stalkerPortals = updated
@@ -2772,6 +2795,7 @@ fun CinemoraRoot() {
                         runCatching { fetchStalkerPortalChannels(portal) }
                     }
                     result.onSuccess { imported ->
+                        updateStalkerPortalStatus(portal.id, "تم الاتصال", imported.size)
                         channelCatalog = mergeChannelEntries(channelCatalog, imported)
                             .filterNot { deletionKey(it) in deletedCatalogKeys }
                         val moviesSnapshot = catalog
@@ -2786,6 +2810,7 @@ fun CinemoraRoot() {
                             "تم الاتصال ببوابة ${portal.name} وإضافة ${imported.size} قناة. لم تُعلّم القنوات كعاملة قبل اختبار تشغيلها."
                         } else "تم جلب قنوات البوابة، لكن تعذر حفظها محلياً."
                     }.onFailure { error ->
+                        updateStalkerPortalStatus(portal.id, "تعذر الاتصال", null)
                         catalogError = "حُفظت بيانات بوابة MAG، لكن تعذر جلب القنوات: " +
                             (error.message ?: "تحقق من البوابة وعنوان MAC وتفعيل الجهاز لدى المزود.")
                     }
@@ -5752,8 +5777,15 @@ private fun SavedStalkerPortalsPanel(
                                 Text("عدد القنوات المعلن من المزود: $it (ليس عدد القنوات التي تم جلبها)", color = Ivory, fontSize = 10.sp)
                             }
                             if (portal.epgUrl.isNotBlank()) Text("EPG: ${portal.epgUrl}", color = Ivory, fontSize = 10.sp)
-                            Text("الحالة: بيانات محفوظة؛ لا يُعد الاشتراك مفعّلاً حتى ينجح اتصال المزود.",
-                                color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
+                            Text("حالة الاتصال: ${portal.connectionStatus}",
+                                color = if (portal.connectionStatus == "تم الاتصال") Color(0xFF8BD7A6) else Muted, fontSize = 10.sp)
+                            portal.fetchedChannelCount?.let {
+                                Text("القنوات التي جلبها التطبيق فعلياً: $it", color = Ivory, fontSize = 10.sp)
+                            }
+                            portal.lastCheckedAt?.let {
+                                Text("آخر تحقق: " + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(java.util.Date(it)),
+                                    color = Muted, fontSize = 10.sp)
+                            }
                         }
                     }
                 }
@@ -5770,7 +5802,6 @@ private fun SavedPlaylistsPanel(
     onRemove: (String) -> Unit
 ) {
     if (urls.isEmpty()) return
-
     Card(
         Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -5778,34 +5809,63 @@ private fun SavedPlaylistsPanel(
     ) {
         Column(
             Modifier.fillMaxWidth().padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             Text(title + " • " + urls.size, color = Gold,
                 fontSize = 12.sp, fontWeight = FontWeight.Bold)
             urls.forEachIndexed { index, url ->
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Column(
-                        Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                var expanded by remember(url) { mutableStateOf(false) }
+                var revealPassword by remember(url) { mutableStateOf(false) }
+                val address = Uri.parse(url)
+                val username = address.getQueryParameter("username").orEmpty()
+                val password = address.getQueryParameter("password").orEmpty()
+                val baseAddress = address.buildUpon().clearQuery().fragment(null).build().toString()
+                val sourceType = if (address.path.orEmpty().contains("get.php", true) ||
+                    (!username.isBlank() && !password.isBlank())) "Xtream Codes / get.php" else "M3U / M3U8"
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("قائمة " + (index + 1), color = Ivory,
-                            fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            Uri.parse(url).host.orEmpty().ifBlank { "مصدر محفوظ" },
-                            color = Muted, fontSize = 10.sp, maxLines = 1
-                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("قائمة " + (index + 1), color = Ivory,
+                                fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text(address.host.orEmpty().ifBlank { "مصدر محفوظ" } + " • " + sourceType,
+                                color = Muted, fontSize = 10.sp, maxLines = 1)
+                        }
+                        TextButton(onClick = { expanded = !expanded }) {
+                            Text(if (expanded) "إخفاء" else "التفاصيل", color = Gold, fontSize = 10.sp)
+                        }
+                        TextButton(onClick = { onRemove(url) }) {
+                            Text("حذف", color = Color(0xFFFF9B91), fontSize = 10.sp)
+                        }
                     }
-                    TextButton(onClick = { onRemove(url) }) {
-                        Text("حذف القائمة", color = Color(0xFFFF9B91), fontSize = 10.sp)
+                    if (expanded) {
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF111A26)).padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text("نوع الاشتراك: $sourceType", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text("عنوان الخادم / المسار: $baseAddress", color = Ivory, fontSize = 10.sp)
+                            if (username.isNotBlank()) Text("اسم المستخدم: $username", color = Ivory, fontSize = 10.sp)
+                            if (password.isNotBlank()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("كلمة المرور: " + if (revealPassword) password else "••••••••",
+                                        color = Ivory, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = { revealPassword = !revealPassword }) {
+                                        Text(if (revealPassword) "إخفاء" else "إظهار", color = Gold, fontSize = 10.sp)
+                                    }
+                                }
+                            } else Text("بيانات المستخدم: لا توجد حقول username/password ضمن الرابط", color = Muted, fontSize = 10.sp)
+                            Text("المصدر: رابط اشتراك محفوظ محلياً ومشفّر", color = Muted, fontSize = 10.sp)
+                            Text("تفاصيل الخطة وتاريخ الانتهاء وعدد القنوات لا تظهر إلا إذا وفرها مزوّد الخدمة أو أرسلها ضمن رسالة الاشتراك.",
+                                color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
+                        }
                     }
                 }
-                if (index != urls.lastIndex) {
-                    Spacer(Modifier.fillMaxWidth().height(1.dp).background(Border))
-                }
+                if (index != urls.lastIndex) Spacer(Modifier.fillMaxWidth().height(1.dp).background(Border))
             }
         }
     }
