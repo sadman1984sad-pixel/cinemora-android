@@ -1841,7 +1841,7 @@ class CinemoraCatalogRefreshWorker(
 
         val previous = readCatalogCache(context) ?: PersistedCatalog(emptyList(), emptyList(), emptyList())
         val freshRegular = enrichWithImdaM18(
-            OPEN_FILM_CATALOG + VINTAGE_MATURE_CATALOG + commons.items + peerTubeItems +
+            OPEN_FILM_CATALOG + commons.items + peerTubeItems +
                 regularResults.filter { it.second.isSuccess }.flatMap { it.second.getOrDefault(emptyList()) },
             imdaRatings
         )
@@ -2007,8 +2007,11 @@ fun CinemoraRoot() {
                         "private" -> adultCatalog = mergeCatalogEntries(adultCatalog, imported)
                         else -> catalog = mergeCatalogEntries(catalog, imported)
                     }
+                    val moviesSnapshot = catalog
+                    val channelsSnapshot = channelCatalog
+                    val privateSnapshot = adultCatalog
                     val saved = withContext(Dispatchers.IO) {
-                        runCatching { saveCatalogCache(context, catalog, channelCatalog, adultCatalog) }.isSuccess
+                        runCatching { saveCatalogCache(context, moviesSnapshot, channelsSnapshot, privateSnapshot) }.isSuccess
                     }
                     catalogError = if (saved) {
                         "تم استيراد ${imported.size} عنصراً من ملف M3U وحفظه محلياً."
@@ -3442,7 +3445,7 @@ private fun CinemoraHomeScreen(
                 onAddPlaylist = onAddPlaylist,
                 onAddChannelPlaylist = onAddChannelPlaylist,
                 onAddPrivatePlaylist = onAddPrivatePlaylist,
-            onImportLocalPlaylist = onImportLocalPlaylist,
+                onImportLocalPlaylist = onImportLocalPlaylist,
                 onRemovePlaylist = onRemovePlaylist,
                 onRemoveChannelPlaylist = onRemoveChannelPlaylist,
                 onRemovePrivatePlaylist = onRemovePrivatePlaylist,
@@ -3720,7 +3723,7 @@ private fun CatalogSection(
         "فيلم نوار"
     )
     val vintageEras = remember(shelfItems, selectedShelf) {
-        if (selectedShelf != "Vintage 18+") emptyList()
+        emptyList()
         else shelfItems.mapNotNull { vintageEraLabel(it.year) }.distinct().sorted()
     }
     val seriesSections = listOf(
@@ -3809,7 +3812,6 @@ private fun CatalogSection(
                         "القائمة الجديدة" -> "وصل حديثاً"
                         "إدارة M3U" -> "إدارة قوائم M3U"
                         "القسم الخاص" -> "المكتبة الخاصة"
-                        "Vintage 18+" -> "سينما Vintage"
                         "الأفلام" -> "اكتشف الأفلام"
                         "المسلسلات" -> "المسلسلات"
                         "مكتبتي" -> "مكتبتي"
@@ -3919,7 +3921,7 @@ private fun CatalogSection(
                         it.year?.trim()?.takeIf { value -> value.toIntOrNull() != null }
                     }.distinct().sortedByDescending { it.toIntOrNull() ?: 0 }
                     val contentTypes = when (selectedShelf) {
-                        "الأفلام", "Vintage 18+" -> listOf("الكل", "أفلام")
+                        "الأفلام" -> listOf("الكل", "أفلام")
                         "المسلسلات" -> listOf("الكل", "مسلسلات")
                         "القنوات" -> listOf("الكل", "قنوات")
                         "القسم الخاص" -> listOf("الكل", "أفلام", "مسلسلات", "مكتبات")
@@ -3932,7 +3934,7 @@ private fun CatalogSection(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             CatalogFilterDropdown(
-                                label = if (selectedShelf == "Vintage 18+") "الحقبة" else "التصنيف",
+                                label = "التصنيف",
                                 selected = categoryFilter,
                                 options = (listOf("كل التصنيفات") + categories).distinct(),
                                 modifier = Modifier.weight(1.35f)
