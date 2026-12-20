@@ -2143,6 +2143,7 @@ class CinemoraCatalogRefreshWorker(
         val customUrls = readSavedPlaylistUrls(context, "cinemora-custom-playlists")
         val channelUrls = readSavedPlaylistUrls(context, "cinemora-channel-playlists")
         val matureUrls = readSavedPlaylistUrls(context, "cinemora-private-playlists")
+        val stalkerPortals = readStalkerPortals(context)
 
         val customSources = customUrls.distinct().mapIndexed { index, url ->
             val type = if (includes(url, "series", "shows", "مسلسلات")) "مسلسل" else "فيلم"
@@ -2173,8 +2174,13 @@ class CinemoraCatalogRefreshWorker(
                 .flatMap { it.second.getOrDefault(emptyList()) },
             imdaRatings
         ).filter { isConfirmed18Rating(it.ageRating) && !isExplicitAdultMetadata(it.title, it.category) }
+        val freshStalkerChannels = withContext(Dispatchers.IO) {
+            stalkerPortals.flatMap { portal ->
+                runCatching { fetchStalkerPortalChannels(portal) }.getOrDefault(emptyList())
+            }
+        }
         val freshChannels = channelResults.filter { it.second.isSuccess }
-            .flatMap { it.second.getOrDefault(emptyList()) }
+            .flatMap { it.second.getOrDefault(emptyList()) } + freshStalkerChannels
         val freshMature = matureResults.filter { it.second.isSuccess }
             .flatMap { it.second.getOrDefault(emptyList()) }
 
@@ -2221,6 +2227,9 @@ fun CinemoraRoot() {
     val adultPrefs = remember(context) {
         context.getSharedPreferences("cinemora-private-playlists", Context.MODE_PRIVATE)
     }
+    val stalkerPrefs = remember(context) {
+        context.getSharedPreferences("cinemora-stalker-portals", Context.MODE_PRIVATE)
+    }
     val privacyPrefs = remember(context) {
         context.getSharedPreferences("cinemora-private-access", Context.MODE_PRIVATE)
     }
@@ -2237,6 +2246,9 @@ fun CinemoraRoot() {
     }
     var adultPlaylistUrls by remember(adultPrefs) {
         mutableStateOf(adultPrefs.readPlaylistUrls("urls"))
+    }
+    var stalkerPortals by remember(stalkerPrefs) {
+        mutableStateOf(readStalkerPortals(context))
     }
     var adultPinHash by remember(privacyPrefs) {
         mutableStateOf(privacyPrefs.readString("pin_hash"))
@@ -2373,6 +2385,12 @@ fun CinemoraRoot() {
             val adultSources = adultPlaylistUrls.distinct().mapIndexed { index, url ->
                 PlaylistSource("قائمة خاصة " + (index + 1), url, "فيلم")
             }
+            val stalkerSourceSnapshot = stalkerPortals
+            val stalkerResults = withContext(Dispatchers.IO) {
+                stalkerSourceSnapshot.map { portal ->
+                    portal.name to runCatching { fetchStalkerPortalChannels(portal) }
+                }
+            }
             val loadResult = withContext(Dispatchers.IO) {
                 val results = allSources.map { source ->
                     async { source.name to fetchPlaylistEntries(source) }
@@ -2441,6 +2459,8 @@ fun CinemoraRoot() {
             channelCatalog = mergeCatalogEntries(
                 channelCatalog.ifEmpty { cachedBeforeRefresh?.channels.orEmpty() },
                 loadResult.channelResults.filter { it.second.isSuccess }
+                    .flatMap { it.second.getOrDefault(emptyList()) },
+                stalkerResults.filter { it.second.isSuccess }
                     .flatMap { it.second.getOrDefault(emptyList()) }
             ).filter { entry ->
                 entry.streamUrls.isNotEmpty() && entry.streamUrls.none(::isBlockedArchiveUrl)
@@ -2457,7 +2477,7 @@ fun CinemoraRoot() {
                 saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
             }
 
-            val allSourceResults = results + loadResult.channelResults + loadResult.adultResults
+            val allSourceResults = results + loadResult.channelResults + loadResult.adultResults + stalkerResults
             val failedSourceResults = allSourceResults.filter { !it.second.isSuccess }
             val failedSources = failedSourceResults.size
             val warnings = mutableListOf<String>()
@@ -2511,6 +2531,69 @@ fun CinemoraRoot() {
             adultPlaylistUrls = updated
             adultPrefs.writePlaylistUrls("urls", updated)
             true
+        }
+    }
+    val addStalkerPortal: (String, String, String, String, String, String) -> Boolean =
+        { name, rawPortal, rawMac, serial, device, signature ->
+            val portalUrl = rawPortal.trim().trimEnd('/')
+            val normalizedMac = normalizeMacAddress(rawMac)
+            if (!isValidStalkerPortal(portalUrl) || normalizedMac == null ||
+                stalkerPortals.any { it.portalUrl.equals(portalUrl, true) && it.macAddress == normalizedMac }
+            ) {
+                false
+            } else {
+                val portal = StalkerPortalSubscription(
+                    id = UUID.randomUUID().toString(),
+                    name = name.trim().ifBlank { Uri.parse(portalUrl).host.orEmpty() },
+                    portalUrl = portalUrl,
+                    macAddress = normalizedMac,
+                    serialNumber = serial.trim(),
+                    deviceId = device.trim(),
+                    signature = signature.trim()
+                )
+                val updated = stalkerPortals + portal
+                stalkerPortals = updated
+                writeStalkerPortals(context, updated)
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching { fetchStalkerPortalChannels(portal) }
+                    }
+                    result.onSuccess { imported ->
+                        channelCatalog = mergeCatalogEntries(channelCatalog, imported)
+                            .filterNot { deletionKey(it) in deletedCatalogKeys }
+                        val moviesSnapshot = catalog
+                        val channelsSnapshot = channelCatalog
+                        val privateSnapshot = adultCatalog
+                        val saved = withContext(Dispatchers.IO) {
+                            runCatching {
+                                saveCatalogCache(context, moviesSnapshot, channelsSnapshot, privateSnapshot)
+                            }.isSuccess
+                        }
+                        catalogError = if (saved) {
+                            "تم الاتصال ببوابة ${portal.name} وإضافة ${imported.size} قناة. لم تُعلّم القنوات كعاملة قبل اختبار تشغيلها."
+                        } else "تم جلب قنوات البوابة، لكن تعذر حفظها محلياً."
+                    }.onFailure { error ->
+                        catalogError = "حُفظت بيانات بوابة MAG، لكن تعذر جلب القنوات: " +
+                            (error.message ?: "تحقق من البوابة وعنوان MAC وتفعيل الجهاز لدى المزود.")
+                    }
+                }
+                true
+            }
+        }
+    val removeStalkerPortal: (String) -> Unit = { id ->
+        val updated = stalkerPortals.filterNot { it.id == id }
+        stalkerPortals = updated
+        writeStalkerPortals(context, updated)
+        channelCatalog = channelCatalog.filterNot { entry ->
+            entry.streamUrls.any { marker ->
+                Uri.parse(marker).takeIf { it.scheme == "cinemora-stalker" }
+                    ?.getQueryParameter("subscription") == id
+            }
+        }
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
+            }
         }
     }
     val removePlaylist: (String) -> Unit = { value ->
@@ -2604,8 +2687,11 @@ fun CinemoraRoot() {
             privateItems = adultCatalog,
             playbackStatuses = playbackStatuses,
             customPlaylistCount = customPlaylistUrls.size,
-            channelPlaylistCount = channelPlaylistUrls.size + CHANNEL_PLAYLIST_SOURCES.size,
+            channelPlaylistCount = channelPlaylistUrls.size + CHANNEL_PLAYLIST_SOURCES.size + stalkerPortals.size,
             privatePlaylistCount = adultPlaylistUrls.size,
+            stalkerPortals = stalkerPortals,
+            onAddStalkerPortal = addStalkerPortal,
+            onRemoveStalkerPortal = removeStalkerPortal,
             customPlaylistUrls = customPlaylistUrls,
             channelPlaylistUrls = channelPlaylistUrls,
             privatePlaylistUrls = adultPlaylistUrls,
@@ -2658,18 +2744,33 @@ fun CinemoraRoot() {
             onPlayCatalog = { entry ->
                 scope.launch {
                     resolvingCatalogItem = true
-                    val candidates = entry.streamUrls
-                        .filter { it.startsWith("https://") || it.startsWith("http://") }
-                        .filter { !isBlockedArchiveUrl(it) ||
-                            isAllowedArchiveLicense(entry.license) ||
-                            (entry.source == "Nexonic Free VOD" && !entry.license.isNullOrBlank()) }
-                        .distinct()
-                        .sortedBy(::playbackUrlPriority)
                     selectedCatalogKey = catalogKey(entry)
+                    val stalkerMarker = entry.streamUrls.firstOrNull {
+                        it.startsWith("cinemora-stalker://", true)
+                    }
+                    val resolution = withContext(Dispatchers.IO) {
+                        runCatching {
+                            if (stalkerMarker != null) {
+                                listOf(resolveStalkerPlaybackUrl(context, stalkerMarker))
+                            } else {
+                                entry.streamUrls
+                                    .filter { it.startsWith("https://") || it.startsWith("http://") }
+                                    .filter { !isBlockedArchiveUrl(it) ||
+                                        isAllowedArchiveLicense(entry.license) ||
+                                        (entry.source == "Nexonic Free VOD" && !entry.license.isNullOrBlank()) }
+                                    .distinct()
+                                    .sortedBy(::playbackUrlPriority)
+                            }
+                        }
+                    }
+                    val candidates = resolution.getOrDefault(emptyList())
                     selectedUrls = candidates
-                    selectedDiagnostic = if (candidates.isEmpty()) {
-                        "لا يتوفر رابط مباشر لهذا العنوان."
-                    } else null
+                    selectedDiagnostic = when {
+                        resolution.isFailure -> resolution.exceptionOrNull()?.message
+                            ?: "تعذر تجهيز رابط التشغيل من المصدر."
+                        candidates.isEmpty() -> "لا يتوفر رابط مباشر لهذا العنوان."
+                        else -> null
+                    }
                     streamUrl = candidates.firstOrNull().orEmpty()
                     selectedTitle = entry.title
                     resolvingCatalogItem = false
