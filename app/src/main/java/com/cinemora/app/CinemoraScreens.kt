@@ -5147,7 +5147,12 @@ private fun CatalogSection(
                     SavedPlaylistsPanel(
                         title = "إدارة قوائم الأفلام الإضافية",
                         urls = customPlaylistUrls,
-                        onRemove = onRemovePlaylist
+                        onRemove = onRemovePlaylist,
+                        onBrowse = { url ->
+                            selectedCustomPlaylistSource = customPlaylistSourceName(url)
+                            selectedShelf = "الأفلام"
+                            page = 0
+                        }
                     )
                 }
             }
@@ -5408,7 +5413,12 @@ private fun CatalogSection(
                     SavedPlaylistsPanel(
                         title = "إدارة قوائم القنوات المضافة",
                         urls = channelPlaylistUrls,
-                        onRemove = onRemoveChannelPlaylist
+                        onRemove = onRemoveChannelPlaylist,
+                        onBrowse = { url ->
+                            selectedChannelSource = channelPlaylistSourceName(url)
+                            selectedShelf = "القنوات"
+                            page = 0
+                        }
                     )
                     SavedLocalM3uFilesPanel(
                         sources = channels.map { it.source }
@@ -5963,7 +5973,8 @@ private fun SavedLocalM3uFilesPanel(
 private fun SavedPlaylistsPanel(
     title: String,
     urls: List<String>,
-    onRemove: (String) -> Unit
+    onRemove: (String) -> Unit,
+    onBrowse: ((String) -> Unit)? = null
 ) {
     if (urls.isEmpty()) return
     Card(
@@ -5997,6 +6008,11 @@ private fun SavedPlaylistsPanel(
                                 fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                             Text(address.host.orEmpty().ifBlank { "مصدر محفوظ" } + " • " + sourceType,
                                 color = Muted, fontSize = 10.sp, maxLines = 1)
+                        }
+                        if (onBrowse != null) {
+                            TextButton(onClick = { onBrowse(url) }) {
+                                Text("تصفح", color = Gold, fontSize = 10.sp)
+                            }
                         }
                         TextButton(onClick = { expanded = !expanded }) {
                             Text(if (expanded) "إخفاء" else "التفاصيل", color = Gold, fontSize = 10.sp)
