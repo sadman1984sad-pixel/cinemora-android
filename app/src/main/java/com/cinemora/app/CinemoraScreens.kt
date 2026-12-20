@@ -2411,6 +2411,9 @@ fun CinemoraRoot() {
     val deletedPrefs = remember(context) {
         context.getSharedPreferences("cinemora-deleted-catalog", Context.MODE_PRIVATE)
     }
+    val favoritesPrefs = remember(context) {
+        context.getSharedPreferences("cinemora-favorites", Context.MODE_PRIVATE)
+    }
     val channelPrefs = remember(context) {
         context.getSharedPreferences("cinemora-channel-playlists", Context.MODE_PRIVATE)
     }
@@ -2450,6 +2453,9 @@ fun CinemoraRoot() {
     var deletedCatalogKeys by remember(deletedPrefs) {
         mutableStateOf(deletedPrefs.readStringSet("keys"))
     }
+    var favoriteCatalogKeys by remember(favoritesPrefs) {
+        mutableStateOf(favoritesPrefs.readStringSet("keys"))
+    }
     var pendingExport by remember { mutableStateOf("") }
     var localImportTarget by remember { mutableStateOf("movies") }
     var exportMessage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2474,6 +2480,17 @@ fun CinemoraRoot() {
     var loading by remember { mutableStateOf(false) }
     var catalogError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val favoriteEntries = remember(catalog, channelCatalog, favoriteCatalogKeys) {
+        (catalog + channelCatalog).distinctBy(::catalogKey)
+            .filter { catalogKey(it) in favoriteCatalogKeys }
+    }
+    val toggleFavorite: (CatalogEntry) -> Unit = { entry ->
+        val key = catalogKey(entry)
+        val updated = if (key in favoriteCatalogKeys) favoriteCatalogKeys - key
+            else favoriteCatalogKeys + key
+        favoriteCatalogKeys = updated
+        favoritesPrefs.edit().putStringSet("keys", updated.toMutableSet()).apply()
+    }
     // Keep the home/library navigation and active filters alive while the player is shown.
     val homeStateHolder = rememberSaveableStateHolder()
 
@@ -3046,6 +3063,9 @@ fun CinemoraRoot() {
             channelItems = channelCatalog,
             privateItems = adultCatalog,
             playbackStatuses = playbackStatuses,
+            favoriteEntries = favoriteEntries,
+            favoriteKeys = favoriteCatalogKeys,
+            onToggleFavorite = toggleFavorite,
             customPlaylistCount = customPlaylistUrls.size,
             channelPlaylistCount = channelPlaylistUrls.size + CHANNEL_PLAYLIST_SOURCES.size + stalkerPortals.size +
                 channelCatalog.map { it.source }.filter { it.startsWith("ملف محلي •") }.distinct().size,
@@ -3943,6 +3963,9 @@ private fun CinemoraHomeScreen(
     channelItems: List<CatalogEntry>,
     privateItems: List<CatalogEntry>,
     playbackStatuses: Map<String, String>,
+    favoriteEntries: List<CatalogEntry>,
+    favoriteKeys: Set<String>,
+    onToggleFavorite: (CatalogEntry) -> Unit,
     customPlaylistCount: Int,
     channelPlaylistCount: Int,
     privatePlaylistCount: Int,
@@ -4184,6 +4207,9 @@ private fun CinemoraHomeScreen(
                 channels = channelItems,
                 privateItems = privateItems,
                 playbackStatuses = playbackStatuses,
+                favoriteEntries = favoriteEntries,
+                favoriteKeys = favoriteKeys,
+                onToggleFavorite = onToggleFavorite,
                 customPlaylistCount = customPlaylistCount,
                 channelPlaylistCount = channelPlaylistCount,
                 privatePlaylistCount = privatePlaylistCount,
@@ -4261,6 +4287,7 @@ private fun CinemoraHomeScreen(
                             ) {
                                 listOf(
                                     "مكتبتي" to "مكتبتي",
+                                    "المفضلة" to "المفضلة",
                                     "التلفزيون" to "القنوات",
                                     "إدارة قوائم M3U" to "إدارة M3U",
                                                 "وصل حديثاً" to "القائمة الجديدة"
@@ -4351,6 +4378,9 @@ private fun CatalogSection(
     channels: List<CatalogEntry>,
     privateItems: List<CatalogEntry>,
     playbackStatuses: Map<String, String>,
+    favoriteEntries: List<CatalogEntry>,
+    favoriteKeys: Set<String>,
+    onToggleFavorite: (CatalogEntry) -> Unit,
     customPlaylistCount: Int,
     channelPlaylistCount: Int,
     privatePlaylistCount: Int,
@@ -4715,6 +4745,7 @@ private fun CatalogSection(
 
     val shelfItems = when (selectedShelf) {
         "إدارة M3U" -> emptyList()
+        "المفضلة" -> favoriteEntries
         "القائمة الجديدة" -> newItems.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) }
         "الأفلام" -> items.filter {
             it.contentType == "فيلم" && !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) &&
@@ -4826,7 +4857,7 @@ private fun CatalogSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val primaryShelves = listOf("المكتبة", "مكتبتي", "الأفلام", "المسلسلات")
+        val primaryShelves = listOf("المكتبة", "مكتبتي", "الأفلام", "المسلسلات", "المفضلة")
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -4842,6 +4873,7 @@ private fun CatalogSection(
                         "الأفلام" -> "اكتشف الأفلام"
                         "المسلسلات" -> "المسلسلات"
                         "مكتبتي" -> "مكتبتي"
+                        "المفضلة" -> "قائمتي المفضلة"
                         else -> "اكتشف عالم السينما"
                     },
                     color = Ivory, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold
@@ -4893,7 +4925,7 @@ private fun CatalogSection(
         }
 
         if (selectedShelf == "الأفلام" || selectedShelf == "المكتبة" ||
-            selectedShelf == "المسلسلات" || selectedShelf == "مكتبتي" ||
+            selectedShelf == "المسلسلات" || selectedShelf == "مكتبتي" || selectedShelf == "المفضلة" ||
             selectedShelf == "القسم الخاص" || selectedShelf == "القنوات" ||
             selectedShelf == "القائمة الجديدة") {
             Card(
@@ -5622,7 +5654,9 @@ private fun CatalogSection(
                                 status = statusSnapshot[catalogKey(entry)],
                                 modifier = Modifier.weight(1f),
                                 onPlay = { onPlay(entry) },
-                                onDelete = { onDeleteItem(entry) }
+                                onDelete = { onDeleteItem(entry) },
+                                isFavorite = catalogKey(entry) in favoriteKeys,
+                                onToggleFavorite = { onToggleFavorite(entry) }
                             )
                         }
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -5720,7 +5754,9 @@ private fun CinematicPosterCard(
     status: String?,
     modifier: Modifier = Modifier,
     onPlay: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit
 ) {
     Card(
         modifier,
@@ -5785,9 +5821,16 @@ private fun CinematicPosterCard(
                 if (!entry.ageRating.isNullOrBlank()) {
                     Text(entry.ageRating, color = Muted, fontSize = 9.sp, maxLines = 1)
                 }
+                OutlinedButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier.fillMaxWidth(),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, if (isFavorite) Gold else Border),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = if (isFavorite) Gold else Muted),
+                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 3.dp)
+                ) { Text(if (isFavorite) "★ إزالة من المفضلة" else "☆ أضف إلى المفضلة", fontSize = 10.sp) }
                 Button(
                     onClick = onPlay,
-                    modifier = Modifier.fillMaxWidth().padding(top = 5.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                     shape = RoundedCornerShape(9.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink),
                     contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp)
