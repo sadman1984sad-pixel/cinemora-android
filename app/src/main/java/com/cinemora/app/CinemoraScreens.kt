@@ -63,6 +63,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import java.util.Locale
+import java.util.UUID
 
 private val Ink = Color(0xFF070B12)
 private val Panel = Color(0xFF111A26)
@@ -138,6 +139,246 @@ private fun SharedPreferences.writePlaylistUrls(key: String, values: List<String
 
 private fun readSavedPlaylistUrls(context: Context, preferencesName: String): List<String> =
     context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE).readPlaylistUrls("urls")
+
+private data class StalkerPortalSubscription(
+    val id: String,
+    val name: String,
+    val portalUrl: String,
+    val macAddress: String,
+    val serialNumber: String = "",
+    val deviceId: String = "",
+    val signature: String = ""
+)
+
+private fun StalkerPortalSubscription.toJsonString(): String =
+    org.json.JSONObject().put("id", id).put("name", name)
+        .put("portalUrl", portalUrl).put("macAddress", macAddress)
+        .put("serialNumber", serialNumber).put("deviceId", deviceId)
+        .put("signature", signature).toString()
+
+private fun parseStalkerPortalSubscription(raw: String): StalkerPortalSubscription? =
+    runCatching {
+        val json = org.json.JSONObject(raw)
+        StalkerPortalSubscription(
+            id = json.getString("id"),
+            name = json.optString("name", "بوابة MAG"),
+            portalUrl = json.getString("portalUrl"),
+            macAddress = json.getString("macAddress"),
+            serialNumber = json.optString("serialNumber"),
+            deviceId = json.optString("deviceId"),
+            signature = json.optString("signature")
+        )
+    }.getOrNull()
+
+private fun readStalkerPortals(context: Context): List<StalkerPortalSubscription> =
+    context.getSharedPreferences("cinemora-stalker-portals", Context.MODE_PRIVATE)
+        .readPlaylistUrls("portals")
+        .mapNotNull(::parseStalkerPortalSubscription)
+
+private fun writeStalkerPortals(context: Context, portals: List<StalkerPortalSubscription>) {
+    context.getSharedPreferences("cinemora-stalker-portals", Context.MODE_PRIVATE)
+        .writePlaylistUrls("portals", portals.map(StalkerPortalSubscription::toJsonString))
+}
+
+private fun isValidStalkerPortal(raw: String): Boolean {
+    val uri = runCatching { Uri.parse(raw.trim()) }.getOrNull() ?: return false
+    return uri.scheme?.lowercase(Locale.ROOT) in setOf("http", "https") &&
+        !uri.host.isNullOrBlank() && uri.userInfo.isNullOrBlank()
+}
+
+private fun normalizeMacAddress(raw: String): String? {
+    val normalized = raw.trim().replace('-', ':').uppercase(Locale.ROOT)
+    return normalized.takeIf { Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$").matches(it) }
+}
+
+private fun stalkerApiUrl(portal: StalkerPortalSubscription): String {
+    val base = portal.portalUrl.trim().trimEnd('/')
+    require(isValidStalkerPortal(base)) { "عنوان بوابة MAG غير صالح." }
+    val uri = Uri.parse(base)
+    val path = uri.path.orEmpty().trimEnd('/')
+    require(path.split('/').none { it == ".." }) { "مسار البوابة غير صالح." }
+    return if (path.endsWith("/server/load.php", true)) base
+        else base + "/server/load.php"
+}
+
+private fun stalkerRequest(
+    portal: StalkerPortalSubscription,
+    type: String,
+    action: String,
+    token: String? = null,
+    extra: Map<String, String> = emptyMap()
+): org.json.JSONObject {
+    val builder = Uri.parse(stalkerApiUrl(portal)).buildUpon()
+        .appendQueryParameter("type", type)
+        .appendQueryParameter("action", action)
+        .appendQueryParameter("JsHttpRequest", "1-xml")
+    extra.forEach { (key, value) -> builder.appendQueryParameter(key, value) }
+    val connection = (URL(builder.build().toString()).openConnection() as HttpURLConnection).apply {
+        connectTimeout = 12000
+        readTimeout = 20000
+        instanceFollowRedirects = true
+        requestMethod = "GET"
+        setRequestProperty(
+            "User-Agent",
+            "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG254 stbapp ver: 2 rev: 250 Safari/533.3"
+        )
+        setRequestProperty("X-User-Agent", "Model: MAG254; Link: Ethernet")
+        setRequestProperty(
+            "Cookie",
+            "mac=${portal.macAddress}; stb_lang=en; timezone=UTC"
+        )
+        if (!portal.serialNumber.isBlank()) setRequestProperty("X-Serial-Number", portal.serialNumber)
+        if (!portal.deviceId.isBlank()) setRequestProperty("X-Device-ID", portal.deviceId)
+        if (!portal.signature.isBlank()) setRequestProperty("X-Device-Signature", portal.signature)
+        if (!token.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $token")
+        setRequestProperty("Accept", "application/json, text/plain, */*")
+    }
+    try {
+        val status = connection.responseCode
+        val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+        val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        require(status in 200..299) {
+            "بوابة MAG أعادت HTTP $status. تحقق من عنوان البوابة وتفعيل عنوان MAC لدى المزود."
+        }
+        require(body.length <= 8 * 1024 * 1024) { "استجابة بوابة MAG أكبر من الحد المسموح." }
+        runCatching { org.json.JSONObject(body) }.getOrElse {
+            error("استجابة بوابة MAG ليست JSON صالحاً؛ تحقق من مسار /server/load.php.")
+        }
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private fun stalkerPayloadObject(root: org.json.JSONObject): org.json.JSONObject {
+    val js = root.opt("js")
+    return when (js) {
+        is org.json.JSONObject -> js
+        is String -> runCatching { org.json.JSONObject(js) }.getOrDefault(root)
+        else -> root
+    }
+}
+
+private fun stalkerDataArray(root: org.json.JSONObject): org.json.JSONArray? {
+    val payload = stalkerPayloadObject(root)
+    val direct = payload.opt("data")
+    if (direct is org.json.JSONArray) return direct
+    if (direct is org.json.JSONObject) {
+        direct.optJSONArray("data")?.let { return it }
+        direct.optJSONArray("items")?.let { return it }
+        direct.optJSONArray("channels")?.let { return it }
+    }
+    payload.optJSONArray("items")?.let { return it }
+    payload.optJSONArray("channels")?.let { return it }
+    root.optJSONArray("data")?.let { return it }
+    return null
+}
+
+private fun stalkerHandshake(portal: StalkerPortalSubscription): String {
+    val response = stalkerRequest(portal, "stb", "handshake")
+    val payload = stalkerPayloadObject(response)
+    val token = payload.optString("token", response.optString("token")).trim()
+    require(token.isNotBlank()) {
+        "لم تُصدر بوابة MAG رمز جلسة. قد لا يكون MAC مسجلاً أو أن المزود لا يدعم واجهة Stalker القياسية."
+    }
+    return token
+}
+
+private fun fetchStalkerPortalChannels(
+    portal: StalkerPortalSubscription
+): List<CatalogEntry> {
+    val token = stalkerHandshake(portal)
+    // A valid session and profile check distinguishes an authorized MAG portal from a normal web page.
+    stalkerRequest(portal, "stb", "get_profile", token)
+    val genresResponse = runCatching {
+        stalkerRequest(portal, "itv", "get_genres", token)
+    }.getOrNull()
+    val genres = mutableMapOf<String, String>()
+    stalkerDataArray(genresResponse ?: org.json.JSONObject())?.let { array ->
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val id = item.optString("id")
+            val title = item.optString("title").ifBlank { item.optString("name") }
+            if (id.isNotBlank() && title.isNotBlank()) genres[id] = title
+        }
+    }
+
+    val allChannelsResponse = runCatching {
+        stalkerRequest(portal, "itv", "get_all_channels", token)
+    }.getOrNull()
+    val channelArray = stalkerDataArray(allChannelsResponse ?: org.json.JSONObject())
+        ?: stalkerDataArray(
+            stalkerRequest(portal, "itv", "get_ordered_list", token, mapOf("genre" to "0", "p" to "1"))
+        )
+        ?: error("تم الاتصال ببوابة MAG لكن لم تُرجع قائمة قنوات مفهومة.")
+
+    val result = mutableListOf<CatalogEntry>()
+    for (i in 0 until channelArray.length()) {
+        val item = channelArray.optJSONObject(i) ?: continue
+        val channelId = item.optString("id").ifBlank { item.optString("ch_id") }
+        val title = item.optString("name").ifBlank { item.optString("title") }.trim()
+        val command = item.optString("cmd").ifBlank { item.optString("url") }.trim()
+        if (channelId.isBlank() || title.isBlank() || command.isBlank()) continue
+        val genreId = item.optString("tv_genre_id").ifBlank { item.optString("genre_id") }
+        val genre = genres[genreId] ?: item.optString("genre").ifBlank { "قنوات متنوعة" }
+        val logo = item.optString("logo").ifBlank { item.optString("icon") }.takeIf {
+            it.startsWith("https://") || it.startsWith("http://")
+        }
+        val number = item.optString("number").takeIf { it.isNotBlank() && it != "0" }
+        val marker = Uri.Builder().scheme("cinemora-stalker").authority("play")
+            .appendQueryParameter("subscription", portal.id)
+            .appendQueryParameter("channel_id", channelId)
+            .appendQueryParameter("cmd", command)
+            .build().toString()
+        result += CatalogEntry(
+            title = if (number == null) title else "$number • $title",
+            category = genre,
+            contentType = "قناة",
+            language = null,
+            year = null,
+            logoUrl = logo,
+            streamUrls = listOf(marker),
+            source = "MAG / Stalker Portal • ${portal.name}",
+            country = null
+        )
+    }
+    require(result.isNotEmpty()) {
+        "نجح الاتصال ببوابة MAG لكن لم تُرجع قنوات ذات معرفات وروابط تشغيل."
+    }
+    return result
+}
+
+private fun resolveStalkerPlaybackUrl(context: Context, marker: String): String {
+    val uri = Uri.parse(marker)
+    val subscriptionId = uri.getQueryParameter("subscription").orEmpty()
+    val command = uri.getQueryParameter("cmd").orEmpty()
+    require(subscriptionId.isNotBlank() && command.isNotBlank()) {
+        "بيانات قناة MAG المحفوظة غير مكتملة."
+    }
+    val portal = readStalkerPortals(context).firstOrNull { it.id == subscriptionId }
+        ?: error("اشتراك MAG غير موجود. أعد إضافة البوابة من قسم التلفزيون.")
+    val token = stalkerHandshake(portal)
+    val response = stalkerRequest(
+        portal,
+        "itv",
+        "create_link",
+        token,
+        mapOf("cmd" to command, "series" to "", "forced_storage" to "", "disable_ad" to "0")
+    )
+    val payload = stalkerPayloadObject(response)
+    val raw = sequenceOf(
+        payload.optString("cmd"),
+        payload.optString("url"),
+        payload.optString("link"),
+        response.optString("cmd")
+    ).firstOrNull { it.startsWith("http://") || it.startsWith("https://") || it.startsWith("ffmpeg ") }
+        ?: error("لم تُصدر بوابة MAG رابط بث للقناة. تحقق من صلاحية الاشتراك والجهاز لدى المزود.")
+    val cleaned = raw.removePrefix("ffmpeg ").trim().trim('"', '\'')
+    val match = Regex("https?://[^\\s\\\"']+").find(cleaned)?.value
+        ?: error("صيغة رابط البث الصادر من بوابة MAG غير مدعومة.")
+    val scheme = Uri.parse(match).scheme
+    require(scheme == "http" || scheme == "https") { "رابط بث MAG ليس HTTP/HTTPS." }
+    return match
+}
 
 private fun SharedPreferences.readLong(key: String): Long =
     runCatching { getLong(key, 0L) }.getOrDefault(0L)
