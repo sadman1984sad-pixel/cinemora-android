@@ -107,20 +107,19 @@ jobs:
           disable-animations: true
           script: |
             set -eu
-            pkg=com.cinemora.app.standalone089
             echo "Installing CINEMORA 0.8.9..."
             adb wait-for-device
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb logcat -c
-            adb shell am force-stop "$pkg" || true
-            adb shell monkey -p "$pkg" 1
+            adb shell am force-stop com.cinemora.app.standalone089 || true
+            adb shell monkey -p com.cinemora.app.standalone089 -c android.intent.category.LAUNCHER 1
             sleep 15
-            if ! adb shell pidof "$pkg" >/dev/null 2>&1; then
+            if ! adb shell pidof com.cinemora.app.standalone089 >/dev/null 2>&1; then
               echo "CINEMORA failed on first launch."
               adb logcat -d -t 2500 -s AndroidRuntime:E
               exit 1
             fi
-            if ! adb shell dumpsys activity activities | grep -q "$pkg"; then
+            if ! adb shell dumpsys activity activities | grep -q "com.cinemora.app.standalone089"; then
               echo "CINEMORA activity is not in the foreground after first launch."
               adb logcat -d -t 2500 -s AndroidRuntime:E
               exit 1
