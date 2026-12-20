@@ -4136,7 +4136,7 @@ private fun CatalogSection(
     exportMessage: String?,
     onPlay: (CatalogEntry) -> Unit
 ) {
-    val context = LocalContext.current
+    val appContext = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
     var filtersExpanded by rememberSaveable { mutableStateOf(false) }
     var typeFilter by rememberSaveable { mutableStateOf("الكل") }
@@ -4231,7 +4231,7 @@ private fun CatalogSection(
         // Keep an EPG source encrypted for the guide integration; do not imply
         // that an EPG is active until the guide parser actually consumes it.
         if (!parsed.epgUrl.isNullOrBlank()) {
-            val epgPrefs = context.getSharedPreferences("cinemora-epg-sources", Context.MODE_PRIVATE)
+            val epgPrefs = appContext.getSharedPreferences("cinemora-epg-sources", Context.MODE_PRIVATE)
             epgPrefs.writePlaylistUrls("urls", epgPrefs.readPlaylistUrls("urls") + parsed.epgUrl)
         }
 
