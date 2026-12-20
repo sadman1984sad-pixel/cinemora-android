@@ -16,8 +16,8 @@ android {
     }
     buildTypes {
         getByName("debug") {
-            // Keep the established package ID so existing local library data stays in the same app sandbox.
-            applicationIdSuffix = ".preview068"
+            // Use a separate package ID for the standalone 0.8.8 preview; keep the installed app untouched.
+            applicationIdSuffix = ".standalone088"
         }
     }
     dynamicFeatures += setOf(":speechpack")
