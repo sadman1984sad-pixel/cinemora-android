@@ -1638,6 +1638,15 @@ private fun parseSmartSubscriptionPaste(raw: String): SmartSubscriptionPaste {
         "(?im)^\\s*(?:(?:your\\s+)?mag\\s+)?portal(?:\\s+url)?\\s*[:=]?\\s*/?\\s*(https?://[^\\s<>\\\"']+)"
     )
     val portalMatches = portalPattern.findAll(raw).toList()
+    // A common MAG paste is just a portal URL followed by several bare MAC
+    // lines, with no "Portal:" label. Infer the first valid Stalker portal
+    // only when at least one MAC is present, so ordinary M3U links stay distinct.
+    val inferredMagPortal = if (macMatches.isNotEmpty()) {
+        urls.firstOrNull(::isValidStalkerPortal)
+            ?: urls.firstOrNull { candidate ->
+                candidate.endsWith("/c", true) || candidate.endsWith("/c/", true)
+            }?.takeIf(::isValidStalkerPortal)
+    } else null
     fun labelled(block: String, pattern: String): String =
         Regex(pattern, setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
             .find(block)?.groupValues?.getOrNull(1)?.trim()
@@ -1648,7 +1657,8 @@ private fun parseSmartSubscriptionPaste(raw: String): SmartSubscriptionPaste {
         val block = raw.substring(match.range.last + 1, nextMacStart)
         val portalBeforeMac = portalMatches.lastOrNull { it.range.first < match.range.first }
             ?.groupValues?.getOrNull(1)?.trim()?.trimStart('/')
-            ?.trimEnd('.', ',', ';', ':', ')', ']', '،', '؛').orEmpty()
+            ?.trimEnd('.', ',', ';', ':', ')', ']', '،', '؛')
+            .orEmpty().ifBlank { inferredMagPortal.orEmpty() }
         val portalInBlock = labelled(block,
             "^\\s*(?:(?:your\\s+)?mag\\s+)?portal(?:\\s+url)?\\s*[:=]\\s*(https?://[^\\s<>\\\"']+)")
         val resolvedPortal = (portalInBlock.ifBlank { portalBeforeMac }).takeIf(::isValidStalkerPortal)
