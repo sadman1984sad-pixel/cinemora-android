@@ -2348,10 +2348,11 @@ private fun SmartFilmDiscoveryScreen(
                 deepResults = searchReport.first
                 val counts = searchReport.second
                 val sourceSummary = "الأرشيف ${counts[0]} • Commons ${counts[1]} • PeerTube ${counts[2]} • Wikidata ${counts[3]}"
+                val playableCount = deepResults.count { it.playableEntry != null }
                 deepMessage = if (deepResults.isEmpty()) {
                     "لم تظهر نتائج لهذه العبارة. $sourceSummary. جرّب الاسم الأصلي أو اسم المخرج أو الممثل."
                 } else {
-                    "اكتمل البحث في 4 فهارس: ${deepResults.size} نتيجة. $sourceSummary. نتائج PeerTube وCommons قد تكون فيديوهات طويلة أو مواد أرشيفية؛ تحقق من المدة قبل اعتبارها فيلماً كاملاً."
+                    "اكتمل البحث في 4 فهارس: ${deepResults.size} نتيجة؛ ${playableCount} نتيجة يمكن تجربة فتحها داخل CINEMORA. $sourceSummary. تحقق من المدة قبل اعتبار أي مادة فيلماً كاملاً."
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
@@ -2420,6 +2421,14 @@ private fun SmartFilmDiscoveryScreen(
                     }
                     Text(if (deepLoading) "جارٍ البحث في 4 فهارس عامة…" else "ابدأ البحث العميق متعدد المصادر",
                         fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                TextButton(
+                    onClick = { launchDeepSearch("feature film") },
+                    enabled = !deepLoading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("استكشف عناوين أفلام مفتوحة دون كتابة اسم", color = Gold,
+                        fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
                 Row(
                     Modifier.fillMaxWidth(),
