@@ -1500,7 +1500,17 @@ private fun isValidPlaylistUrl(raw: String): Boolean {
         (regularM3u || xtreamGetPhp) && !isBlockedArchiveUrl(value)
 }
 
-// Stable, non-secret playlist identity. Credentials are never shown in list labels.
+// Stable, non-secret playlist identities. Never expose credentials in labels.
+private fun customPlaylistSourceName(url: String): String {
+    val clean = url.trim()
+    val host = Uri.parse(clean).host.orEmpty().ifBlank { "مصدر" }
+    val fingerprint = MessageDigest.getInstance("SHA-256")
+        .digest(clean.toByteArray(Charsets.UTF_8))
+        .take(5)
+        .joinToString("") { "%02x".format(it) }
+    return "مكتبة • $host • $fingerprint"
+}
+
 private fun channelPlaylistSourceName(url: String): String {
     val clean = url.trim()
     val host = Uri.parse(clean).host.orEmpty().ifBlank { "مصدر" }
@@ -2324,7 +2334,7 @@ class CinemoraCatalogRefreshWorker(
 
         val customSources = customUrls.distinct().mapIndexed { index, url ->
             val type = if (includes(url, "series", "shows", "مسلسلات")) "مسلسل" else "فيلم"
-            PlaylistSource("قائمة مضافة " + (index + 1), url, type)
+            PlaylistSource(customPlaylistSourceName(url), url, type)
         }
         val channelSources = CHANNEL_PLAYLIST_SOURCES + channelUrls.distinct().mapIndexed { index, url ->
             PlaylistSource(channelPlaylistSourceName(url), url, "قناة")
@@ -4363,7 +4373,19 @@ private fun CatalogSection(
     var yearFilter by rememberSaveable { mutableStateOf("كل السنوات") }
     var page by rememberSaveable { mutableIntStateOf(0) }
     var selectedChannelSource by rememberSaveable { mutableStateOf("الكل") }
+    var selectedCustomPlaylistSource by rememberSaveable { mutableStateOf("الكل") }
     val channelSourceOptions = remember(channels) { channels.map { it.source }.distinct().sorted() }
+    val customPlaylistSourceOptions = remember(items, customPlaylistUrls) {
+        customPlaylistUrls.map(::customPlaylistSourceName).filter { source ->
+            items.any { it.source == source }
+        }.distinct()
+    }
+    LaunchedEffect(customPlaylistSourceOptions) {
+        if (selectedCustomPlaylistSource != "الكل" &&
+            selectedCustomPlaylistSource !in customPlaylistSourceOptions) {
+            selectedCustomPlaylistSource = "الكل"
+        }
+    }
     LaunchedEffect(channelSourceOptions) {
         if (selectedChannelSource != "الكل" && selectedChannelSource !in channelSourceOptions) {
             selectedChannelSource = "الكل"
@@ -4678,9 +4700,13 @@ private fun CatalogSection(
         "إدارة M3U" -> emptyList()
         "القائمة الجديدة" -> newItems.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) }
         "الأفلام" -> items.filter {
-            it.contentType == "فيلم" && !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
+            it.contentType == "فيلم" && !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) &&
+                (selectedCustomPlaylistSource == "الكل" || it.source == selectedCustomPlaylistSource)
         }
-        "المسلسلات" -> items.filter { it.contentType == "مسلسل" }
+        "المسلسلات" -> items.filter {
+            it.contentType == "مسلسل" &&
+                (selectedCustomPlaylistSource == "الكل" || it.source == selectedCustomPlaylistSource)
+        }
         "القنوات" -> if (selectedChannelSource == "الكل") channels
             else channels.filter { it.source == selectedChannelSource }
         "القسم الخاص" -> if (privateShelfUnlocked) privateItems else emptyList()
@@ -4998,6 +5024,58 @@ private fun CatalogSection(
         }
         if (isResolving) {
             Text("جارٍ تجهيز روابط التشغيل داخل المشغّل…", color = Gold, fontSize = 12.sp)
+        }
+
+        if (selectedShelf == "الأفلام" || selectedShelf == "المسلسلات") {
+            if (customPlaylistSourceOptions.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("مكتبات M3U المستقلة", color = Gold,
+                        fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = selectedCustomPlaylistSource == "الكل",
+                            onClick = { selectedCustomPlaylistSource = "الكل"; page = 0 },
+                            label = { Text("الكل", maxLines = 1) }
+                        )
+                        customPlaylistSourceOptions.forEach { source ->
+                            val count = items.count {
+                                it.source == source &&
+                                    (selectedShelf != "الأفلام" || it.contentType == "فيلم") &&
+                                    (selectedShelf != "المسلسلات" || it.contentType == "مسلسل")
+                            }
+                            FilterChip(
+                                selected = selectedCustomPlaylistSource == source,
+                                onClick = { selectedCustomPlaylistSource = source; page = 0 },
+                                label = { Text("$source ($count)", maxLines = 1) }
+                            )
+                        }
+                    }
+                    if (selectedCustomPlaylistSource != "الكل") {
+                        val selectedUrl = customPlaylistUrls.firstOrNull {
+                            customPlaylistSourceName(it) == selectedCustomPlaylistSource
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "عناصر هذه القائمة: " + items.count { it.source == selectedCustomPlaylistSource },
+                                color = Muted, fontSize = 10.sp, modifier = Modifier.weight(1f)
+                            )
+                            if (selectedUrl != null) {
+                                TextButton(onClick = {
+                                    onRemovePlaylist(selectedUrl)
+                                    selectedCustomPlaylistSource = "الكل"
+                                    page = 0
+                                }) {
+                                    Text("حذف هذه القائمة", color = Color(0xFFFF9B91), fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         if (selectedShelf == "إدارة M3U") {
