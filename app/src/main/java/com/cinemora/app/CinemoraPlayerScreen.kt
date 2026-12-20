@@ -148,6 +148,22 @@ private fun providerDisplayName(rawUrl: String?): String {
     }
 }
 
+private fun openOfficialProvider(context: Context, rawUrl: String, providerName: String) {
+    val appPackage = when (providerName) {
+        "YouTube" -> "com.google.android.youtube"
+        "Plex" -> "com.plexapp.android"
+        else -> null
+    }
+    val uri = Uri.parse(rawUrl)
+    val appIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+        if (appPackage != null) setPackage(appPackage)
+    }
+    val intent = if (appPackage != null &&
+        appIntent.resolveActivity(context.packageManager) != null
+    ) appIntent else Intent(Intent.ACTION_VIEW, uri)
+    context.startActivity(intent)
+}
+
 private fun extractYouTubeVideoId(rawUrl: String?): String? {
     val uri = runCatching { Uri.parse(rawUrl.orEmpty()) }.getOrNull() ?: return null
     val host = uri.host.orEmpty().lowercase(Locale.ROOT)
@@ -353,7 +369,29 @@ private fun CinemoraYouTubeSurface(
                 settings.mediaPlaybackRequiresUserGesture = false
                 settings.setSupportZoom(false)
                 webChromeClient = WebChromeClient()
-                webViewClient = WebViewClient()
+                webViewClient = object : WebViewClient() {
+                    override fun onReceivedError(
+                        view: WebView,
+                        request: android.webkit.WebResourceRequest,
+                        error: android.webkit.WebResourceError
+                    ) {
+                        super.onReceivedError(view, request, error)
+                        if (request.isForMainFrame) latestOnError("WEBVIEW_" + error.errorCode)
+                    }
+
+                    override fun onRenderProcessGone(
+                        view: WebView,
+                        detail: android.webkit.RenderProcessGoneDetail
+                    ): Boolean {
+                        latestOnError("WEBVIEW_RENDER_GONE")
+                        webViewRef.value = null
+                        runCatching {
+                            (view.parent as? android.view.ViewGroup)?.removeView(view)
+                            view.destroy()
+                        }
+                        return true
+                    }
+                }
                 CookieManager.getInstance().setAcceptCookie(true)
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                 addJavascriptInterface(object {
@@ -371,10 +409,10 @@ private fun CinemoraYouTubeSurface(
                 }, "CinemoraBridge")
                 webViewRef.value = this
                 loadDataWithBaseURL(
-                    // Identify the embedding Android app using its actual package ID.
-                    // The preview build has a distinct applicationId suffix.
-                    "https://" + viewContext.packageName + "/",
-                    youtubeEmbedHtml(videoId, "https://" + viewContext.packageName),
+                    // YouTube rejects pseudo-origins based on Android package names.
+                    // Use a real HTTPS origin to provide a valid WebView referrer.
+                    "https://www.youtube.com/",
+                    youtubeEmbedHtml(videoId, "https://www.youtube.com"),
                     "text/html",
                     "UTF-8",
                     null
@@ -822,8 +860,18 @@ fun CinemoraPlayerScreen(
                 }
             }
         } catch (error: Exception) {
-            speechSubtitleStatus = "تعذّر إنشاء الترجمة من صوت الفيلم: " +
-                (error.message ?: "حدث خطأ في محرك التعرف أو نموذج اللغة.")
+            val failureText = generateSequence(error as Throwable?) { it.cause }
+                .mapNotNull { it.message }
+                .joinToString(" ")
+            speechSubtitleStatus = if (
+                failureText.contains("APP_NOT_OWNED", ignoreCase = true) ||
+                failureText.contains("SplitInstallException", ignoreCase = true)
+            ) {
+                "محرك الترجمة الصوتية المحلي غير متاح في نسخة APK المثبتة خارج Google Play؛ لا يمكن تنزيل حزمة speechpack بهذه النسخة. يمكنك استخدام ترجمة CC أو إرفاق ملف SRT/VTT. لم يتوقف تشغيل الفيلم."
+            } else {
+                "تعذّر إنشاء الترجمة من صوت الفيلم: " +
+                    (error.message ?: "حدث خطأ في محرك التعرف أو نموذج اللغة.")
+            }
         } finally {
             playbackSpeechCapture.enabled = false
             playbackSpeechCapture.clearPending()
@@ -1596,15 +1644,16 @@ fun CinemoraPlayerScreen(
                             if (youtubeVideoId != null || providerPageUrl != null) {
                                 OutlinedButton(
                                     onClick = {
-                                        val intent = Intent(
-                                            Intent.ACTION_VIEW,
-                                            Uri.parse(
-                                                if (youtubeVideoId != null)
-                                                    "https://www.youtube.com/watch?v=" + youtubeVideoId
-                                                else providerPageUrl.orEmpty()
+                                        val target = if (youtubeVideoId != null)
+                                            "https://www.youtube.com/watch?v=" + youtubeVideoId
+                                        else providerPageUrl.orEmpty()
+                                        runCatching {
+                                            openOfficialProvider(
+                                                context,
+                                                target,
+                                                if (youtubeVideoId != null) "YouTube" else providerName
                                             )
-                                        )
-                                        runCatching { context.startActivity(intent) }
+                                        }
                                     },
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = ButtonDefaults.outlinedButtonColors(
@@ -1612,8 +1661,11 @@ fun CinemoraPlayerScreen(
                                     )
                                 ) {
                                     Text(
-                                        if (youtubeVideoId != null) "فتح الفيلم في YouTube الرسمي"
-                                        else "فتح صفحة " + providerName + " في المتصفح"
+                                        when {
+                                            youtubeVideoId != null -> "فتح الفيلم في تطبيق YouTube"
+                                            providerName == "Plex" -> "فتح الفيلم في تطبيق Plex"
+                                            else -> "فتح صفحة " + providerName + " في المتصفح"
+                                        }
                                     )
                                 }
                             }
@@ -1775,7 +1827,11 @@ fun CinemoraPlayerScreen(
                                 "https://www.youtube.com/watch?v=" + youtubeVideoId
                             } else providerPageUrl.orEmpty()
                             runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+                                openOfficialProvider(
+                                    context,
+                                    target,
+                                    if (youtubeVideoId != null) "YouTube" else providerName
+                                )
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -1785,8 +1841,11 @@ fun CinemoraPlayerScreen(
                         )
                     ) {
                         Text(
-                            if (youtubeVideoId != null) "فتح في YouTube الرسمي"
-                            else "فتح في " + providerName + " عبر المتصفح"
+                            when {
+                                youtubeVideoId != null -> "فتح في تطبيق YouTube"
+                                providerName == "Plex" -> "فتح في تطبيق Plex"
+                                else -> "فتح في " + providerName + " عبر المتصفح"
+                            }
                         )
                     }
                 }
