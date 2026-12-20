@@ -16,8 +16,8 @@ android {
     }
     buildTypes {
         getByName("debug") {
-            // Keep the standalone package identity so 0.9.0 targets the same CINEMORA preview app.
-            applicationIdSuffix = ".standalone089"
+            // Use a fresh standalone package identity so 0.9.0 installs alongside older previews without replacing them.
+            applicationIdSuffix = ".standalone090"
         }
     }
     dynamicFeatures += setOf(":speechpack")
