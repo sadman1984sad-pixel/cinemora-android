@@ -127,20 +127,20 @@ jobs:
             echo "Installing CINEMORA..."
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb logcat -c
-            adb shell am force-stop com.cinemora.app.preview068 || true
-            adb shell monkey -p com.cinemora.app.preview068 1
+            adb shell am force-stop com.cinemora.app.standalone088 || true
+            adb shell monkey -p com.cinemora.app.standalone088 1
             for attempt in $(seq 1 30); do
-              if adb shell pidof com.cinemora.app.preview068 >/dev/null 2>&1; then
+              if adb shell pidof com.cinemora.app.standalone088 >/dev/null 2>&1; then
                 break
               fi
               sleep 2
             done
-            if ! adb shell pidof com.cinemora.app.preview068 >/dev/null 2>&1; then
+            if ! adb shell pidof com.cinemora.app.standalone088 >/dev/null 2>&1; then
               echo "CINEMORA process exited during startup. AndroidRuntime log follows:"
               adb logcat -d -t 2500 -s AndroidRuntime:E
               exit 1
             fi
-            if ! adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -q 'com.cinemora.app.preview068'; then
+            if ! adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -q 'com.cinemora.app.standalone088'; then
               echo "CINEMORA did not remain the resumed activity. AndroidRuntime log follows:"
               adb logcat -d -t 2500 -s AndroidRuntime:E
               exit 1
