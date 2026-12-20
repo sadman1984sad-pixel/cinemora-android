@@ -2440,6 +2440,15 @@ fun CinemoraRoot() {
     var adultPlaylistUrls by remember(adultPrefs) {
         mutableStateOf(adultPrefs.readPlaylistUrls("urls"))
     }
+    var localMovieFiles by remember(playlistPrefs) {
+        mutableStateOf(playlistPrefs.readStringSet("local_files").toList().sorted())
+    }
+    var localChannelFiles by remember(channelPrefs) {
+        mutableStateOf(channelPrefs.readStringSet("local_files").toList().sorted())
+    }
+    var localPrivateFiles by remember(adultPrefs) {
+        mutableStateOf(adultPrefs.readStringSet("local_files").toList().sorted())
+    }
     var stalkerPortals by remember(stalkerPrefs) {
         mutableStateOf(readStalkerPortals(context))
     }
@@ -2522,6 +2531,7 @@ fun CinemoraRoot() {
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
                         val imported = mutableListOf<CatalogEntry>()
+                        val importedFileSources = mutableListOf<String>()
                         val warnings = mutableListOf<String>()
                         val chosen = uris.take(25)
                         chosen.forEach { uri ->
@@ -2545,6 +2555,7 @@ fun CinemoraRoot() {
                                     .take(5)
                                     .joinToString("") { "%02x".format(it) }
                                 val fileSourceName = "ملف محلي • $displayName • $fileFingerprint"
+                                importedFileSources += fileSourceName
                                 val parsed = parseM3u(
                                     raw, fileSourceName,
                                     if (target == "channels") "قناة" else "فيلم",
@@ -2574,14 +2585,26 @@ fun CinemoraRoot() {
                         } else {
                             imported.distinctBy { catalogKey(it) }
                         }
-                        Pair(uniqueImported, warningText)
+                        Triple(uniqueImported, warningText, importedFileSources.distinct())
                     }
                 }
-                result.onSuccess { (imported, warningText) ->
+                result.onSuccess { (imported, warningText, fileSources) ->
                     when (target) {
-                        "channels" -> channelCatalog = mergeChannelEntries(channelCatalog, imported)
-                        "private" -> adultCatalog = mergeCatalogEntries(adultCatalog, imported)
-                        else -> catalog = mergeCatalogEntries(catalog, imported)
+                        "channels" -> {
+                            channelCatalog = mergeChannelEntries(channelCatalog, imported)
+                            localChannelFiles = (localChannelFiles + fileSources).distinct()
+                            channelPrefs.edit().putStringSet("local_files", localChannelFiles.toSet()).apply()
+                        }
+                        "private" -> {
+                            adultCatalog = mergeCatalogEntries(adultCatalog, imported)
+                            localPrivateFiles = (localPrivateFiles + fileSources).distinct()
+                            adultPrefs.edit().putStringSet("local_files", localPrivateFiles.toSet()).apply()
+                        }
+                        else -> {
+                            catalog = mergeCatalogEntries(catalog, imported)
+                            localMovieFiles = (localMovieFiles + fileSources).distinct()
+                            playlistPrefs.edit().putStringSet("local_files", localMovieFiles.toSet()).apply()
+                        }
                     }
                     val moviesSnapshot = catalog
                     val channelsSnapshot = channelCatalog
@@ -3076,6 +3099,9 @@ fun CinemoraRoot() {
             customPlaylistUrls = customPlaylistUrls,
             channelPlaylistUrls = channelPlaylistUrls,
             privatePlaylistUrls = adultPlaylistUrls,
+            localMovieFiles = localMovieFiles,
+            localChannelFiles = localChannelFiles,
+            localPrivateFiles = localPrivateFiles,
             privatePinHash = adultPinHash,
             privateShelfUnlocked = privateShelfUnlocked,
             onPrivateShelfAccessChanged = { privateShelfUnlocked = it },
@@ -4044,6 +4070,9 @@ private fun CinemoraHomeScreen(
     customPlaylistUrls: List<String>,
     channelPlaylistUrls: List<String>,
     privatePlaylistUrls: List<String>,
+    localMovieFiles: List<String>,
+    localChannelFiles: List<String>,
+    localPrivateFiles: List<String>,
     stalkerPortals: List<StalkerPortalSubscription>,
     onAddStalkerPortal: (String, String, String, String, String, String, String, String, String, String, String, String, String) -> Boolean,
     onRemoveStalkerPortal: (String) -> Unit,
@@ -5247,6 +5276,24 @@ private fun CatalogSection(
                         "اشتراكات الأفلام: $customPlaylistCount • اشتراكات القنوات: ${channelPlaylistUrls.size} • القوائم الخاصة: ${privatePlaylistUrls.size}",
                         color = Muted, fontSize = 10.sp, lineHeight = 16.sp
                     )
+                    SavedLocalFilesPanel(
+                        title = "ملفات M3U المستوردة من الهاتف • أفلام",
+                        sources = localMovieFiles,
+                        items = catalogItems,
+                        onBrowse = { source -> selectedCustomPlaylistSource = source; onShelfSelected("الأفلام"); page = 0 }
+                    )
+                    SavedLocalFilesPanel(
+                        title = "ملفات M3U المستوردة من الهاتف • قنوات",
+                        sources = localChannelFiles,
+                        items = channelItems,
+                        onBrowse = { source -> selectedChannelSource = source; onShelfSelected("القنوات"); page = 0 }
+                    )
+                    SavedLocalFilesPanel(
+                        title = "ملفات M3U المستوردة من الهاتف • خاص",
+                        sources = localPrivateFiles,
+                        items = privateItems,
+                        onBrowse = { source -> onShelfSelected("الخاص"); page = 0 }
+                    )
                     SavedPlaylistsPanel(
                         title = "قوائم الأفلام والمسلسلات",
                         urls = customPlaylistUrls,
@@ -6092,6 +6139,43 @@ private fun SavedLocalM3uFilesPanel(
                 }
                 if (index != sources.lastIndex) {
                     Spacer(Modifier.fillMaxWidth().height(1.dp).background(Border))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedLocalFilesPanel(
+    title: String,
+    sources: List<String>,
+    items: List<CatalogEntry>,
+    onBrowse: (String) -> Unit
+) {
+    if (sources.isEmpty()) return
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("$title • ${sources.size}", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        sources.forEachIndexed { index, source ->
+            val count = items.count { it.source == source }
+            Card(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(13.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF202127))
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(source.removePrefix("ملف محلي • ").substringBeforeLast(" • "),
+                            color = Ivory, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("ملف محلي • $count عنصر • محفوظ على الجهاز",
+                            color = Muted, fontSize = 10.sp)
+                    }
+                    TextButton(onClick = { onBrowse(source) }) {
+                        Text("فتح القائمة", color = Gold, fontSize = 10.sp)
+                    }
                 }
             }
         }
