@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.LayoutInflater
 import android.webkit.JavascriptInterface
 import android.webkit.CookieManager
@@ -44,6 +45,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
@@ -551,11 +553,21 @@ fun CinemoraPlayerScreen(
     val playbackSpeechCapture = remember(context) { PlaybackSpeechAudioCapture() }
     val player = remember(context, playbackSpeechCapture) {
         val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("CINEMORA-Android/0.9.0")
+            .setUserAgent("CINEMORA-Android/0.9.4")
             .setDefaultRequestProperties(requestHeaders)
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15000)
-            .setReadTimeoutMs(20000)
+            .setConnectTimeoutMs(20000)
+            .setReadTimeoutMs(30000)
+        // Keep a larger forward buffer to reduce repeated stalls on unstable mobile networks.
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                30_000, // minimum buffer
+                90_000, // maximum buffer
+                2_500,  // start playback
+                8_000   // resume after rebuffer
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
         val teeProcessor = TeeAudioProcessor(playbackSpeechCapture)
         val renderersFactory = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
@@ -572,6 +584,7 @@ fun CinemoraPlayerScreen(
         }
         ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+            .setLoadControl(loadControl)
             .build()
     }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -589,6 +602,7 @@ fun CinemoraPlayerScreen(
     var subtitleNotice by remember { mutableStateOf("اختر مساراً مضمناً أو أرفق ملف SRT/VTT من هاتفك.") }
     var tracksVersion by remember { mutableStateOf(0) }
     var playbackPositionMs by remember { mutableLongStateOf(0L) }
+    var runtimeRecoveryMessage by remember { mutableStateOf<String?>(null) }
     var showQualityDialog by remember { mutableStateOf(false) }
     var showAudioDialog by remember { mutableStateOf(false) }
     var preferredSubtitleLanguage by remember(context) {
@@ -1047,6 +1061,74 @@ fun CinemoraPlayerScreen(
             isBuffering = false
             player.stop()
             onPlaybackResult(false)
+        }
+    }
+
+    // Runtime watchdog: the initial first-frame check is not enough. Keep watching
+    // after playback starts and recover transient network stalls without restarting
+    // the movie from the beginning. Never auto-loop a genuinely completed title.
+    LaunchedEffect(player, urls, youtubeVideoId, providerPageUrl) {
+        if (youtubeVideoId != null || providerPageUrl != null) return@LaunchedEffect
+        var lastPositionMs = 0L
+        var lastProgressAt = SystemClock.elapsedRealtime()
+        var recoveryAttempts = 0
+        while (isActive) {
+            delay(3_000L)
+            val now = SystemClock.elapsedRealtime()
+            if (!hasRenderedFirstFrame || !player.playWhenReady ||
+                player.playbackState == Player.STATE_ENDED ||
+                player.playbackState == Player.STATE_IDLE
+            ) {
+                lastPositionMs = player.currentPosition.coerceAtLeast(0L)
+                lastProgressAt = now
+                continue
+            }
+
+            val position = player.currentPosition.coerceAtLeast(0L)
+            val advanced = player.isPlaying && position > lastPositionMs + 350L
+            if (advanced) {
+                lastPositionMs = position
+                lastProgressAt = now
+                recoveryAttempts = 0
+                runtimeRecoveryMessage = null
+                continue
+            }
+
+            val failed = errorMessage != null
+            val stalled = player.playbackState == Player.STATE_BUFFERING ||
+                (player.playbackState == Player.STATE_READY && !player.isPlaying)
+            if (!failed && !stalled) {
+                lastPositionMs = position
+                lastProgressAt = now
+                continue
+            }
+
+            val waitBeforeRecovery = if (failed) 1_000L else 25_000L
+            if (now - lastProgressAt < waitBeforeRecovery) continue
+
+            if (recoveryAttempts >= 3) {
+                isBuffering = false
+                runtimeRecoveryMessage = "تعذر استعادة البث تلقائياً بعد 3 محاولات. تحقق من الإنترنت أو جرّب مصدراً بديلاً."
+                statusMessage = runtimeRecoveryMessage.orEmpty()
+                break
+            }
+
+            recoveryAttempts++
+            val resumeAt = maxOf(position, lastPositionMs)
+            isBuffering = true
+            errorMessage = null
+            runtimeRecoveryMessage = "انقطع تدفق البيانات؛ محاولة الاستعادة ${recoveryAttempts}/3 مع الاحتفاظ بموضع المشاهدة…"
+            statusMessage = runtimeRecoveryMessage.orEmpty()
+            runCatching {
+                player.playWhenReady = false
+                player.seekTo(resumeAt)
+                player.prepare()
+                player.playWhenReady = true
+            }.onFailure { failure ->
+                errorMessage = "تعذرت إعادة الاتصال: " + (failure.message ?: "خطأ غير معروف")
+            }
+            lastPositionMs = resumeAt
+            lastProgressAt = now
         }
     }
 
