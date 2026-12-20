@@ -1570,10 +1570,12 @@ private fun parseSmartSubscriptionPaste(raw: String): SmartSubscriptionPaste {
     ).find(raw)?.groupValues?.getOrNull(1)
         ?.trim()?.trimEnd('.', ',', ';', ':', ')', ']', '،', '؛')
 
+    // Provider messages often put the URL on the next line, or prefix it with
+    // a slash when copied from a portal card ("/http://host/c").
     val portalUrl = Regex(
-        "(?im)^\\s*(?:(?:your\\s+)?mag\\s+)?portal(?:\\s+url)?\\s*[:=]\\s*(https?://[^\\s<>\\\"']+)"
+        "(?im)^\\s*(?:(?:your\\s+)?mag\\s+)?portal(?:\\s+url)?\\s*[:=]?\\s*/?\\s*(https?://[^\\s<>\\\"']+)"
     ).find(raw)?.groupValues?.getOrNull(1)
-        ?.trim()?.trimEnd('.', ',', ';', ':', ')', ']', '،', '؛')
+        ?.trim()?.trimStart('/')?.trimEnd('.', ',', ';', ':', ')', ']', '،', '؛')
 
     val username = Regex(
         "(?im)^\\s*(?:your\\s+)?username\\s*[:=]\\s*([^\\s]+)"
@@ -1592,10 +1594,13 @@ private fun parseSmartSubscriptionPaste(raw: String): SmartSubscriptionPaste {
                 .getOrDefault(false)
         }
 
-    val macAddress = Regex(
-        "(?im)^\\s*(?:mac(?:\\s*addr(?:ess)?)?|عنوان\\s*mac)\\s*[:=]\\s*([0-9A-F]{2}(?:[:-][0-9A-F]{2}){5})\\b",
+    // Accept both labelled MAC fields and bare MAC addresses on their own lines.
+    // Bare values are only treated as MAG identifiers when a portal is present.
+    val macLinePattern = Regex(
+        "(?im)^\\s*(?:(?:mac(?:\\s*addr(?:ess)?)?|عنوان\\s*mac)\\s*[:=]\\s*)?([0-9A-F]{2}(?:[:-][0-9A-F]{2}){5})\\s*$",
         RegexOption.IGNORE_CASE
-    ).find(raw)?.groupValues?.getOrNull(1)
+    )
+    val macAddress = macLinePattern.find(raw)?.groupValues?.getOrNull(1)
 
     val explicitPlaylists = urls.filter(::isValidPlaylistUrl)
     val generatedXtreamPlaylist = if (
@@ -1625,12 +1630,12 @@ private fun parseSmartSubscriptionPaste(raw: String): SmartSubscriptionPaste {
 
     // Each MAG MAC is a separate subscription, including when several use the same portal.
     val macPattern = Regex(
-        "(?im)^\\s*(?:mac(?:\\s*addr(?:ess)?)?|عنوان\\s*mac)\\s*[:=]\\s*([0-9A-F]{2}(?:[:-][0-9A-F]{2}){5})\\b",
+        "(?im)^\\s*(?:(?:mac(?:\\s*addr(?:ess)?)?|عنوان\\s*mac)\\s*[:=]\\s*)?([0-9A-F]{2}(?:[:-][0-9A-F]{2}){5})\\s*$",
         RegexOption.IGNORE_CASE
     )
     val macMatches = macPattern.findAll(raw).toList()
     val portalPattern = Regex(
-        "(?im)^\\s*(?:(?:your\\s+)?mag\\s+)?portal(?:\\s+url)?\\s*[:=]\\s*(https?://[^\\s<>\\\"']+)"
+        "(?im)^\\s*(?:(?:your\\s+)?mag\\s+)?portal(?:\\s+url)?\\s*[:=]?\\s*/?\\s*(https?://[^\\s<>\\\"']+)"
     )
     val portalMatches = portalPattern.findAll(raw).toList()
     fun labelled(block: String, pattern: String): String =
@@ -1642,7 +1647,7 @@ private fun parseSmartSubscriptionPaste(raw: String): SmartSubscriptionPaste {
         val nextMacStart = macMatches.getOrNull(index + 1)?.range?.first ?: raw.length
         val block = raw.substring(match.range.last + 1, nextMacStart)
         val portalBeforeMac = portalMatches.lastOrNull { it.range.first < match.range.first }
-            ?.groupValues?.getOrNull(1)?.trim()
+            ?.groupValues?.getOrNull(1)?.trim()?.trimStart('/')
             ?.trimEnd('.', ',', ';', ':', ')', ']', '،', '؛').orEmpty()
         val portalInBlock = labelled(block,
             "^\\s*(?:(?:your\\s+)?mag\\s+)?portal(?:\\s+url)?\\s*[:=]\\s*(https?://[^\\s<>\\\"']+)")
