@@ -4303,7 +4303,7 @@ private fun CinemoraHomeScreen(
             CatalogSection(
                 selectedShelf = selectedShelf,
                 onShelfSelected = { selectedShelf = it },
-                items = items,
+                items = catalogItems,
                 newItems = newCatalogItems,
                 channels = channelItems,
                 privateItems = privateItems,
@@ -5285,7 +5285,7 @@ private fun CatalogSection(
                     SavedLocalFilesPanel(
                         title = "ملفات M3U المستوردة من الهاتف • أفلام",
                         sources = localMovieFiles,
-                        items = catalogItems,
+                        items = items,
                         onBrowse = { source -> selectedCustomPlaylistSource = source; onShelfSelected("الأفلام"); page = 0 }
                     )
                     SavedLocalFilesPanel(
