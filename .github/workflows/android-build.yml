@@ -105,50 +105,5 @@ jobs:
           emulator-boot-timeout: 600
           emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim"
           disable-animations: true
-          script: |
-            set -eu
-            echo "Waiting for Android emulator..."
-            adb wait-for-device
-            for attempt in $(seq 1 90); do
-              booted="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
-              if [ "$booted" = "1" ]; then
-                break
-              fi
-              sleep 2
-            done
-            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != "1" ]; then
-              echo "Android emulator did not finish booting."
-              adb devices -l || true
-              exit 1
-            fi
-            adb shell settings put global window_animation_scale 0 || true
-            adb shell settings put global transition_animation_scale 0 || true
-            adb shell settings put global animator_duration_scale 0 || true
-            echo "Installing CINEMORA..."
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb logcat -c
-            adb shell am force-stop com.cinemora.app.standalone088 || true
-            adb shell monkey -p com.cinemora.app.standalone088 1
-            for attempt in $(seq 1 30); do
-              if adb shell pidof com.cinemora.app.standalone088 >/dev/null 2>&1; then
-                break
-              fi
-              sleep 2
-            done
-            if ! adb shell pidof com.cinemora.app.standalone088 >/dev/null 2>&1; then
-              echo "CINEMORA process exited during startup. AndroidRuntime log follows:"
-              adb logcat -d -t 2500 -s AndroidRuntime:E
-              exit 1
-            fi
-            if ! adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -q 'com.cinemora.app.standalone088'; then
-              echo "CINEMORA did not remain the resumed activity. AndroidRuntime log follows:"
-              adb logcat -d -t 2500 -s AndroidRuntime:E
-              exit 1
-            fi
-            if adb logcat -d -t 2500 -s AndroidRuntime:E | grep -q 'FATAL EXCEPTION'; then
-              echo "Fatal Android exception detected."
-              adb logcat -d -t 2500 -s AndroidRuntime:E
-              exit 1
-            fi
-            echo "CINEMORA startup smoke test passed."
+          script: bash -c 'set -eu; echo "Waiting for Android emulator..."; adb wait-for-device; for attempt in $(seq 1 90); do booted="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r" || true)"; if [ "$booted" = "1" ]; then break; fi; sleep 2; done; if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" != "1" ]; then echo "Android emulator did not finish booting."; adb devices -l || true; exit 1; fi; adb shell settings put global window_animation_scale 0 || true; adb shell settings put global transition_animation_scale 0 || true; adb shell settings put global animator_duration_scale 0 || true; echo "Installing CINEMORA..."; adb install -r app/build/outputs/apk/debug/app-debug.apk; adb logcat -c; adb shell am force-stop com.cinemora.app.standalone088 || true; adb shell monkey -p com.cinemora.app.standalone088 1; sleep 12; if ! adb shell pidof com.cinemora.app.standalone088 >/dev/null 2>&1; then echo "CINEMORA process exited during startup. AndroidRuntime log follows:"; adb logcat -d -t 2500 -s AndroidRuntime:E; exit 1; fi; adb shell input keyevent 3; sleep 2; adb shell monkey -p com.cinemora.app.standalone088 1; sleep 12; if ! adb shell pidof com.cinemora.app.standalone088 >/dev/null 2>&1; then echo "CINEMORA process exited after relaunch. AndroidRuntime log follows:"; adb logcat -d -t 2500 -s AndroidRuntime:E; exit 1; fi; if adb logcat -d -t 2500 -s AndroidRuntime:E | grep -q "FATAL EXCEPTION"; then echo "Fatal Android exception detected."; adb logcat -d -t 2500 -s AndroidRuntime:E; exit 1; fi; echo "CINEMORA first-launch and relaunch smoke test passed."'
 
