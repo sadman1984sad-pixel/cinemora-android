@@ -4066,6 +4066,41 @@ private fun CatalogSection(
     var showHttpWarning by remember { mutableStateOf(false) }
     var pendingHttpUrl by remember { mutableStateOf<String?>(null) }
     var pendingHttpTarget by remember { mutableStateOf<String?>(null) }
+    var xtreamServer by remember { mutableStateOf("") }
+    var xtreamUsername by remember { mutableStateOf("") }
+    var xtreamPassword by remember { mutableStateOf("") }
+    var magPortalName by remember { mutableStateOf("") }
+    var magPortalUrl by remember { mutableStateOf("") }
+    var magMac by remember { mutableStateOf("") }
+    var magSerial by remember { mutableStateOf("") }
+    var magDeviceId by remember { mutableStateOf("") }
+    var magSignature by remember { mutableStateOf("") }
+    var magMessage by remember { mutableStateOf<String?>(null) }
+    var showMagHttpWarning by remember { mutableStateOf(false) }
+
+    fun finishStalkerPortalAdd() {
+        val normalizedMac = normalizeMacAddress(magMac)
+        if (!isValidStalkerPortal(magPortalUrl)) {
+            magMessage = "أدخل عنوان Portal صحيحاً يبدأ بـ http:// أو https://."
+            return
+        }
+        if (normalizedMac == null) {
+            magMessage = "عنوان MAC غير صحيح. استخدم الصيغة 00:1A:79:XX:XX:XX."
+            return
+        }
+        val added = onAddStalkerPortal(
+            magPortalName, magPortalUrl, normalizedMac, magSerial, magDeviceId, magSignature
+        )
+        magMessage = if (added) {
+            magPortalName = ""
+            magPortalUrl = ""
+            magMac = ""
+            magSerial = ""
+            magDeviceId = ""
+            magSignature = ""
+            "تم حفظ بوابة MAG مشفّرة. يجري التحقق من جلسة المزود وجلب القنوات."
+        } else "تعذر حفظ البوابة: تحقق من البيانات أو أن البوابة وMAC غير مضافين مسبقاً."
+    }
 
     fun finishPlaylistAdd(value: String, target: String) {
         val added = when (target) {
@@ -4085,8 +4120,8 @@ private fun CatalogSection(
         }
     }
 
-    fun requestPlaylistAdd(target: String) {
-        val value = playlistUrl.trim()
+    fun requestPlaylistValue(rawValue: String, target: String) {
+        val value = rawValue.trim()
         if (!isValidPlaylistUrl(value)) {
             playlistMessage = "الرابط غير صالح. أدخل M3U/M3U8 أو رابط Xtream get.php يتضمن username وpassword."
         } else if (value.startsWith("http://", true)) {
@@ -4097,6 +4132,8 @@ private fun CatalogSection(
             finishPlaylistAdd(value, target)
         }
     }
+
+    fun requestPlaylistAdd(target: String) = requestPlaylistValue(playlistUrl, target)
 
     if (showHttpWarning) {
         AlertDialog(
@@ -4127,6 +4164,24 @@ private fun CatalogSection(
                     pendingHttpUrl = null
                     pendingHttpTarget = null
                 }) { Text("إلغاء") }
+            }
+        )
+    }
+    if (showMagHttpWarning) {
+        AlertDialog(
+            onDismissRequest = { showMagHttpWarning = false },
+            title = { Text("تنبيه أمني: بوابة MAG تستخدم HTTP") },
+            text = {
+                Text("بوابة HTTP لا تشفر بيانات جلسة MAG أو حركة البث. استخدم HTTPS متى وفره المزود، ولا تدخل MAC إلا لجهاز اشتراك تملكه أو أنت مخوّل باستخدامه.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showMagHttpWarning = false
+                    finishStalkerPortalAdd()
+                }) { Text("متابعة على مسؤوليتي") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMagHttpWarning = false }) { Text("إلغاء") }
             }
         )
     }
@@ -4612,6 +4667,138 @@ private fun CatalogSection(
                         border = androidx.compose.foundation.BorderStroke(1.dp, Border),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
                     ) { Text("استيراد ملف قنوات M3U من الهاتف") }
+                    Divider(color = Border)
+                    Text("دخول Xtream Codes بالحقول المنفصلة", color = Gold,
+                        fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = xtreamServer,
+                        onValueChange = { xtreamServer = it; playlistMessage = null },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("عنوان الخادم مع المنفذ") },
+                        placeholder = { Text("http://server.example:8080") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Ivory, unfocusedTextColor = Ivory,
+                            focusedBorderColor = Gold, unfocusedBorderColor = Border,
+                            focusedLabelColor = Gold, cursorColor = Gold
+                        )
+                    )
+                    OutlinedTextField(
+                        value = xtreamUsername,
+                        onValueChange = { xtreamUsername = it; playlistMessage = null },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("اسم المستخدم") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Ivory, unfocusedTextColor = Ivory,
+                            focusedBorderColor = Gold, unfocusedBorderColor = Border,
+                            focusedLabelColor = Gold, cursorColor = Gold
+                        )
+                    )
+                    OutlinedTextField(
+                        value = xtreamPassword,
+                        onValueChange = { xtreamPassword = it; playlistMessage = null },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("كلمة مرور الاشتراك") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Ivory, unfocusedTextColor = Ivory,
+                            focusedBorderColor = Gold, unfocusedBorderColor = Border,
+                            focusedLabelColor = Gold, cursorColor = Gold
+                        )
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val server = xtreamServer.trim().trimEnd('/')
+                            val validServer = runCatching {
+                                val parsed = Uri.parse(server)
+                                parsed.scheme in setOf("http", "https") && !parsed.host.isNullOrBlank()
+                            }.getOrDefault(false)
+                            if (!validServer || xtreamUsername.isBlank() || xtreamPassword.isBlank()) {
+                                playlistMessage = "أكمل عنوان الخادم واسم المستخدم وكلمة المرور."
+                            } else {
+                                val built = Uri.parse(server).buildUpon()
+                                    .appendPath("get.php")
+                                    .appendQueryParameter("username", xtreamUsername.trim())
+                                    .appendQueryParameter("password", xtreamPassword)
+                                    .appendQueryParameter("type", "m3u_plus")
+                                    .appendQueryParameter("output", "ts")
+                                    .build().toString()
+                                requestPlaylistValue(built, "channels")
+                                if (playlistMessage?.startsWith("تم حفظ") == true) {
+                                    xtreamUsername = ""
+                                    xtreamPassword = ""
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Border),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
+                    ) { Text("حفظ اشتراك Xtream Codes") }
+                    Divider(color = Border)
+                    Text("بوابة MAG / Stalker", color = Gold,
+                        fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "يعمل هذا النمط فقط إذا فعّل مزوّد الخدمة عنوان MAC لجهازك وسمح باتصال MAG القياسي. لا يتجاوز تسجيل الدخول أو قيود الجهاز.",
+                        color = Muted, fontSize = 10.sp, lineHeight = 15.sp
+                    )
+                    OutlinedTextField(
+                        value = magPortalName,
+                        onValueChange = { magPortalName = it },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("اسم الاشتراك (اختياري)") }
+                    )
+                    OutlinedTextField(
+                        value = magPortalUrl,
+                        onValueChange = { magPortalUrl = it; magMessage = null },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("Portal URL") },
+                        placeholder = { Text("http://provider.example/c/") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
+                    )
+                    OutlinedTextField(
+                        value = magMac,
+                        onValueChange = { magMac = it; magMessage = null },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("MAC Address") },
+                        placeholder = { Text("00:1A:79:XX:XX:XX") }
+                    )
+                    OutlinedTextField(
+                        value = magSerial,
+                        onValueChange = { magSerial = it },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("Serial Number (اختياري)") }
+                    )
+                    OutlinedTextField(
+                        value = magDeviceId,
+                        onValueChange = { magDeviceId = it },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("Device ID (اختياري)") }
+                    )
+                    OutlinedTextField(
+                        value = magSignature,
+                        onValueChange = { magSignature = it },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("Device Signature (اختياري)") }
+                    )
+                    Button(
+                        onClick = {
+                            if (magPortalUrl.trim().startsWith("http://", true)) {
+                                if (normalizeMacAddress(magMac) == null || !isValidStalkerPortal(magPortalUrl)) {
+                                    magMessage = "تحقق من عنوان البوابة وMAC قبل المتابعة."
+                                } else showMagHttpWarning = true
+                            } else finishStalkerPortalAdd()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
+                    ) { Text("التحقق من بوابة MAG وجلب القنوات") }
+                    SavedStalkerPortalsPanel(
+                        portals = stalkerPortals,
+                        onRemove = onRemoveStalkerPortal
+                    )
+                    if (magMessage != null) {
+                        Text(magMessage.orEmpty(), color = Gold, fontSize = 11.sp, lineHeight = 16.sp)
+                    }
                     Text(
                         "الاشتراكات الإضافية: " + channelPlaylistCount +
                             " • الروابط المحفوظة مشفّرة محلياً. روابط HTTP تتطلب موافقتك لأنها غير آمنة.",
