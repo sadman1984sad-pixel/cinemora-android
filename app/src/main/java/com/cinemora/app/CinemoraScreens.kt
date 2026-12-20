@@ -2304,39 +2304,60 @@ fun CinemoraRoot() {
 
 
     val localPlaylistImportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (!uris.isNullOrEmpty()) {
             val target = localImportTarget
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
-                        val displayName = context.contentResolver.query(
-                            uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
-                        )?.use { cursor ->
-                            if (cursor.moveToFirst()) cursor.getString(0) else null
-                        } ?: "قائمة M3U"
-                        val raw = context.contentResolver.openInputStream(uri)
-                            ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                            ?: error("تعذر قراءة الملف.")
-                        require(raw.length <= 8 * 1024 * 1024) { "حجم القائمة أكبر من 8 ميغابايت." }
-                        require(raw.trimStart().removePrefix("\uFEFF").startsWith("#EXTM3U", true)) {
-                            "الملف ليس قائمة M3U صالحة."
+                        val imported = mutableListOf<CatalogEntry>()
+                        val warnings = mutableListOf<String>()
+                        val chosen = uris.take(25)
+                        chosen.forEach { uri ->
+                            runCatching {
+                                val displayName = context.contentResolver.query(
+                                    uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                                )?.use { cursor ->
+                                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                                } ?: "قائمة M3U"
+                                val raw = context.contentResolver.openInputStream(uri)
+                                    ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                                    ?: error("تعذر قراءة الملف.")
+                                require(raw.length <= 8 * 1024 * 1024) {
+                                    "حجم الملف أكبر من 8 ميغابايت."
+                                }
+                                require(raw.trimStart().removePrefix("\uFEFF").startsWith("#EXTM3U", true)) {
+                                    "الملف ليس قائمة M3U صالحة."
+                                }
+                                val parsed = parseM3u(
+                                    raw, "ملف محلي • $displayName",
+                                    if (target == "channels") "قناة" else "فيلم",
+                                    includeExplicit = target == "private"
+                                ).filter { entry ->
+                                    entry.streamUrls.isNotEmpty() &&
+                                        entry.streamUrls.none(::isBlockedArchiveUrl) &&
+                                        (target == "private" || !isExplicitAdultMetadata(entry.title, entry.category))
+                                }
+                                require(parsed.isNotEmpty()) { "لا توجد عناصر قابلة للاستيراد." }
+                                imported += parsed
+                            }.onFailure { error ->
+                                warnings += (error.message ?: "ملف غير صالح").take(80)
+                            }
                         }
-                        val parsed = parseM3u(
-                            raw, "ملف محلي • $displayName",
-                            if (target == "channels") "قناة" else "فيلم",
-                            includeExplicit = target == "private"
-                        ).filter { entry ->
-                            entry.streamUrls.isNotEmpty() &&
-                                entry.streamUrls.none(::isBlockedArchiveUrl) &&
-                                (target == "private" || !isExplicitAdultMetadata(entry.title, entry.category))
+                        require(imported.isNotEmpty()) {
+                            warnings.firstOrNull() ?: "لم نعثر على عناصر وروابط صالحة."
                         }
-                        require(parsed.isNotEmpty()) { "لم نعثر على عناصر وروابط صالحة داخل الملف." }
-                        parsed
+                        val warningText = buildString {
+                            append("تمت معالجة ${chosen.size} من ${uris.size} ملفات.")
+                            if (uris.size > chosen.size) append(" تم تجاهل الملفات التي تجاوزت حد 25 ملفاً.")
+                            if (warnings.isNotEmpty()) append(" تعذر استيراد بعض الملفات: ")
+                                .append(warnings.take(3).joinToString("؛ "))
+                        }
+                        Pair(imported.distinctBy { catalogKey(it) }, warningText)
                     }
                 }
-                result.onSuccess { imported ->
+                result.onSuccess { (imported, warningText) ->
                     when (target) {
                         "channels" -> channelCatalog = mergeCatalogEntries(channelCatalog, imported)
                         "private" -> adultCatalog = mergeCatalogEntries(adultCatalog, imported)
@@ -2346,15 +2367,15 @@ fun CinemoraRoot() {
                     val channelsSnapshot = channelCatalog
                     val privateSnapshot = adultCatalog
                     val saved = withContext(Dispatchers.IO) {
-                        runCatching { saveCatalogCache(context, moviesSnapshot, channelsSnapshot, privateSnapshot) }.isSuccess
+                        runCatching {
+                            saveCatalogCache(context, moviesSnapshot, channelsSnapshot, privateSnapshot)
+                        }.isSuccess
                     }
                     catalogError = if (saved) {
-                        "تم استيراد ${imported.size} عنصراً من ملف M3U وحفظه محلياً."
-                    } else {
-                        "تمت قراءة القائمة، لكن تعذر حفظ المكتبة محلياً."
-                    }
+                        "تم استيراد ${imported.size} عنصراً من ${uris.size} ملفات مختارة وحفظها محلياً. $warningText"
+                    } else "تمت قراءة القوائم، لكن تعذر حفظ المكتبة محلياً."
                 }.onFailure { error ->
-                    catalogError = "تعذر استيراد ملف M3U: " + (error.message ?: "خطأ في الملف")
+                    catalogError = "تعذر استيراد ملفات M3U: " + (error.message ?: "خطأ في الملفات")
                 }
             }
         }
@@ -2362,7 +2383,13 @@ fun CinemoraRoot() {
 
     val importLocalPlaylist: (String) -> Unit = { target ->
         localImportTarget = target
-        localPlaylistImportLauncher.launch(arrayOf("*/*"))
+        localPlaylistImportLauncher.launch(arrayOf(
+            "audio/x-mpegurl",
+            "application/x-mpegURL",
+            "application/vnd.apple.mpegurl",
+            "text/plain",
+            "*/*"
+        ))
     }
 
     val loadCatalog: () -> Unit = {
@@ -4110,6 +4137,10 @@ private fun CatalogSection(
         }
         playlistMessage = if (added) {
             playlistUrl = ""
+            if (value.contains("/get.php", true)) {
+                xtreamUsername = ""
+                xtreamPassword = ""
+            }
             when (target) {
                 "channels" -> "تم حفظ اشتراك IPTV. اضغط تحديث المصادر لتحميل القنوات."
                 "private" -> "تم حفظ القائمة الخاصة."
