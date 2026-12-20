@@ -540,6 +540,7 @@ fun CinemoraPlayerScreen(
     urls: List<String>,
     title: String,
     sourceDiagnostic: String?,
+    requestHeaders: Map<String, String> = emptyMap(),
     onBack: () -> Unit,
     onPlaybackResult: (Boolean) -> Unit = {}
 ) {
@@ -547,7 +548,8 @@ fun CinemoraPlayerScreen(
     val playbackSpeechCapture = remember(context) { PlaybackSpeechAudioCapture() }
     val player = remember(context, playbackSpeechCapture) {
         val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("CINEMORA-Android/0.8.0")
+            .setUserAgent("CINEMORA-Android/0.9.0")
+            .setDefaultRequestProperties(requestHeaders)
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15000)
             .setReadTimeoutMs(20000)
