@@ -1493,7 +1493,8 @@ private fun parseSmartSubscriptionPaste(raw: String): SmartSubscriptionPaste {
     val portalUrl = portalMatch?.groupValues?.getOrNull(1)
         ?.trim()?.trimEnd('.', ',', ';', ')', ']', '،', '؛')
     val macAddress = Regex(
-        "(?im)^\\s*(?:mac(?:\\s*addr(?:ess)?)?|عنوان\\s*mac)\\s*[:=]\\s*([0-9A-F]{2}(?:[:-][0-9A-F]{2}){5})\\b"
+        "(?im)^\\s*(?:mac(?:\\s*addr(?:ess)?)?|عنوان\\s*mac)\\s*[:=]\\s*([0-9A-F]{2}(?:[:-][0-9A-F]{2}){5})\\b",
+        RegexOption.IGNORE_CASE
     ).find(raw)?.groupValues?.getOrNull(1)
     val playlistUrls = urls.filter { it != portalUrl && isValidPlaylistUrl(it) }
     val unrecognized = urls.filter { it != portalUrl && !isValidPlaylistUrl(it) }
