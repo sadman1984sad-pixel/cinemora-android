@@ -2656,7 +2656,7 @@ private fun FreeRomanceSourcesPanel(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                "مكتبات الدراما الرومانسية والمنصات المجانية",
+                "مكتبات ومنصات ذات أقسام مجانية",
                 color = Gold, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold
             )
             Text(
@@ -2708,8 +2708,8 @@ private fun FreeRomanceSourcesPanel(
                 }
             }
             Text(
-                if (query.isBlank()) "اكتب اسم الفيلم في خانة البحث ثم افتح المنصة المناسبة وابحث من داخلها."
-                else "عبارة البحث «${query.trim()}» جاهزة للاستخدام داخل صفحة المنصة. لا يتم تحويل نتائج البحث إلى روابط تشغيل غير مؤكدة.",
+                if (query.isBlank()) "اكتب اسم الفيلم ثم افتح المنصة المناسبة وابحث من داخلها."
+                else "ابحث عن «${query.trim()}» داخل المنصة بعد فتح صفحتها الرسمية؛ لا تُعد صفحة المنصة رابط تشغيل مؤكداً.",
                 color = Gold, fontSize = 9.sp, lineHeight = 14.sp
             )
             Text(
