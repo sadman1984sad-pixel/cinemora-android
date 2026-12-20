@@ -1487,17 +1487,23 @@ private fun digestPin(pin: String): String =
 
 private fun isValidPlaylistUrl(raw: String): Boolean {
     val value = raw.trim()
+    if (value.isBlank()) return false
     val uri = runCatching { Uri.parse(value) }.getOrNull() ?: return false
+    // Avoid queryParameterNames on opaque URIs: Android throws instead of returning an empty set.
+    if (!uri.isHierarchical) return false
     val scheme = uri.scheme?.lowercase(Locale.ROOT)
+    if (scheme !in setOf("https", "http") || uri.host.isNullOrBlank()) return false
     val path = uri.path.orEmpty().lowercase(Locale.ROOT)
-    val queryNames = uri.queryParameterNames.map { it.lowercase(Locale.ROOT) }.toSet()
     val regularM3u = path.endsWith(".m3u") || path.endsWith(".m3u8")
-    val xtreamGetPhp = path.endsWith("/get.php") &&
+    val xtreamGetPhp = if (path.endsWith("/get.php")) {
+        val queryNames = runCatching { uri.queryParameterNames }
+            .getOrDefault(emptySet())
+            .map { it.lowercase(Locale.ROOT) }.toSet()
         "username" in queryNames && "password" in queryNames &&
-        !uri.getQueryParameter("username").isNullOrBlank() &&
-        !uri.getQueryParameter("password").isNullOrBlank()
-    return scheme in setOf("https", "http") && !uri.host.isNullOrBlank() &&
-        (regularM3u || xtreamGetPhp) && !isBlockedArchiveUrl(value)
+            !uri.getQueryParameter("username").isNullOrBlank() &&
+            !uri.getQueryParameter("password").isNullOrBlank()
+    } else false
+    return (regularM3u || xtreamGetPhp) && !isBlockedArchiveUrl(value)
 }
 
 // Stable, non-secret playlist identities. Never expose credentials in labels.
@@ -4718,8 +4724,35 @@ private fun CatalogSection(
 
     fun requestPlaylistValue(rawValue: String, target: String) {
         val value = rawValue.trim()
+        if (value.isBlank()) {
+            playlistMessage = "ألصق رابط M3U أو بيانات الاشتراك كاملة."
+            return
+        }
+        // The M3U entry field also accepts a complete provider message containing
+        // repeated Portal/MAC/expiry/channel-count blocks.
+        val batch = parseSmartSubscriptionPaste(value)
+        val isProviderBatch = batch.magSubscriptions.isNotEmpty() ||
+            batch.urls.size > 1 || batch.epgUrl != null
+        if (isProviderBatch) {
+            if (batch.unrecognizedUrls.isNotEmpty() ||
+                (batch.playlistUrls.isEmpty() && batch.magSubscriptions.isEmpty())) {
+                playlistMessage = "تعذر فهم بعض بيانات الاشتراك. تحقق من Portal وMAC أو روابط M3U/Xtream وEPG."
+                return
+            }
+            if (batch.urls.any { it.startsWith("http://", true) }) {
+                pendingSmartImport = batch
+                pendingHttpUrl = null
+                pendingHttpTarget = null
+                showHttpWarning = true
+            } else {
+                saveSmartImport(batch)
+                playlistUrl = ""
+                playlistMessage = smartImportStatus
+            }
+            return
+        }
         if (!isValidPlaylistUrl(value)) {
-            playlistMessage = "الرابط غير صالح. أدخل M3U/M3U8 أو رابط Xtream get.php يتضمن username وpassword."
+            playlistMessage = "الرابط غير صالح. أدخل M3U/M3U8 أو رابط Xtream get.php يتضمن username وpassword، أو الصق بيانات Portal وMAC كاملة."
         } else if (value.startsWith("http://", true)) {
             pendingSmartImport = null
             pendingHttpUrl = value
