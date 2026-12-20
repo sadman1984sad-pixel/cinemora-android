@@ -17,6 +17,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -545,7 +546,10 @@ fun CinemoraPlayerScreen(
     requestHeaders: Map<String, String> = emptyMap(),
     channelPosition: Int? = null,
     channelCount: Int = 0,
+    queueTitles: List<String> = emptyList(),
+    queueContentType: String = "قائمة التشغيل",
     onChannelStep: (Int) -> Unit = {},
+    onQueueSelect: (Int) -> Unit = {},
     onBack: () -> Unit,
     onPlaybackResult: (Boolean) -> Unit = {}
 ) {
@@ -603,6 +607,7 @@ fun CinemoraPlayerScreen(
     var tracksVersion by remember { mutableStateOf(0) }
     var playbackPositionMs by remember { mutableLongStateOf(0L) }
     var runtimeRecoveryMessage by remember { mutableStateOf<String?>(null) }
+    var resolvingQueueSelection by remember { mutableStateOf(false) }
     var showQualityDialog by remember { mutableStateOf(false) }
     var showAudioDialog by remember { mutableStateOf(false) }
     var preferredSubtitleLanguage by remember(context) {
@@ -1498,9 +1503,9 @@ fun CinemoraPlayerScreen(
                                     modifier = Modifier.weight(1f),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 7.dp),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC6A66F))
-                                ) { Text("القناة السابقة", fontSize = 11.sp) }
+                                ) { Text("السابق", fontSize = 11.sp) }
                                 Text(
-                                    "القناة ${channelPosition + 1} / $channelCount",
+                                    "$queueContentType ${channelPosition + 1} / $channelCount",
                                     color = Color(0xFFEEF2F7),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold
@@ -1511,7 +1516,7 @@ fun CinemoraPlayerScreen(
                                     modifier = Modifier.weight(1f),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 7.dp),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC6A66F))
-                                ) { Text("القناة التالية", fontSize = 11.sp) }
+                                ) { Text("التالي", fontSize = 11.sp) }
                             }
                         }
                     }
@@ -1727,6 +1732,77 @@ fun CinemoraPlayerScreen(
                         color = Color(0xFF9AA8B8),
                         fontSize = 11.sp
                     )
+                }
+
+                if (queueTitles.size > 1 && channelPosition != null) {
+                    Card(
+                        Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF111A26))
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "$queueContentType • ${queueTitles.size}",
+                                    color = Color(0xFFC6A66F),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    "اختر عنصراً للتشغيل",
+                                    color = Color(0xFF9AA8B8),
+                                    fontSize = 10.sp
+                                )
+                            }
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .heightIn(max = 260.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                queueTitles.forEachIndexed { index, itemTitle ->
+                                    val selected = index == channelPosition
+                                    Row(
+                                        Modifier.fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(
+                                                if (selected) Color(0xFF263246) else Color(0xFF0B111B)
+                                            )
+                                            .clickable(enabled = !resolvingQueueSelection) {
+                                                onQueueSelect(index)
+                                            }
+                                            .padding(horizontal = 11.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                                    ) {
+                                        Text(
+                                            if (selected) "▶" else (index + 1).toString(),
+                                            color = if (selected) Color(0xFFC6A66F) else Color(0xFF9AA8B8),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            itemTitle,
+                                            modifier = Modifier.weight(1f),
+                                            color = if (selected) Color(0xFFFFE0A6) else Color(0xFFEEF2F7),
+                                            fontSize = 12.sp,
+                                            maxLines = 2
+                                        )
+                                        if (selected) {
+                                            Text("يعمل الآن", color = Color(0xFF8AD0A5), fontSize = 10.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 if (errorMessage != null) {
