@@ -1634,7 +1634,7 @@ private fun parseSmartSubscriptionPaste(raw: String): SmartSubscriptionPaste {
     )
     val portalMatches = portalPattern.findAll(raw).toList()
     fun labelled(block: String, pattern: String): String =
-        Regex(pattern, RegexOption.IGNORE_CASE or RegexOption.MULTILINE)
+        Regex(pattern, setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
             .find(block)?.groupValues?.getOrNull(1)?.trim()
             ?.trimEnd('.', ',', ';', ':', ')', ']', '،', '؛').orEmpty()
     val magSubscriptions = macMatches.mapIndexedNotNull { index, match ->
