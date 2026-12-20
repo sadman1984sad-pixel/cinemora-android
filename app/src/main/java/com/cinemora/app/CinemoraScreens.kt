@@ -1157,7 +1157,10 @@ private fun catalogEntryFromJson(value: org.json.JSONObject): CatalogEntry? {
     val urls = value.optJSONArray("streamUrls") ?: return null
     if (title.isBlank() || urls.length() == 0) return null
     val streams = (0 until urls.length()).mapNotNull { index ->
-        urls.optString(index).takeIf { it.startsWith("http://") || it.startsWith("https://") }
+        urls.optString(index).takeIf { stream ->
+            stream.startsWith("http://") || stream.startsWith("https://") ||
+                stream.startsWith("cinemora-stalker://play")
+        }
     }
     if (streams.isEmpty()) return null
     fun nullable(key: String) = value.optString(key).takeIf { it.isNotBlank() && it != "null" }
