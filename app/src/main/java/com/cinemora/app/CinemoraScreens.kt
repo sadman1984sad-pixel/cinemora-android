@@ -347,7 +347,12 @@ private fun fetchStalkerPortalChannels(
     return result
 }
 
-private fun resolveStalkerPlaybackUrl(context: Context, marker: String): String {
+private data class StalkerPlaybackSource(
+    val url: String,
+    val requestHeaders: Map<String, String>
+)
+
+private fun resolveStalkerPlaybackUrl(context: Context, marker: String): StalkerPlaybackSource {
     val uri = Uri.parse(marker)
     val subscriptionId = uri.getQueryParameter("subscription").orEmpty()
     val command = uri.getQueryParameter("cmd").orEmpty()
@@ -377,7 +382,14 @@ private fun resolveStalkerPlaybackUrl(context: Context, marker: String): String 
         ?: error("صيغة رابط البث الصادر من بوابة MAG غير مدعومة.")
     val scheme = Uri.parse(match).scheme
     require(scheme == "http" || scheme == "https") { "رابط بث MAG ليس HTTP/HTTPS." }
-    return match
+    return StalkerPlaybackSource(
+        url = match,
+        requestHeaders = mapOf(
+            "User-Agent" to "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG254 stbapp ver: 2 rev: 250 Safari/533.3",
+            "Cookie" to "mac=${portal.macAddress}; stb_lang=en; timezone=UTC",
+            "Referer" to portal.portalUrl
+        )
+    )
 }
 
 private fun SharedPreferences.readLong(key: String): Long =
@@ -2267,6 +2279,7 @@ fun CinemoraRoot() {
     var streamUrl by rememberSaveable { mutableStateOf("") }
     var selectedTitle by rememberSaveable { mutableStateOf("مصدر مباشر") }
     var selectedUrls by remember { mutableStateOf(emptyList<String>()) }
+    var selectedRequestHeaders by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var selectedDiagnostic by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedCatalogKey by rememberSaveable { mutableStateOf<String?>(null) }
     var resolvingCatalogItem by remember { mutableStateOf(false) }
@@ -2675,6 +2688,7 @@ fun CinemoraRoot() {
             urls = selectedUrls.ifEmpty { listOf(streamUrl.trim()) },
             title = selectedTitle,
             sourceDiagnostic = selectedDiagnostic,
+            requestHeaders = selectedRequestHeaders,
             onBack = {
                 showPlayer = false
                 selectedCatalogKey = null
@@ -2703,6 +2717,7 @@ fun CinemoraRoot() {
                     selectedCatalogKey = null
                     selectedTitle = "مصدر مباشر"
                     selectedUrls = listOf(streamUrl.trim())
+                    selectedRequestHeaders = emptyMap()
                     selectedDiagnostic = null
                     validationMessage = null
                     showPlayer = true
@@ -2778,20 +2793,25 @@ fun CinemoraRoot() {
                     val resolution = withContext(Dispatchers.IO) {
                         runCatching {
                             if (stalkerMarker != null) {
-                                listOf(resolveStalkerPlaybackUrl(context, stalkerMarker))
+                                val resolved = resolveStalkerPlaybackUrl(context, stalkerMarker)
+                                Pair(listOf(resolved.url), resolved.requestHeaders)
                             } else {
-                                entry.streamUrls
-                                    .filter { it.startsWith("https://") || it.startsWith("http://") }
-                                    .filter { !isBlockedArchiveUrl(it) ||
-                                        isAllowedArchiveLicense(entry.license) ||
-                                        (entry.source == "Nexonic Free VOD" && !entry.license.isNullOrBlank()) }
-                                    .distinct()
-                                    .sortedBy(::playbackUrlPriority)
+                                Pair(
+                                    entry.streamUrls
+                                        .filter { it.startsWith("https://") || it.startsWith("http://") }
+                                        .filter { !isBlockedArchiveUrl(it) ||
+                                            isAllowedArchiveLicense(entry.license) ||
+                                            (entry.source == "Nexonic Free VOD" && !entry.license.isNullOrBlank()) }
+                                        .distinct()
+                                        .sortedBy(::playbackUrlPriority),
+                                    emptyMap()
+                                )
                             }
                         }
                     }
-                    val candidates = resolution.getOrDefault(emptyList())
+                    val candidates = resolution.getOrNull()?.first.orEmpty()
                     selectedUrls = candidates
+                    selectedRequestHeaders = resolution.getOrNull()?.second.orEmpty()
                     selectedDiagnostic = when {
                         resolution.isFailure -> resolution.exceptionOrNull()?.message
                             ?: "تعذر تجهيز رابط التشغيل من المصدر."
