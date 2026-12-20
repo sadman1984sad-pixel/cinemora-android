@@ -2044,6 +2044,9 @@ fun CinemoraRoot() {
     var selectedCatalogKey by rememberSaveable { mutableStateOf<String?>(null) }
     var resolvingCatalogItem by remember { mutableStateOf(false) }
     var showPlayer by rememberSaveable { mutableStateOf(false) }
+    // Keep PIN authorization in the root while the player temporarily replaces the home screen.
+    // This state is intentionally not saveable, so process recreation still requires the PIN.
+    var privateShelfUnlocked by remember { mutableStateOf(false) }
     var validationMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var catalog by remember(context) { mutableStateOf(emptyList<CatalogEntry>()) }
     var channelCatalog by remember(context) { mutableStateOf(emptyList<CatalogEntry>()) }
@@ -2310,6 +2313,8 @@ fun CinemoraRoot() {
             channelPlaylistUrls = channelPlaylistUrls,
             privatePlaylistUrls = adultPlaylistUrls,
             privatePinHash = adultPinHash,
+            privateShelfUnlocked = privateShelfUnlocked,
+            onPrivateShelfAccessChanged = { privateShelfUnlocked = it },
             catalogLoading = loading,
             catalogError = catalogError,
             catalogResolving = resolvingCatalogItem,
@@ -2996,6 +3001,8 @@ private fun CinemoraHomeScreen(
     channelPlaylistUrls: List<String>,
     privatePlaylistUrls: List<String>,
     privatePinHash: String,
+    privateShelfUnlocked: Boolean,
+    onPrivateShelfAccessChanged: (Boolean) -> Unit,
     catalogLoading: Boolean,
     catalogError: String?,
     catalogResolving: Boolean,
@@ -3230,6 +3237,8 @@ private fun CinemoraHomeScreen(
                 channelPlaylistUrls = channelPlaylistUrls,
                 privatePlaylistUrls = privatePlaylistUrls,
                 privatePinHash = privatePinHash,
+                privateShelfUnlocked = privateShelfUnlocked,
+                onPrivateShelfAccessChanged = onPrivateShelfAccessChanged,
                 isLoading = catalogLoading,
                 error = catalogError,
                 isResolving = catalogResolving,
@@ -3391,6 +3400,8 @@ private fun CatalogSection(
     channelPlaylistUrls: List<String>,
     privatePlaylistUrls: List<String>,
     privatePinHash: String,
+    privateShelfUnlocked: Boolean,
+    onPrivateShelfAccessChanged: (Boolean) -> Unit,
     isLoading: Boolean,
     error: String?,
     isResolving: Boolean,
@@ -3418,7 +3429,6 @@ private fun CatalogSection(
     var page by rememberSaveable { mutableIntStateOf(0) }
     var playlistUrl by rememberSaveable { mutableStateOf("") }
     var playlistMessage by rememberSaveable { mutableStateOf<String?>(null) }
-    var showPrivateSection by remember { mutableStateOf(false) }
     var categoryMenuExpanded by remember { mutableStateOf(false) }
     var countryMenuExpanded by remember { mutableStateOf(false) }
     var statusMenuExpanded by remember { mutableStateOf(false) }
@@ -3436,9 +3446,9 @@ private fun CatalogSection(
         return
     }
 
-    LaunchedEffect(showPrivateSection) {
+    LaunchedEffect(privateShelfUnlocked) {
         // A restored tab selection must never reopen the private shelf without its PIN.
-        if (!showPrivateSection && selectedShelf == "القسم الخاص") {
+        if (!privateShelfUnlocked && selectedShelf == "القسم الخاص") {
             onShelfSelected("المكتبة")
             page = 0
         }
@@ -3473,7 +3483,7 @@ private fun CatalogSection(
         "المسلسلات" -> items.filter { it.contentType == "مسلسل" }
         "Vintage 18+" -> items.filter { matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY) }
         "القنوات" -> channels
-        "القسم الخاص" -> if (showPrivateSection) privateItems else emptyList()
+        "القسم الخاص" -> if (privateShelfUnlocked) privateItems else emptyList()
         else -> items.filterNot { matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY) }
     }
     // Public film taxonomy: deliberately excludes Vintage, age-restricted and private Sapphic shelves.
@@ -3603,7 +3613,7 @@ private fun CatalogSection(
                 Text("اختيارات مرتبة حسب ذوقك", color = Muted, fontSize = 10.sp)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!showPrivateSection) {
+                if (!privateShelfUnlocked) {
                     TextButton(
                         onClick = {
                             enteredPrivatePin = ""
@@ -3617,7 +3627,7 @@ private fun CatalogSection(
                 } else {
                     TextButton(
                         onClick = {
-                            showPrivateSection = false
+                            onPrivateShelfAccessChanged(false)
                             onShelfSelected("المكتبة")
                         },
                         contentPadding = PaddingValues(horizontal = 7.dp, vertical = 5.dp)
@@ -4005,7 +4015,7 @@ private fun CatalogSection(
                                 } else false
                             } else validLength && digestPin(enteredPrivatePin) == privatePinHash
                             if (accepted) {
-                                showPrivateSection = true
+                                onPrivateShelfAccessChanged(true)
                                 onShelfSelected("القسم الخاص")
                                 page = 0
                                 showPrivateGate = false
