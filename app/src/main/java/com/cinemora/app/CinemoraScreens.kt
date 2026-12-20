@@ -2189,6 +2189,11 @@ private fun fetchPlaylistEntries(
             }
             entries
         }
+    } catch (error: java.net.UnknownHostException) {
+        throw IllegalStateException(
+            "تعذر الوصول إلى خادم قائمة القنوات عبر DNS. تحقق من اسم الخادم أو شبكة الهاتف أو DNS؛ بقيت القوائم المحفوظة دون حذف.",
+            error
+        )
     } finally {
         connection.disconnect()
     }
@@ -2431,7 +2436,12 @@ fun CinemoraRoot() {
                             if (warnings.isNotEmpty()) append(" تعذر استيراد بعض الملفات: ")
                                 .append(warnings.take(3).joinToString("؛ "))
                         }
-                        Pair(imported.distinctBy { catalogKey(it) }, warningText)
+                        val uniqueImported = if (target == "channels") {
+                            imported.distinctBy { it.source + "|" + catalogKey(it) }
+                        } else {
+                            imported.distinctBy { catalogKey(it) }
+                        }
+                        Pair(uniqueImported, warningText)
                     }
                 }
                 result.onSuccess { (imported, warningText) ->
@@ -4295,7 +4305,18 @@ private fun CatalogSection(
                 else -> "تم حفظ قائمة M3U. اضغط تحديث المكتبة لتحميل عناصرها."
             }
         } else {
-            "تعذر حفظ الرابط. تأكد من صيغة M3U أو get.php وأن الاشتراك ليس مكرراً."
+            val alreadySaved = when (target) {
+                "channels" -> value in channelPlaylistUrls
+                "private" -> value in privatePlaylistUrls
+                else -> value in customPlaylistUrls
+            }
+            if (alreadySaved) {
+                "هذه القائمة محفوظة بالفعل. اخترها من قوائمك المحفوظة أو احذفها قبل إعادة إضافتها."
+            } else if (!isValidPlaylistUrl(value)) {
+                "الرابط غير صالح. يجب أن يكون M3U/M3U8 أو get.php يحتوي username وpassword."
+            } else {
+                "تعذر حفظ القائمة محلياً. تحقق من مساحة التخزين ثم أعد المحاولة."
+            }
         }
     }
 
