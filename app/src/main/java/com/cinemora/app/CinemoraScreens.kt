@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.layout.ContentScale
@@ -1664,9 +1665,6 @@ private fun matchesCinematicSection(entry: CatalogEntry, section: String): Boole
         "الغرب الأمريكي" -> includes(label, "western", "غرب أمريكي")
         "أفلام قصيرة" -> includes(label, "short film", "shorts", "قصير", "قصيرة")
         "فيلم نوار" -> includes(label, "film noir", "noir", "نوار")
-        "الأعمال الناضجة +18" ->
-            isConfirmed18Rating(entry.ageRating) &&
-                !isExplicitAdultMetadata(entry.title, entry.category)
         "Lesbian / Sapphic" ->
             includes(entry.title, "lesbian", "sapphic", "wlw", "queer women") ||
                 includes(entry.category, "lesbian", "sapphic", "wlw", "queer women") ||
@@ -1928,6 +1926,7 @@ fun CinemoraRoot() {
         mutableStateOf(deletedPrefs.readStringSet("keys"))
     }
     var pendingExport by remember { mutableStateOf("") }
+    var localImportTarget by remember { mutableStateOf("movies") }
     var exportMessage by rememberSaveable { mutableStateOf<String?>(null) }
 
     var streamUrl by rememberSaveable { mutableStateOf("") }
@@ -1966,6 +1965,66 @@ fun CinemoraRoot() {
                 exportMessage = if (saved) "تم تصدير ملف M3U بنجاح." else "تعذر حفظ ملف M3U."
             }
         }
+    }
+
+
+    val localPlaylistImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val target = localImportTarget
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val displayName = context.contentResolver.query(
+                            uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                        )?.use { cursor ->
+                            if (cursor.moveToFirst()) cursor.getString(0) else null
+                        } ?: "قائمة M3U"
+                        val raw = context.contentResolver.openInputStream(uri)
+                            ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                            ?: error("تعذر قراءة الملف.")
+                        require(raw.length <= 8 * 1024 * 1024) { "حجم القائمة أكبر من 8 ميغابايت." }
+                        require(raw.trimStart().removePrefix("\uFEFF").startsWith("#EXTM3U", true)) {
+                            "الملف ليس قائمة M3U صالحة."
+                        }
+                        val parsed = parseM3u(
+                            raw, "ملف محلي • $displayName",
+                            if (target == "channels") "قناة" else "فيلم",
+                            includeExplicit = target == "private"
+                        ).filter { entry ->
+                            entry.streamUrls.isNotEmpty() &&
+                                entry.streamUrls.none(::isBlockedArchiveUrl) &&
+                                (target == "private" || !isExplicitAdultMetadata(entry.title, entry.category))
+                        }
+                        require(parsed.isNotEmpty()) { "لم نعثر على عناصر وروابط صالحة داخل الملف." }
+                        parsed
+                    }
+                }
+                result.onSuccess { imported ->
+                    when (target) {
+                        "channels" -> channelCatalog = mergeCatalogEntries(channelCatalog, imported)
+                        "private" -> adultCatalog = mergeCatalogEntries(adultCatalog, imported)
+                        else -> catalog = mergeCatalogEntries(catalog, imported)
+                    }
+                    val saved = withContext(Dispatchers.IO) {
+                        runCatching { saveCatalogCache(context, catalog, channelCatalog, adultCatalog) }.isSuccess
+                    }
+                    catalogError = if (saved) {
+                        "تم استيراد ${imported.size} عنصراً من ملف M3U وحفظه محلياً."
+                    } else {
+                        "تمت قراءة القائمة، لكن تعذر حفظ المكتبة محلياً."
+                    }
+                }.onFailure { error ->
+                    catalogError = "تعذر استيراد ملف M3U: " + (error.message ?: "خطأ في الملف")
+                }
+            }
+        }
+    }
+
+    val importLocalPlaylist: (String) -> Unit = { target ->
+        localImportTarget = target
+        localPlaylistImportLauncher.launch(arrayOf("*/*"))
     }
 
     val loadCatalog: () -> Unit = {
@@ -2012,7 +2071,7 @@ fun CinemoraRoot() {
             val m3uEntries = successful.flatMap { it.second.getOrDefault(emptyList()) }
             val imdaRatings = withContext(Dispatchers.IO) { loadImdaM18Ratings(context) }
             val freshEntries = enrichWithImdaM18(
-                OPEN_FILM_CATALOG + VINTAGE_MATURE_CATALOG + loadResult.commonsItems +
+                OPEN_FILM_CATALOG + loadResult.commonsItems +
                     loadResult.peerTubeItems + m3uEntries,
                 imdaRatings
             )
@@ -2029,6 +2088,8 @@ fun CinemoraRoot() {
             )
                 .filter { entry ->
                     entry.streamUrls.isNotEmpty() &&
+                        entry.category != VINTAGE_MATURE_CATEGORY &&
+                        entry.category != "الأعمال الناضجة +18" &&
                         !isExplicitAdultMetadata(entry.title, entry.category)
                 }
                 .filterNot { deletionKey(it) in deletedCatalogKeys }
@@ -2153,7 +2214,10 @@ fun CinemoraRoot() {
     LaunchedEffect(Unit) {
         val cached = withContext(Dispatchers.IO) { readCatalogCache(context) }
         if (cached != null) {
-            catalog = cached.movies.filterNot { deletionKey(it) in deletedCatalogKeys }
+            catalog = cached.movies.filterNot {
+                deletionKey(it) in deletedCatalogKeys || it.category == VINTAGE_MATURE_CATEGORY ||
+                    it.category == "الأعمال الناضجة +18"
+            }
             channelCatalog = cached.channels.filterNot { deletionKey(it) in deletedCatalogKeys }
             adultCatalog = cached.mature.filterNot { deletionKey(it) in deletedCatalogKeys }
             newCatalogItems = catalog.filter { catalogKey(it) in newCatalogKeys }
@@ -2229,6 +2293,7 @@ fun CinemoraRoot() {
             onAddPlaylist = addPlaylist,
             onAddChannelPlaylist = addChannelPlaylist,
             onAddPrivatePlaylist = addAdultPlaylist,
+            onImportLocalPlaylist = importLocalPlaylist,
             onRemovePlaylist = removePlaylist,
             onRemoveChannelPlaylist = removeChannelPlaylist,
             onRemovePrivatePlaylist = removeAdultPlaylist,
@@ -3140,6 +3205,7 @@ private fun CinemoraHomeScreen(
     onAddPlaylist: (String) -> Boolean,
     onAddChannelPlaylist: (String) -> Boolean,
     onAddPrivatePlaylist: (String) -> Boolean,
+    onImportLocalPlaylist: (String) -> Unit,
     onRemovePlaylist: (String) -> Unit,
     onRemoveChannelPlaylist: (String) -> Unit,
     onRemovePrivatePlaylist: (String) -> Unit,
@@ -3376,6 +3442,7 @@ private fun CinemoraHomeScreen(
                 onAddPlaylist = onAddPlaylist,
                 onAddChannelPlaylist = onAddChannelPlaylist,
                 onAddPrivatePlaylist = onAddPrivatePlaylist,
+            onImportLocalPlaylist = onImportLocalPlaylist,
                 onRemovePlaylist = onRemovePlaylist,
                 onRemoveChannelPlaylist = onRemoveChannelPlaylist,
                 onRemovePrivatePlaylist = onRemovePrivatePlaylist,
@@ -3421,7 +3488,7 @@ private fun CinemoraHomeScreen(
                 }
                 NavigationBarItem(
                     selected = moreMenuExpanded || selectedShelf in
-                        listOf("القنوات", "إدارة M3U", "Vintage 18+", "القائمة الجديدة", "القسم الخاص", "مكتبتي"),
+                        listOf("القنوات", "إدارة M3U", "القائمة الجديدة", "القسم الخاص", "مكتبتي"),
                     onClick = { moreMenuExpanded = true },
                     icon = {
                         Box {
@@ -3434,8 +3501,7 @@ private fun CinemoraHomeScreen(
                                     "مكتبتي" to "مكتبتي",
                                     "التلفزيون" to "القنوات",
                                     "إدارة قوائم M3U" to "إدارة M3U",
-                                    "Vintage" to "Vintage 18+",
-                                    "وصل حديثاً" to "القائمة الجديدة"
+                                                "وصل حديثاً" to "القائمة الجديدة"
                                 ).forEach { (label, destination) ->
                                     DropdownMenuItem(
                                         text = { Text(label) },
@@ -3539,6 +3605,7 @@ private fun CatalogSection(
     onAddPlaylist: (String) -> Boolean,
     onAddChannelPlaylist: (String) -> Boolean,
     onAddPrivatePlaylist: (String) -> Boolean,
+    onImportLocalPlaylist: (String) -> Unit,
     onRemovePlaylist: (String) -> Unit,
     onRemoveChannelPlaylist: (String) -> Unit,
     onRemovePrivatePlaylist: (String) -> Unit,
@@ -3576,6 +3643,10 @@ private fun CatalogSection(
         return
     }
 
+    LaunchedEffect(selectedShelf) {
+        if (selectedShelf == "Vintage 18+") onShelfSelected("المكتبة")
+    }
+
     LaunchedEffect(privateShelfUnlocked) {
         // A restored tab selection must never reopen the private shelf without its PIN.
         if (!privateShelfUnlocked && selectedShelf == "القسم الخاص") {
@@ -3603,7 +3674,7 @@ private fun CatalogSection(
             categoryFilter = "كل التصنيفات"
             statusFilter = "كل الحالات"
             typeFilter = when (selectedShelf) {
-                "الأفلام", "Vintage 18+" -> "أفلام"
+                "الأفلام" -> "أفلام"
                 "المسلسلات" -> "مسلسلات"
                 "القنوات" -> "قنوات"
                 else -> "الكل"
@@ -3620,7 +3691,6 @@ private fun CatalogSection(
             it.contentType == "فيلم" && !matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY)
         }
         "المسلسلات" -> items.filter { it.contentType == "مسلسل" }
-        "Vintage 18+" -> items.filter { matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY) }
         "القنوات" -> channels
         "القسم الخاص" -> if (privateShelfUnlocked) privateItems else emptyList()
         else -> items.filterNot { matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY) }
@@ -3672,7 +3742,6 @@ private fun CatalogSection(
     }.distinct().sorted()
     val categories = remember(shelfItems, selectedShelf) {
         when (selectedShelf) {
-            "Vintage 18+" -> vintageEras
             "القسم الخاص" -> shelfItems.map { it.category }
                 .filter { it.isNotBlank() && it != "متنوع" }
                 .distinct().sorted()
@@ -3698,7 +3767,6 @@ private fun CatalogSection(
             (typeFilter == "قنوات" && item.contentType == "قناة") ||
             (typeFilter == "مكتبات" && item.contentType == "مكتبة")
         val categoryOk = categoryFilter == "كل التصنيفات" || when {
-            selectedShelf == "Vintage 18+" -> vintageEraLabel(item.year) == categoryFilter
             selectedShelf == "القسم الخاص" -> item.category == categoryFilter
             categoryFilter in cinematicSections && item.contentType == "فيلم" ->
                 matchesCinematicSection(item, categoryFilter)
@@ -3906,7 +3974,7 @@ private fun CatalogSection(
                                 yearFilter = "كل السنوات"
                                 statusFilter = "كل الحالات"
                                 typeFilter = when (selectedShelf) {
-                                    "الأفلام", "Vintage 18+" -> "أفلام"
+                                    "الأفلام" -> "أفلام"
                                     "المسلسلات" -> "مسلسلات"
                                     "القنوات" -> "قنوات"
                                     else -> "الكل"
@@ -3990,6 +4058,12 @@ private fun CatalogSection(
                     if (playlistMessage != null) {
                         Text(playlistMessage.orEmpty(), color = Gold, fontSize = 11.sp, lineHeight = 17.sp)
                     }
+                    OutlinedButton(
+                        onClick = { onImportLocalPlaylist("movies"); playlistMessage = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Border),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
+                    ) { Text("اختيار ملف M3U من الهاتف") }
                     Text(
                         "القوائم الإضافية المحفوظة: " + customPlaylistCount +
                             " • أضف فقط قوائم تملك حق استخدامها أو يصرّح مصدرها بإعادة تشغيلها.",
@@ -4043,6 +4117,12 @@ private fun CatalogSection(
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
                     ) { Text("حفظ قائمة القنوات") }
+                    OutlinedButton(
+                        onClick = { onImportLocalPlaylist("channels"); playlistMessage = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Border),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
+                    ) { Text("استيراد ملف قنوات M3U من الهاتف") }
                     Text("قوائم القنوات المحفوظة: " + channelPlaylistCount,
                         color = Muted, fontSize = 10.sp)
                     SavedPlaylistsPanel(
@@ -4102,6 +4182,12 @@ private fun CatalogSection(
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
                     ) { Text("حفظ القائمة الخاصة") }
+                    OutlinedButton(
+                        onClick = { onImportLocalPlaylist("private"); playlistMessage = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Border),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
+                    ) { Text("استيراد ملف M3U للقسم الخاص") }
                     Text("قوائمك الخاصة المحفوظة: " + privatePlaylistCount,
                         color = Muted, fontSize = 10.sp)
                     SavedPlaylistsPanel(
@@ -4177,7 +4263,6 @@ private fun CatalogSection(
                 when (selectedShelf) {
                     "القنوات" -> "لا توجد قنوات في هذا التبويب بعد. حدّث قائمة IPTV أو أضف قائمة قنوات خاصة بك."
                     "القسم الخاص" -> "القسم الخاص فارغ. أضف قائمة M3U تملك حق استخدامها ثم حدّث المصادر."
-                    "Vintage 18+" -> "لا توجد عناوين Vintage في هذه المكتبة حالياً. لا نضيف إلى هذا القسم إلا عملاً يحمل تصنيفاً عمرياً محلياً موثقاً ومصدراً مسجلاً."
                     else -> "حمّل المصادر لعرض الأعمال المتاحة."
                 },
                 color = Muted, fontSize = 12.sp
@@ -4219,16 +4304,11 @@ private fun CatalogSection(
                 Text(
                     if (selectedShelf == "القائمة الجديدة" && newItems.isEmpty())
                         "لا توجد إضافات جديدة الآن. أضف قائمة مرخّصة أو حدّث المصادر."
-                    else if (selectedShelf == "Vintage 18+")
-                        "لا توجد عناوين Vintage مطابقة للفلاتر الحالية. يعرض هذا القسم فقط الأعمال ذات التصنيف العمري المحلي الموثق والمصدر المسجل."
-                    else if (categoryFilter == "الأعمال الناضجة +18")
-                        "لم نعثر بعد على عناوين لها رابط تشغيل في المكتبة ومطابقة مؤكدة مع تصنيف M18 أو 18+. سيبقى هذا القسم منفصلاً ولن نملأه بعناوين أو روابط غير متحققة."
                     else "لا توجد نتائج تطابق البحث أو التصنيفات وحالة التشغيل.",
                     color = Muted, fontSize = 13.sp
                 )
             } else {
                 Text(
-                    if (categoryFilter == "الأعمال الناضجة +18") "الأعمال الناضجة المصنّفة M18 / 18+"
                     else "الأفلام المتاحة",
                     color = Ivory, fontSize = 16.sp, fontWeight = FontWeight.Bold
                 )
