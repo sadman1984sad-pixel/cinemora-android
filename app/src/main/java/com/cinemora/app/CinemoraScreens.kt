@@ -147,14 +147,25 @@ private data class StalkerPortalSubscription(
     val macAddress: String,
     val serialNumber: String = "",
     val deviceId: String = "",
-    val signature: String = ""
+    val signature: String = "",
+    val username: String = "",
+    val password: String = "",
+    val serverUrl: String = "",
+    val epgUrl: String = "",
+    val expirationDate: String = "",
+    val advertisedChannelCount: Int? = null,
+    val sourceLabel: String = "إضافة يدوية"
 )
 
 private fun StalkerPortalSubscription.toJsonString(): String =
     org.json.JSONObject().put("id", id).put("name", name)
         .put("portalUrl", portalUrl).put("macAddress", macAddress)
         .put("serialNumber", serialNumber).put("deviceId", deviceId)
-        .put("signature", signature).toString()
+        .put("signature", signature).put("username", username)
+        .put("password", password).put("serverUrl", serverUrl)
+        .put("epgUrl", epgUrl).put("expirationDate", expirationDate)
+        .put("advertisedChannelCount", advertisedChannelCount)
+        .put("sourceLabel", sourceLabel).toString()
 
 private fun parseStalkerPortalSubscription(raw: String): StalkerPortalSubscription? =
     runCatching {
@@ -166,7 +177,15 @@ private fun parseStalkerPortalSubscription(raw: String): StalkerPortalSubscripti
             macAddress = json.getString("macAddress"),
             serialNumber = json.optString("serialNumber"),
             deviceId = json.optString("deviceId"),
-            signature = json.optString("signature")
+            signature = json.optString("signature"),
+            username = json.optString("username"),
+            password = json.optString("password"),
+            serverUrl = json.optString("serverUrl"),
+            epgUrl = json.optString("epgUrl"),
+            expirationDate = json.optString("expirationDate"),
+            advertisedChannelCount = if (json.has("advertisedChannelCount") &&
+                !json.isNull("advertisedChannelCount")) json.optInt("advertisedChannelCount") else null,
+            sourceLabel = json.optString("sourceLabel", "إضافة يدوية")
         )
     }.getOrNull()
 
@@ -1496,6 +1515,21 @@ private fun mergeChannelEntries(vararg groups: List<CatalogEntry>): List<Catalog
 }
 
 
+private data class ParsedMagSubscription(
+    val portalUrl: String,
+    val macAddress: String,
+    val username: String = "",
+    val password: String = "",
+    val serverUrl: String = "",
+    val epgUrl: String = "",
+    val expirationDate: String = "",
+    val advertisedChannelCount: Int? = null,
+    val serialNumber: String = "",
+    val deviceId: String = "",
+    val signature: String = "",
+    val name: String = ""
+)
+
 private data class SmartSubscriptionPaste(
     val urls: List<String>,
     val playlistUrls: List<String>,
@@ -1506,7 +1540,8 @@ private data class SmartSubscriptionPaste(
     val username: String?,
     val password: String?,
     val epgUrl: String?,
-    val unrecognizedUrls: List<String>
+    val unrecognizedUrls: List<String>,
+    val magSubscriptions: List<ParsedMagSubscription>
 )
 
 private fun parseSmartSubscriptionPaste(raw: String): SmartSubscriptionPaste {
@@ -1578,17 +1613,63 @@ private fun parseSmartSubscriptionPaste(raw: String): SmartSubscriptionPaste {
     val auxiliaryUrls = listOfNotNull(serverUrl, portalUrl, epgUrl).toSet()
     val unrecognized = urls.filter { it !in playlistUrls && it !in auxiliaryUrls }
 
+    // Each MAG MAC is a separate subscription, including when several use the same portal.
+    val macPattern = Regex(
+        "(?im)^\\s*(?:mac(?:\\s*addr(?:ess)?)?|عنوان\\s*mac)\\s*[:=]\\s*([0-9A-F]{2}(?:[:-][0-9A-F]{2}){5})\\b",
+        RegexOption.IGNORE_CASE
+    )
+    val macMatches = macPattern.findAll(raw).toList()
+    val portalPattern = Regex(
+        "(?im)^\\s*(?:(?:your\\s+)?mag\\s+)?portal(?:\\s+url)?\\s*[:=]\\s*(https?://[^\\s<>\\\"']+)"
+    )
+    val portalMatches = portalPattern.findAll(raw).toList()
+    fun labelled(block: String, pattern: String): String =
+        Regex(pattern, RegexOption.IGNORE_CASE or RegexOption.MULTILINE)
+            .find(block)?.groupValues?.getOrNull(1)?.trim()
+            ?.trimEnd('.', ',', ';', ':', ')', ']', '،', '؛').orEmpty()
+    val magSubscriptions = macMatches.mapIndexedNotNull { index, match ->
+        val normalizedMac = normalizeMacAddress(match.groupValues[1]) ?: return@mapIndexedNotNull null
+        val nextMacStart = macMatches.getOrNull(index + 1)?.range?.first ?: raw.length
+        val block = raw.substring(match.range.last + 1, nextMacStart)
+        val portalBeforeMac = portalMatches.lastOrNull { it.range.first < match.range.first }
+            ?.groupValues?.getOrNull(1)?.trim()
+            ?.trimEnd('.', ',', ';', ':', ')', ']', '،', '؛').orEmpty()
+        val portalInBlock = labelled(block,
+            "^\\s*(?:(?:your\\s+)?mag\\s+)?portal(?:\\s+url)?\\s*[:=]\\s*(https?://[^\\s<>\\\"']+)")
+        val resolvedPortal = (portalInBlock.ifBlank { portalBeforeMac }).takeIf(::isValidStalkerPortal)
+            ?: return@mapIndexedNotNull null
+        val accountUser = labelled(block, "^\\s*(?:your\\s+)?username\\s*[:=]\\s*([^\\s]+)")
+            .ifBlank { username.orEmpty() }
+        val accountPassword = labelled(block, "^\\s*(?:your\\s+)?password\\s*[:=]\\s*([^\\s]+)")
+            .ifBlank { password.orEmpty() }
+        val accountServer = labelled(block,
+            "^\\s*(?:your\\s+)?(?:server\\s+)?url\\s*[:=]\\s*(https?://[^\\s<>\\\"']+)")
+            .ifBlank { serverUrl.orEmpty() }
+        val expiry = labelled(block,
+            "^\\s*(?:exp(?:iration)?(?:\\s*date)?|expiry|valid\\s+until|expires?|تاريخ\\s*الانتهاء|تاريخ\\s*الصلاحية)\\s*[:=]?\\s*([^\\r\\n]+)")
+        val channelCount = labelled(block,
+            "^\\s*(?:channels?(?:\\s*count)?|number\\s+of\\s+channels|عدد\\s*القنوات)\\s*[:=#-]?\\s*(\\d{1,6})").toIntOrNull()
+        val accountEpg = labelled(block,
+            "^\\s*(?:epg(?:\\s+url)?|xmltv(?:\\s+url)?)\\s*[:=]\\s*(https?://[^\\s<>\\\"']+)")
+            .ifBlank { epgUrl.orEmpty() }
+        val serial = labelled(block, "^\\s*(?:serial(?:\\s+number)?|sn)\\s*[:=]\\s*([^\\s]+)")
+        val device = labelled(block, "^\\s*(?:device\\s*id|device_id)\\s*[:=]\\s*([^\\s]+)")
+        val signatureValue = labelled(block, "^\\s*(?:signature|device\\s*signature)\\s*[:=]\\s*([^\\s]+)")
+        ParsedMagSubscription(
+            portalUrl = resolvedPortal, macAddress = normalizedMac,
+            username = accountUser, password = accountPassword, serverUrl = accountServer,
+            epgUrl = accountEpg, expirationDate = expiry, advertisedChannelCount = channelCount,
+            serialNumber = serial, deviceId = device, signature = signatureValue,
+            name = "MAG • " + (index + 1)
+        )
+    }.distinctBy { it.portalUrl.trimEnd('/') + "|" + it.macAddress }
     return SmartSubscriptionPaste(
-        urls = urls,
-        playlistUrls = playlistUrls,
-        portalUrl = portalUrl,
-        macAddress = macAddress,
-        hasPortalLabel = portalUrl != null,
-        serverUrl = serverUrl,
-        username = username,
-        password = password,
-        epgUrl = epgUrl,
-        unrecognizedUrls = unrecognized
+        urls = urls, playlistUrls = playlistUrls,
+        portalUrl = magSubscriptions.firstOrNull()?.portalUrl ?: portalUrl,
+        macAddress = magSubscriptions.firstOrNull()?.macAddress ?: macAddress,
+        hasPortalLabel = portalUrl != null || magSubscriptions.isNotEmpty(),
+        serverUrl = serverUrl, username = username, password = password, epgUrl = epgUrl,
+        unrecognizedUrls = unrecognized, magSubscriptions = magSubscriptions
     )
 }
 
