@@ -106,7 +106,8 @@ private fun extractSupportedProviderPage(rawUrl: String?): String? {
         host == "primevideo.com" || host.endsWith(".primevideo.com") ||
         host == "sbs.com.au" || host.endsWith(".sbs.com.au") ||
         host == "justwatch.com" || host.endsWith(".justwatch.com")
-    val pageLike = path.isBlank() || listOf(
+    val peerTubeWatchPage = path.startsWith("/w/") || path.contains("/videos/watch/")
+    val pageLike = path.isBlank() || peerTubeWatchPage || listOf(
         "/watch", "/movie", "/film", "/video", "/title", "/play",
         "/details", "/on-demand", "/watch-films", "/watch-short-films"
     ).any(path::contains)
