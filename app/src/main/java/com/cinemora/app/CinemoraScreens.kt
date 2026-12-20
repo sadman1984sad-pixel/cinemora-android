@@ -191,14 +191,23 @@ private fun normalizeMacAddress(raw: String): String? {
     return normalized.takeIf { Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$").matches(it) }
 }
 
-private fun stalkerApiUrl(portal: StalkerPortalSubscription): String {
+private fun stalkerApiCandidates(portal: StalkerPortalSubscription): List<String> {
     val base = portal.portalUrl.trim().trimEnd('/')
     require(isValidStalkerPortal(base)) { "عنوان بوابة MAG غير صالح." }
     val uri = Uri.parse(base)
     val path = uri.path.orEmpty().trimEnd('/')
     require(path.split('/').none { it == ".." }) { "مسار البوابة غير صالح." }
-    return if (path.endsWith("/server/load.php", true)) base
-        else base + "/server/load.php"
+    if (path.endsWith("/server/load.php", true) || path.endsWith("/portal.php", true)) {
+        return listOf(base)
+    }
+    val origin = "${uri.scheme}://${uri.encodedAuthority}"
+    return linkedSetOf(
+        "$base/server/load.php",
+        "$origin/stalker_portal/server/load.php",
+        "$origin/server/load.php",
+        "$origin/c/server/load.php",
+        "$origin/portal.php"
+    ).toList()
 }
 
 private fun stalkerRequest(
@@ -206,9 +215,10 @@ private fun stalkerRequest(
     type: String,
     action: String,
     token: String? = null,
-    extra: Map<String, String> = emptyMap()
+    extra: Map<String, String> = emptyMap(),
+    apiUrl: String = stalkerApiCandidates(portal).first()
 ): org.json.JSONObject {
-    val builder = Uri.parse(stalkerApiUrl(portal)).buildUpon()
+    val builder = Uri.parse(apiUrl).buildUpon()
         .appendQueryParameter("type", type)
         .appendQueryParameter("action", action)
         .appendQueryParameter("JsHttpRequest", "1-xml")
@@ -223,6 +233,7 @@ private fun stalkerRequest(
             "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG254 stbapp ver: 2 rev: 250 Safari/533.3"
         )
         setRequestProperty("X-User-Agent", "Model: MAG254; Link: Ethernet")
+        setRequestProperty("Referer", portal.portalUrl.trimEnd('/') + "/c/")
         setRequestProperty(
             "Cookie",
             "mac=${portal.macAddress}; stb_lang=en; timezone=UTC"
@@ -273,24 +284,37 @@ private fun stalkerDataArray(root: org.json.JSONObject): org.json.JSONArray? {
     return null
 }
 
-private fun stalkerHandshake(portal: StalkerPortalSubscription): String {
-    val response = stalkerRequest(portal, "stb", "handshake")
-    val payload = stalkerPayloadObject(response)
-    val token = payload.optString("token", response.optString("token")).trim()
-    require(token.isNotBlank()) {
-        "لم تُصدر بوابة MAG رمز جلسة. قد لا يكون MAC مسجلاً أو أن المزود لا يدعم واجهة Stalker القياسية."
+private data class StalkerPortalSession(val apiUrl: String, val token: String)
+
+private fun stalkerHandshake(portal: StalkerPortalSubscription): StalkerPortalSession {
+    var lastError: Throwable? = null
+    stalkerApiCandidates(portal).forEach { endpoint ->
+        val result = runCatching {
+            val response = stalkerRequest(portal, "stb", "handshake", apiUrl = endpoint)
+            val payload = stalkerPayloadObject(response)
+            val token = payload.optString("token", response.optString("token")).trim()
+            require(token.isNotBlank()) { "لم تُصدر هذه الواجهة رمز جلسة." }
+            StalkerPortalSession(endpoint, token)
+        }
+        if (result.isSuccess) return result.getOrThrow()
+        lastError = result.exceptionOrNull()
     }
-    return token
+    throw IllegalStateException(
+        "تعذر إنشاء جلسة MAG. تحقق من مسار portal وفعالية MAC لدى المزود. " +
+            (lastError?.message ?: "")
+    )
 }
 
 private fun fetchStalkerPortalChannels(
     portal: StalkerPortalSubscription
 ): List<CatalogEntry> {
-    val token = stalkerHandshake(portal)
+    val session = stalkerHandshake(portal)
+    val token = session.token
+    val apiUrl = session.apiUrl
     // A valid session and profile check distinguishes an authorized MAG portal from a normal web page.
-    stalkerRequest(portal, "stb", "get_profile", token)
+    stalkerRequest(portal, "stb", "get_profile", token, apiUrl = apiUrl)
     val genresResponse = runCatching {
-        stalkerRequest(portal, "itv", "get_genres", token)
+        stalkerRequest(portal, "itv", "get_genres", token, apiUrl = apiUrl)
     }.getOrNull()
     val genres = mutableMapOf<String, String>()
     stalkerDataArray(genresResponse ?: org.json.JSONObject())?.let { array ->
@@ -303,11 +327,14 @@ private fun fetchStalkerPortalChannels(
     }
 
     val allChannelsResponse = runCatching {
-        stalkerRequest(portal, "itv", "get_all_channels", token)
+        stalkerRequest(portal, "itv", "get_all_channels", token, apiUrl = apiUrl)
     }.getOrNull()
     val channelArray = stalkerDataArray(allChannelsResponse ?: org.json.JSONObject())
         ?: stalkerDataArray(
-            stalkerRequest(portal, "itv", "get_ordered_list", token, mapOf("genre" to "0", "p" to "1"))
+            stalkerRequest(
+                portal, "itv", "get_ordered_list", token,
+                mapOf("genre" to "0", "p" to "1"), apiUrl
+            )
         )
         ?: error("تم الاتصال ببوابة MAG لكن لم تُرجع قائمة قنوات مفهومة.")
 
@@ -361,13 +388,14 @@ private fun resolveStalkerPlaybackUrl(context: Context, marker: String): Stalker
     }
     val portal = readStalkerPortals(context).firstOrNull { it.id == subscriptionId }
         ?: error("اشتراك MAG غير موجود. أعد إضافة البوابة من قسم التلفزيون.")
-    val token = stalkerHandshake(portal)
+    val session = stalkerHandshake(portal)
     val response = stalkerRequest(
         portal,
         "itv",
         "create_link",
-        token,
-        mapOf("cmd" to command, "series" to "", "forced_storage" to "", "disable_ad" to "0")
+        session.token,
+        mapOf("cmd" to command, "series" to "", "forced_storage" to "", "disable_ad" to "0"),
+        session.apiUrl
     )
     val payload = stalkerPayloadObject(response)
     val raw = sequenceOf(
