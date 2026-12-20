@@ -210,6 +210,13 @@ private fun stalkerApiCandidates(portal: StalkerPortalSubscription): List<String
     ).toList()
 }
 
+private fun stalkerReferer(portal: StalkerPortalSubscription): String {
+    val uri = Uri.parse(portal.portalUrl)
+    val path = uri.path.orEmpty().trimEnd('/')
+    val base = portal.portalUrl.trimEnd('/')
+    return if (path.endsWith("/c", true)) "$base/" else "$base/c/"
+}
+
 private fun stalkerRequest(
     portal: StalkerPortalSubscription,
     type: String,
@@ -221,7 +228,14 @@ private fun stalkerRequest(
     val builder = Uri.parse(apiUrl).buildUpon()
         .appendQueryParameter("type", type)
         .appendQueryParameter("action", action)
+        .appendQueryParameter("mac", portal.macAddress)
         .appendQueryParameter("JsHttpRequest", "1-xml")
+    if (portal.serialNumber.isNotBlank()) builder.appendQueryParameter("sn", portal.serialNumber)
+    if (portal.deviceId.isNotBlank()) {
+        builder.appendQueryParameter("device_id", portal.deviceId)
+        builder.appendQueryParameter("device_id2", portal.deviceId)
+    }
+    if (portal.signature.isNotBlank()) builder.appendQueryParameter("signature", portal.signature)
     extra.forEach { (key, value) -> builder.appendQueryParameter(key, value) }
     val connection = (URL(builder.build().toString()).openConnection() as HttpURLConnection).apply {
         connectTimeout = 12000
@@ -233,7 +247,7 @@ private fun stalkerRequest(
             "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG254 stbapp ver: 2 rev: 250 Safari/533.3"
         )
         setRequestProperty("X-User-Agent", "Model: MAG254; Link: Ethernet")
-        setRequestProperty("Referer", portal.portalUrl.trimEnd('/') + "/c/")
+        setRequestProperty("Referer", stalkerReferer(portal))
         setRequestProperty(
             "Cookie",
             "mac=${portal.macAddress}; stb_lang=en; timezone=UTC"
