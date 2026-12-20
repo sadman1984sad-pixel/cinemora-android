@@ -1471,6 +1471,42 @@ private fun isValidPlaylistUrl(raw: String): Boolean {
         (regularM3u || xtreamGetPhp) && !isBlockedArchiveUrl(value)
 }
 
+private data class SmartSubscriptionPaste(
+    val urls: List<String>,
+    val playlistUrls: List<String>,
+    val portalUrl: String?,
+    val macAddress: String?,
+    val hasPortalLabel: Boolean,
+    val unrecognizedUrls: List<String>
+)
+
+private fun parseSmartSubscriptionPaste(raw: String): SmartSubscriptionPaste {
+    val urls = Regex("https?://[^\\s<>\\\"'\\x60]+", RegexOption.IGNORE_CASE)
+        .findAll(raw)
+        .map { it.value.trim().trimEnd('.', ',', ';', ':', ')', ']', '،', '؛') }
+        .filter { it.isNotBlank() }
+        .distinct()
+        .toList()
+    val portalMatch = Regex(
+        "(?im)^\\s*(?:portal(?:\\s*url)?|بوابة)\\s*[:=]\\s*(https?://[^\\s]+)"
+    ).find(raw)
+    val portalUrl = portalMatch?.groupValues?.getOrNull(1)
+        ?.trim()?.trimEnd('.', ',', ';', ')', ']', '،', '؛')
+    val macAddress = Regex(
+        "(?im)^\\s*(?:mac(?:\\s*addr(?:ess)?)?|عنوان\\s*mac)\\s*[:=]\\s*([0-9A-F]{2}(?:[:-][0-9A-F]{2}){5})\\b"
+    ).find(raw)?.groupValues?.getOrNull(1)
+    val playlistUrls = urls.filter { it != portalUrl && isValidPlaylistUrl(it) }
+    val unrecognized = urls.filter { it != portalUrl && !isValidPlaylistUrl(it) }
+    return SmartSubscriptionPaste(
+        urls = urls,
+        playlistUrls = playlistUrls,
+        portalUrl = portalUrl,
+        macAddress = macAddress,
+        hasPortalLabel = portalMatch != null,
+        unrecognizedUrls = unrecognized
+    )
+}
+
 private fun isBlockedArchiveUrl(value: String): Boolean {
     val host = runCatching { Uri.parse(value).host.orEmpty().lowercase(Locale.ROOT) }.getOrDefault("")
     val blockedDomain = "archive." + "org"
@@ -2484,16 +2520,20 @@ fun CinemoraRoot() {
             true
         }
     }
-    val addChannelPlaylist: (String) -> Boolean = { raw ->
-        val value = raw.trim()
-        if (!isValidPlaylistUrl(value) || channelPlaylistUrls.contains(value)) {
-            false
-        } else {
-            val updated = (channelPlaylistUrls + value).distinct()
+    val addChannelPlaylists: (List<String>) -> Int = { rawValues ->
+        val candidates = rawValues.map { it.trim() }
+            .filter(::isValidPlaylistUrl)
+            .distinct()
+        val fresh = candidates.filterNot { it in channelPlaylistUrls }
+        if (fresh.isNotEmpty()) {
+            val updated = (channelPlaylistUrls + fresh).distinct()
             channelPlaylistUrls = updated
             channelPrefs.writePlaylistUrls("urls", updated)
-            true
         }
+        fresh.size
+    }
+    val addChannelPlaylist: (String) -> Boolean = { raw ->
+        addChannelPlaylists(listOf(raw)) > 0
     }
     val addAdultPlaylist: (String) -> Boolean = { raw ->
         val value = raw.trim()
@@ -2679,6 +2719,7 @@ fun CinemoraRoot() {
             onLoadCatalog = loadCatalog,
             onAddPlaylist = addPlaylist,
             onAddChannelPlaylist = addChannelPlaylist,
+            onAddChannelPlaylists = addChannelPlaylists,
             onAddPrivatePlaylist = addAdultPlaylist,
             onImportLocalPlaylist = importLocalPlaylist,
             onRemovePlaylist = removePlaylist,
@@ -3614,6 +3655,7 @@ private fun CinemoraHomeScreen(
     onLoadCatalog: () -> Unit,
     onAddPlaylist: (String) -> Boolean,
     onAddChannelPlaylist: (String) -> Boolean,
+    onAddChannelPlaylists: (List<String>) -> Int,
     onAddPrivatePlaylist: (String) -> Boolean,
     onImportLocalPlaylist: (String) -> Unit,
     onRemovePlaylist: (String) -> Unit,
@@ -3854,6 +3896,7 @@ private fun CinemoraHomeScreen(
                 onLoad = onLoadCatalog,
                 onAddPlaylist = onAddPlaylist,
                 onAddChannelPlaylist = onAddChannelPlaylist,
+                onAddChannelPlaylists = onAddChannelPlaylists,
                 onAddPrivatePlaylist = onAddPrivatePlaylist,
                 onImportLocalPlaylist = onImportLocalPlaylist,
                 onRemovePlaylist = onRemovePlaylist,
@@ -4020,6 +4063,7 @@ private fun CatalogSection(
     onLoad: () -> Unit,
     onAddPlaylist: (String) -> Boolean,
     onAddChannelPlaylist: (String) -> Boolean,
+    onAddChannelPlaylists: (List<String>) -> Int,
     onAddPrivatePlaylist: (String) -> Boolean,
     onImportLocalPlaylist: (String) -> Unit,
     onRemovePlaylist: (String) -> Unit,
@@ -4046,6 +4090,10 @@ private fun CatalogSection(
     var showHttpWarning by remember { mutableStateOf(false) }
     var pendingHttpUrl by remember { mutableStateOf<String?>(null) }
     var pendingHttpTarget by remember { mutableStateOf<String?>(null) }
+    var pendingSmartImport by remember { mutableStateOf<SmartSubscriptionPaste?>(null) }
+    var smartImportText by remember { mutableStateOf("") }
+    var smartImportStatus by remember { mutableStateOf<String?>(null) }
+    var lastAutoImportFingerprint by remember { mutableStateOf("") }
     var xtreamServer by remember { mutableStateOf("") }
     var xtreamUsername by remember { mutableStateOf("") }
     var xtreamPassword by remember { mutableStateOf("") }
@@ -4104,11 +4152,73 @@ private fun CatalogSection(
         }
     }
 
+    fun saveSmartImport(parsed: SmartSubscriptionPaste) {
+        val addedPlaylists = onAddChannelPlaylists(parsed.playlistUrls)
+        val portalAdded = if (
+            !parsed.portalUrl.isNullOrBlank() &&
+            !parsed.macAddress.isNullOrBlank() &&
+            isValidStalkerPortal(parsed.portalUrl)
+        ) {
+            val normalizedMac = normalizeMacAddress(parsed.macAddress)
+            if (normalizedMac != null) {
+                val hostName = Uri.parse(parsed.portalUrl).host.orEmpty()
+                onAddStalkerPortal(hostName, parsed.portalUrl, normalizedMac, "", "", "")
+            } else false
+        } else false
+
+        val summary = buildList {
+            if (addedPlaylists > 0) add("تم حفظ $addedPlaylists قائمة M3U/Xtream مشفّرة")
+            if (portalAdded) add("تم حفظ بوابة MAG وبدأ التحقق منها")
+            if (addedPlaylists == 0 && !portalAdded) add("لم تُضف اشتراكات جديدة؛ الروابط مكررة أو غير صالحة")
+        }.joinToString(" • ")
+        smartImportStatus = "$summary. اضغط «تحديث المصادر» لجلب القنوات."
+        if (addedPlaylists > 0 || portalAdded) smartImportText = ""
+    }
+
+    LaunchedEffect(smartImportText, selectedShelf) {
+        if (selectedShelf != "القنوات" || smartImportText.isBlank()) return@LaunchedEffect
+        kotlinx.coroutines.delay(1000)
+        val parsed = parseSmartSubscriptionPaste(smartImportText)
+        if (parsed.hasPortalLabel && parsed.macAddress.isNullOrBlank()) {
+            smartImportStatus = "تم التعرف على بوابة MAG؛ أضف سطر MAC Address لإكمال الاستيراد."
+            return@LaunchedEffect
+        }
+        val validMag = parsed.hasPortalLabel &&
+            !parsed.portalUrl.isNullOrBlank() &&
+            isValidStalkerPortal(parsed.portalUrl) &&
+            normalizeMacAddress(parsed.macAddress.orEmpty()) != null
+        val hasImportableItems = parsed.playlistUrls.isNotEmpty() || validMag
+        if (!hasImportableItems) return@LaunchedEffect
+        val allLinksRecognized = parsed.urls.isNotEmpty() &&
+            parsed.unrecognizedUrls.isEmpty() &&
+            parsed.urls.all { it == parsed.portalUrl || it in parsed.playlistUrls }
+        if (!allLinksRecognized) {
+            smartImportStatus = "بعض الروابط غير معروفة. الصق روابط M3U/get.php أو Portal مع MAC صحيح."
+            return@LaunchedEffect
+        }
+        val fingerprint = (
+            parsed.playlistUrls.sorted().joinToString("|") +
+                "|" + parsed.portalUrl.orEmpty() + "|" + parsed.macAddress.orEmpty()
+            ).hashCode().toString()
+        if (fingerprint == lastAutoImportFingerprint) return@LaunchedEffect
+        lastAutoImportFingerprint = fingerprint
+        val hasHttp = parsed.urls.any { it.startsWith("http://", true) }
+        if (hasHttp) {
+            pendingSmartImport = parsed
+            pendingHttpUrl = null
+            pendingHttpTarget = null
+            showHttpWarning = true
+        } else {
+            saveSmartImport(parsed)
+        }
+    }
+
     fun requestPlaylistValue(rawValue: String, target: String) {
         val value = rawValue.trim()
         if (!isValidPlaylistUrl(value)) {
             playlistMessage = "الرابط غير صالح. أدخل M3U/M3U8 أو رابط Xtream get.php يتضمن username وpassword."
         } else if (value.startsWith("http://", true)) {
+            pendingSmartImport = null
             pendingHttpUrl = value
             pendingHttpTarget = target
             showHttpWarning = true
@@ -4125,21 +4235,29 @@ private fun CatalogSection(
                 showHttpWarning = false
                 pendingHttpUrl = null
                 pendingHttpTarget = null
+                pendingSmartImport = null
+                smartImportStatus = "أُلغي استيراد روابط HTTP."
             },
             title = { Text("تنبيه أمني: اتصال HTTP غير مشفّر") },
             text = {
                 Text(
-                    "هذا الاشتراك يستخدم http://. اسم المستخدم وكلمة المرور ورابط البث قد تنتقل دون تشفير ويمكن اعتراضها على الشبكة. لا تتابع إلا مع مزوّد تثق به، والأفضل طلب رابط HTTPS."
+                    "تم اكتشاف رابط أو أكثر يستخدم http://. بيانات الدخول وروابط البث قد تنتقل دون تشفير ويمكن اعتراضها على الشبكة. تابع فقط مع مزوّد تثق به، واطلب HTTPS متى توفر."
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val value = pendingHttpUrl
-                    val target = pendingHttpTarget
-                    if (value != null && target != null) finishPlaylistAdd(value, target)
+                    val batch = pendingSmartImport
+                    if (batch != null) {
+                        saveSmartImport(batch)
+                    } else {
+                        val value = pendingHttpUrl
+                        val target = pendingHttpTarget
+                        if (value != null && target != null) finishPlaylistAdd(value, target)
+                    }
                     showHttpWarning = false
                     pendingHttpUrl = null
                     pendingHttpTarget = null
+                    pendingSmartImport = null
                 }) { Text("متابعة على مسؤوليتي") }
             },
             dismissButton = {
@@ -4621,6 +4739,36 @@ private fun CatalogSection(
                     Text(
                         "أضف اشتراكك المصرّح به عبر M3U/M3U8 أو رابط Xtream get.php. ستظهر القنوات والتصنيفات بعد تحديث المصادر؛ وجود القناة لا يثبت أن بثها يعمل.",
                         color = Muted, fontSize = 11.sp, lineHeight = 17.sp
+                    )
+                    Text("المستورد الذكي • الصق عدة اشتراكات دفعة واحدة", color = Gold,
+                        fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = smartImportText,
+                        onValueChange = {
+                            smartImportText = it
+                            smartImportStatus = if (it.isBlank()) null else "جارٍ التعرّف التلقائي على الروابط…"
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 3,
+                        maxLines = 6,
+                        label = { Text("روابط M3U / Xtream أو Portal + MAC") },
+                        placeholder = {
+                            Text("الصق رابطاً واحداً أو عدة روابط في أسطر متتالية.\nلـ MAG استخدم: Portal: https://… ثم MAC Addr: XX:XX:XX:XX:XX:XX")
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Ivory, unfocusedTextColor = Ivory,
+                            focusedBorderColor = Gold, unfocusedBorderColor = Border,
+                            focusedLabelColor = Gold, cursorColor = Gold
+                        ),
+                        shape = RoundedCornerShape(13.dp)
+                    )
+                    if (smartImportStatus != null) {
+                        Text(smartImportStatus.orEmpty(), color = Gold, fontSize = 10.sp, lineHeight = 15.sp)
+                    }
+                    Text(
+                        "يتم الحفظ تلقائياً بعد اكتمال اللصق. تُشفّر الروابط محلياً، ويظهر تأكيد قبل حفظ أي اتصال HTTP غير مشفّر.",
+                        color = Muted, fontSize = 10.sp, lineHeight = 15.sp
                     )
                     OutlinedTextField(
                         value = playlistUrl,
