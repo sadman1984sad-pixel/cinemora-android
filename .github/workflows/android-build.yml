@@ -108,7 +108,7 @@ jobs:
           emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -camera-back none"
           disable-animations: true
           script: |
-            set -euo pipefail
+            set -eu
             pkg=com.cinemora.app.standalone090
             activity=com.cinemora.app.MainActivity
             apk=app/build/outputs/apk/debug/app-debug.apk
