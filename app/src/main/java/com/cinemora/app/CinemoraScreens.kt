@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.util.AtomicFile
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
@@ -3350,6 +3351,15 @@ private fun CatalogSection(
             onShelfSelected("المكتبة")
             page = 0
         }
+    }
+
+    // Android system Back exits the protected shelf to the library, never the app home.
+    BackHandler(enabled = selectedShelf == "القسم الخاص" && privateShelfUnlocked) {
+        onPrivateShelfAccessChanged(false)
+        onShelfSelected("المكتبة")
+        page = 0
+        enteredPrivatePin = ""
+        privatePinError = null
     }
 
     var lastFilterShelf by rememberSaveable { mutableStateOf(selectedShelf) }
