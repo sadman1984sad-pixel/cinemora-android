@@ -2890,7 +2890,9 @@ private fun isOpenPeerTubeLicense(label: String): Boolean {
     val value = label.lowercase(Locale.ROOT)
     return value.contains("creative commons") ||
         value.contains("attribution") ||
-        value.contains("public domain")
+        value.contains("public domain") ||
+        value.contains("cc-by") ||
+        value.contains("cc0")
 }
 
 private fun formatDiscoveryDuration(seconds: Int): String {
@@ -2916,6 +2918,7 @@ private fun searchSepiaPeerTubeFilms(rawQuery: String): List<DeepScoutResult> {
         .appendQueryParameter("count", "12")
         .appendQueryParameter("sort", "-match")
         .appendQueryParameter("nsfw", "false")
+        .appendQueryParameter("isLive", "false")
         .build().toString()
     val videos = deepScoutJson(searchUrl).optJSONArray("data") ?: return emptyList()
     val results = mutableListOf<DeepScoutResult>()
@@ -2939,13 +2942,16 @@ private fun searchSepiaPeerTubeFilms(rawQuery: String): List<DeepScoutResult> {
             add("الترخيص المعلن: $licenseLabel")
             add("فيديو طويل من شبكة PeerTube؛ لم يُختبر التشغيل حتى الآن.")
         }.joinToString(" • ")
+        val thumbnailUrl = video.optJSONArray("thumbnails")
+            ?.optJSONObject(0)?.optString("fileUrl").orEmpty()
+            .takeIf { safePublicHttpsUrl(it) }
         val entry = if (openLicense) CatalogEntry(
             title = title,
             category = "أفلام وفيديوهات طويلة مفتوحة",
             contentType = "فيلم طويل",
             language = video.optJSONObject("language")?.optString("label"),
             year = video.optString("publishedAt").take(4).takeIf { it.matches(Regex("""\d{4}""")) },
-            logoUrl = null,
+            logoUrl = thumbnailUrl,
             streamUrls = listOf(pageUrl),
             source = "SepiaSearch / PeerTube • الترخيص المعلن: $licenseLabel",
             license = null,
