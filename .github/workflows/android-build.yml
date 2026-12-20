@@ -108,43 +108,56 @@ jobs:
           emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -camera-back none"
           disable-animations: true
           script: |
-            set -eu
+            set -euo pipefail
             pkg=com.cinemora.app.standalone090
-            echo "Installing CINEMORA 0.9.1..."
+            activity=com.cinemora.app.MainActivity
+            apk=app/build/outputs/apk/debug/app-debug.apk
+
+            echo "Installing CINEMORA 0.9.2 ($pkg)..."
             adb wait-for-device
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            test -s "$apk"
+            adb install -r "$apk"
+            adb shell pm path "$pkg"
             adb logcat -c
-            adb shell am force-stop "$pkg" || true
-            adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
-            sleep 15
-            if ! adb shell pidof com.cinemora.app.standalone090 >/dev/null 2>&1; then
-              echo "CINEMORA failed on first launch."
-              adb logcat -d -t 2500 -s AndroidRuntime:E
-              exit 1
-            fi
-            if ! adb shell dumpsys activity activities | grep -q "com.cinemora.app.standalone090"; then
-              echo "CINEMORA activity is not in the foreground after first launch."
-              adb logcat -d -t 2500 -s AndroidRuntime:E
-              exit 1
-            fi
+
+            launch_and_verify() {
+              label="$1"
+              echo "Launching $label..."
+              adb shell am force-stop "$pkg" || true
+              launch_output="$(adb shell am start -W -n "$pkg/$activity" 2>&1)" || {
+                echo "$launch_output"
+                adb logcat -d -t 2500 -s AndroidRuntime:E
+                return 1
+              }
+              echo "$launch_output"
+              echo "$launch_output" | grep -q "Status: ok"
+              for attempt in $(seq 1 30); do
+                if adb shell pidof "$pkg" >/dev/null 2>&1; then
+                  break
+                fi
+                sleep 1
+              done
+              if ! adb shell pidof "$pkg" >/dev/null 2>&1; then
+                echo "CINEMORA process did not remain alive after $label."
+                adb logcat -d -t 2500 -s AndroidRuntime:E
+                return 1
+              fi
+              if ! adb shell dumpsys activity activities | grep -F "$pkg/$activity" >/dev/null; then
+                echo "CINEMORA launcher activity is not visible after $label."
+                adb shell dumpsys activity activities | tail -n 100
+                adb logcat -d -t 2500 -s AndroidRuntime:E
+                return 1
+              fi
+              if adb logcat -d -t 2500 -s AndroidRuntime:E | grep -E "FATAL EXCEPTION.*com\\.cinemora|Process:[ ]com\\.cinemora" >/dev/null; then
+                echo "Fatal CINEMORA exception detected after $label."
+                adb logcat -d -t 2500 -s AndroidRuntime:E
+                return 1
+              fi
+            }
+
+            launch_and_verify "first launch"
             adb shell am force-stop "$pkg"
             sleep 2
-            adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
-            sleep 15
-            if ! adb shell pidof "$pkg" >/dev/null 2>&1; then
-              echo "CINEMORA process exited after cold relaunch."
-              adb logcat -d -t 2500 -s AndroidRuntime:E
-              exit 1
-            fi
-            if ! adb shell dumpsys activity activities | grep -q "$pkg"; then
-              echo "CINEMORA activity is not in the foreground after relaunch."
-              adb logcat -d -t 2500 -s AndroidRuntime:E
-              exit 1
-            fi
-            if adb logcat -d -t 2500 -s AndroidRuntime:E | grep -E "FATAL EXCEPTION.*com\\.cinemora|Process:[ ]com\\.cinemora" >/dev/null; then
-              echo "Fatal CINEMORA exception detected."
-              adb logcat -d -t 2500 -s AndroidRuntime:E
-              exit 1
-            fi
-            echo "CINEMORA cold relaunch and foreground activity smoke test passed."
+            launch_and_verify "cold relaunch"
+            echo "CINEMORA 0.9.2 first-launch and cold-relaunch smoke tests passed."
 
