@@ -92,7 +92,11 @@ jobs:
           exit 1
 
       - name: Launch smoke test on Android emulator
-        timeout-minutes: 12
+        timeout-minutes: 18
+        env:
+          # Hosted Linux runners may not expose KVM. Explicitly allow the emulator's
+          # software CPU fallback instead of failing immediately with "-accel off".
+          ANDROID_I_WANT_MY_TCG: "yes"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
@@ -100,8 +104,8 @@ jobs:
           arch: x86_64
           profile: pixel_2
           force-avd-creation: true
-          emulator-boot-timeout: 300
-          emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none"
+          emulator-boot-timeout: 600
+          emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -camera-back none"
           disable-animations: true
           script: |
             set -eu
