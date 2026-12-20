@@ -9,6 +9,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.layout.ContentScale
@@ -54,6 +57,11 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import java.util.Locale
 
 private val Ink = Color(0xFF070B12)
@@ -70,6 +78,66 @@ private fun SharedPreferences.readStringSet(key: String): Set<String> =
 
 private fun SharedPreferences.readString(key: String): String =
     runCatching { getString(key, "").orEmpty() }.getOrDefault("")
+
+private const val PLAYLIST_SECRET_PREFIX = "cinemora:v1:"
+private const val PLAYLIST_KEY_ALIAS = "cinemora_playlist_urls_v1"
+
+private fun playlistEncryptionKey(): SecretKey {
+    val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    (keyStore.getKey(PLAYLIST_KEY_ALIAS, null) as? SecretKey)?.let { return it }
+    val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+    generator.init(
+        KeyGenParameterSpec.Builder(
+            PLAYLIST_KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true)
+            .build()
+    )
+    return generator.generateKey()
+}
+
+private fun encryptPlaylistUrl(value: String): String {
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.ENCRYPT_MODE, playlistEncryptionKey())
+    val payload = cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+    return PLAYLIST_SECRET_PREFIX + Base64.encodeToString(payload, Base64.NO_WRAP)
+}
+
+private fun decryptPlaylistUrl(value: String): String {
+    require(value.startsWith(PLAYLIST_SECRET_PREFIX))
+    val packed = Base64.decode(value.removePrefix(PLAYLIST_SECRET_PREFIX), Base64.NO_WRAP)
+    require(packed.size > 12) { "بيانات الاشتراك المحفوظة غير مكتملة." }
+    val iv = packed.copyOfRange(0, 12)
+    val payload = packed.copyOfRange(12, packed.size)
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.DECRYPT_MODE, playlistEncryptionKey(), GCMParameterSpec(128, iv))
+    return String(cipher.doFinal(payload), Charsets.UTF_8)
+}
+
+private fun SharedPreferences.readPlaylistUrls(key: String): List<String> {
+    val stored = readStringSet(key)
+    val decoded = stored.mapNotNull { item ->
+        if (item.startsWith(PLAYLIST_SECRET_PREFIX)) {
+            runCatching { decryptPlaylistUrl(item) }.getOrNull()
+        } else item
+    }.distinct()
+    if (stored.any { !it.startsWith(PLAYLIST_SECRET_PREFIX) }) {
+        runCatching {
+            edit().putStringSet(key, decoded.map(::encryptPlaylistUrl).toSet()).apply()
+        }
+    }
+    return decoded
+}
+
+private fun SharedPreferences.writePlaylistUrls(key: String, values: List<String>) {
+    edit().putStringSet(key, values.distinct().map(::encryptPlaylistUrl).toSet()).apply()
+}
+
+private fun readSavedPlaylistUrls(context: Context, preferencesName: String): List<String> =
+    context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE).readPlaylistUrls("urls")
 
 private fun SharedPreferences.readLong(key: String): Long =
     runCatching { getLong(key, 0L) }.getOrDefault(0L)
@@ -1204,11 +1272,17 @@ private fun digestPin(pin: String): String =
 
 private fun isValidPlaylistUrl(raw: String): Boolean {
     val value = raw.trim()
-    val uri = runCatching { Uri.parse(value) }.getOrNull()
-    val path = uri?.path.orEmpty().lowercase(Locale.ROOT)
-    return uri != null && uri.scheme == "https" && !uri.host.isNullOrBlank() &&
-        (path.endsWith(".m3u") || path.endsWith(".m3u8")) &&
-        !isBlockedArchiveUrl(value)
+    val uri = runCatching { Uri.parse(value) }.getOrNull() ?: return false
+    val scheme = uri.scheme?.lowercase(Locale.ROOT)
+    val path = uri.path.orEmpty().lowercase(Locale.ROOT)
+    val queryNames = uri.queryParameterNames.map { it.lowercase(Locale.ROOT) }.toSet()
+    val regularM3u = path.endsWith(".m3u") || path.endsWith(".m3u8")
+    val xtreamGetPhp = path.endsWith("/get.php") &&
+        "username" in queryNames && "password" in queryNames &&
+        !uri.getQueryParameter("username").isNullOrBlank() &&
+        !uri.getQueryParameter("password").isNullOrBlank()
+    return scheme in setOf("https", "http") && !uri.host.isNullOrBlank() &&
+        (regularM3u || xtreamGetPhp) && !isBlockedArchiveUrl(value)
 }
 
 private fun isBlockedArchiveUrl(value: String): Boolean {
@@ -1788,14 +1862,25 @@ private fun fetchPlaylistEntries(
         val response = connection.responseCode
         if (response !in 200..299) error("HTTP " + response)
         connection.inputStream.bufferedReader(Charsets.UTF_8).use { input ->
-            parseM3u(
-                input.readText(),
+            val playlistText = input.readText()
+            require(playlistText.length <= 32 * 1024 * 1024) {
+                "حجم قائمة IPTV أكبر من الحد المسموح."
+            }
+            require(playlistText.trimStart().removePrefix("\uFEFF").startsWith("#EXTM3U", true)) {
+                "استجابة الخادم ليست قائمة M3U. تحقق من بيانات الاشتراك أو رابط get.php."
+            }
+            val entries = parseM3u(
+                playlistText,
                 source.name,
                 source.defaultType,
                 includeExplicit,
                 source.categoryOverride,
                 source.allowLicensedArchive
             )
+            require(entries.isNotEmpty()) {
+                "لم تُرجع القائمة أي قنوات أو عناصر قابلة للاستيراد. تحقق من صلاحية الاشتراك."
+            }
+            entries
         }
     } finally {
         connection.disconnect()
@@ -1814,12 +1899,9 @@ class CinemoraCatalogRefreshWorker(
         val deletedKeys = context.getSharedPreferences("cinemora-deleted-catalog", Context.MODE_PRIVATE)
             .readStringSet("keys")
 
-        val customUrls = context.getSharedPreferences("cinemora-custom-playlists", Context.MODE_PRIVATE)
-            .readStringSet("urls").toList()
-        val channelUrls = context.getSharedPreferences("cinemora-channel-playlists", Context.MODE_PRIVATE)
-            .readStringSet("urls").toList()
-        val matureUrls = context.getSharedPreferences("cinemora-private-playlists", Context.MODE_PRIVATE)
-            .readStringSet("urls").toList()
+        val customUrls = readSavedPlaylistUrls(context, "cinemora-custom-playlists")
+        val channelUrls = readSavedPlaylistUrls(context, "cinemora-channel-playlists")
+        val matureUrls = readSavedPlaylistUrls(context, "cinemora-private-playlists")
 
         val customSources = customUrls.distinct().mapIndexed { index, url ->
             val type = if (includes(url, "series", "shows", "مسلسلات")) "مسلسل" else "فيلم"
@@ -1907,13 +1989,13 @@ fun CinemoraRoot() {
         }
     }
     var customPlaylistUrls by remember(playlistPrefs) {
-        mutableStateOf(playlistPrefs.readStringSet("urls").toList())
+        mutableStateOf(playlistPrefs.readPlaylistUrls("urls"))
     }
     var channelPlaylistUrls by remember(channelPrefs) {
-        mutableStateOf(channelPrefs.readStringSet("urls").toList())
+        mutableStateOf(channelPrefs.readPlaylistUrls("urls"))
     }
     var adultPlaylistUrls by remember(adultPrefs) {
-        mutableStateOf(adultPrefs.readStringSet("urls").toList())
+        mutableStateOf(adultPrefs.readPlaylistUrls("urls"))
     }
     var adultPinHash by remember(privacyPrefs) {
         mutableStateOf(privacyPrefs.readString("pin_hash"))
@@ -2164,7 +2246,7 @@ fun CinemoraRoot() {
         } else {
             val updated = (customPlaylistUrls + value).distinct()
             customPlaylistUrls = updated
-            playlistPrefs.edit().putStringSet("urls", updated.toMutableSet()).apply()
+            playlistPrefs.writePlaylistUrls("urls", updated)
             true
         }
     }
@@ -2175,7 +2257,7 @@ fun CinemoraRoot() {
         } else {
             val updated = (channelPlaylistUrls + value).distinct()
             channelPlaylistUrls = updated
-            channelPrefs.edit().putStringSet("urls", updated.toMutableSet()).apply()
+            channelPrefs.writePlaylistUrls("urls", updated)
             true
         }
     }
@@ -2186,26 +2268,26 @@ fun CinemoraRoot() {
         } else {
             val updated = (adultPlaylistUrls + value).distinct()
             adultPlaylistUrls = updated
-            adultPrefs.edit().putStringSet("urls", updated.toMutableSet()).apply()
+            adultPrefs.writePlaylistUrls("urls", updated)
             true
         }
     }
     val removePlaylist: (String) -> Unit = { value ->
         val updated = customPlaylistUrls.filterNot { it == value }
         customPlaylistUrls = updated
-        playlistPrefs.edit().putStringSet("urls", updated.toSet()).apply()
+        playlistPrefs.writePlaylistUrls("urls", updated)
         loadCatalog()
     }
     val removeChannelPlaylist: (String) -> Unit = { value ->
         val updated = channelPlaylistUrls.filterNot { it == value }
         channelPlaylistUrls = updated
-        channelPrefs.edit().putStringSet("urls", updated.toSet()).apply()
+        channelPrefs.writePlaylistUrls("urls", updated)
         loadCatalog()
     }
     val removeAdultPlaylist: (String) -> Unit = { value ->
         val updated = adultPlaylistUrls.filterNot { it == value }
         adultPlaylistUrls = updated
-        adultPrefs.edit().putStringSet("urls", updated.toSet()).apply()
+        adultPrefs.writePlaylistUrls("urls", updated)
         loadCatalog()
     }
     val setAdultPin: (String) -> Unit = { pin ->
@@ -3627,8 +3709,76 @@ private fun CatalogSection(
     var countryFilter by rememberSaveable { mutableStateOf("كل الدول") }
     var yearFilter by rememberSaveable { mutableStateOf("كل السنوات") }
     var page by rememberSaveable { mutableIntStateOf(0) }
-    var playlistUrl by rememberSaveable { mutableStateOf("") }
+    // Subscription URLs can contain credentials. Keep the edit field transient; saved values are encrypted.
+    var playlistUrl by remember { mutableStateOf("") }
     var playlistMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    var showHttpWarning by remember { mutableStateOf(false) }
+    var pendingHttpUrl by remember { mutableStateOf<String?>(null) }
+    var pendingHttpTarget by remember { mutableStateOf<String?>(null) }
+
+    fun finishPlaylistAdd(value: String, target: String) {
+        val added = when (target) {
+            "channels" -> onAddChannelPlaylist(value)
+            "private" -> onAddPrivatePlaylist(value)
+            else -> onAddPlaylist(value)
+        }
+        playlistMessage = if (added) {
+            playlistUrl = ""
+            when (target) {
+                "channels" -> "تم حفظ اشتراك IPTV. اضغط تحديث المصادر لتحميل القنوات."
+                "private" -> "تم حفظ القائمة الخاصة."
+                else -> "تم حفظ قائمة M3U. اضغط تحديث المكتبة لتحميل عناصرها."
+            }
+        } else {
+            "تعذر حفظ الرابط. تأكد من صيغة M3U أو get.php وأن الاشتراك ليس مكرراً."
+        }
+    }
+
+    fun requestPlaylistAdd(target: String) {
+        val value = playlistUrl.trim()
+        if (!isValidPlaylistUrl(value)) {
+            playlistMessage = "الرابط غير صالح. أدخل M3U/M3U8 أو رابط Xtream get.php يتضمن username وpassword."
+        } else if (value.startsWith("http://", true)) {
+            pendingHttpUrl = value
+            pendingHttpTarget = target
+            showHttpWarning = true
+        } else {
+            finishPlaylistAdd(value, target)
+        }
+    }
+
+    if (showHttpWarning) {
+        AlertDialog(
+            onDismissRequest = {
+                showHttpWarning = false
+                pendingHttpUrl = null
+                pendingHttpTarget = null
+            },
+            title = { Text("تنبيه أمني: اتصال HTTP غير مشفّر") },
+            text = {
+                Text(
+                    "هذا الاشتراك يستخدم http://. اسم المستخدم وكلمة المرور ورابط البث قد تنتقل دون تشفير ويمكن اعتراضها على الشبكة. لا تتابع إلا مع مزوّد تثق به، والأفضل طلب رابط HTTPS."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val value = pendingHttpUrl
+                    val target = pendingHttpTarget
+                    if (value != null && target != null) finishPlaylistAdd(value, target)
+                    showHttpWarning = false
+                    pendingHttpUrl = null
+                    pendingHttpTarget = null
+                }) { Text("متابعة على مسؤوليتي") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showHttpWarning = false
+                    pendingHttpUrl = null
+                    pendingHttpTarget = null
+                }) { Text("إلغاء") }
+            }
+        )
+    }
     var categoryMenuExpanded by remember { mutableStateOf(false) }
     var countryMenuExpanded by remember { mutableStateOf(false) }
     var statusMenuExpanded by remember { mutableStateOf(false) }
@@ -3722,10 +3872,6 @@ private fun CatalogSection(
         "أفلام قصيرة",
         "فيلم نوار"
     )
-    val vintageEras = remember(shelfItems, selectedShelf) {
-        emptyList()
-        else shelfItems.mapNotNull { vintageEraLabel(it.year) }.distinct().sorted()
-    }
     val seriesSections = listOf(
         "دراما تلفزيونية",
         "كوميديا تلفزيونية",
@@ -4025,7 +4171,7 @@ private fun CatalogSection(
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text("إدارة قوائم M3U للأفلام", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Text(
-                        "أضف قوائم الأفلام واحذفها أو حدّثها هنا. تبقى هذه الأدوات منفصلة عن تصفح الأفلام والعناوين الجديدة.",
+                        "أضف قوائم M3U أو روابط اشتراك get.php من مزوّد تملك حق استخدامه. تُشفّر الروابط المحفوظة على الجهاز.",
                         color = Muted, fontSize = 11.sp, lineHeight = 17.sp
                     )
                     OutlinedTextField(
@@ -4033,8 +4179,8 @@ private fun CatalogSection(
                         onValueChange = { playlistUrl = it; playlistMessage = null },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        label = { Text("رابط قائمة M3U / M3U8") },
-                        placeholder = { Text("https://example.com/list.m3u") },
+                        label = { Text("رابط M3U أو Xtream get.php") },
+                        placeholder = { Text("https://server:port/get.php?username=…&password=…&type=m3u") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Ivory, unfocusedTextColor = Ivory,
@@ -4045,13 +4191,7 @@ private fun CatalogSection(
                     )
                     Button(
                         onClick = {
-                            val added = onAddPlaylist(playlistUrl)
-                            playlistMessage = if (added) {
-                                playlistUrl = ""
-                                "تم حفظ القائمة. اضغط تحديث المكتبة لتحميل عناوينها."
-                            } else {
-                                "تعذر حفظ الرابط. استخدم رابط HTTPS ينتهي بـ .m3u أو .m3u8، وتجنب المصادر المحظورة أو المكررة."
-                            }
+                            requestPlaylistAdd("movies")
                         },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
@@ -4089,7 +4229,7 @@ private fun CatalogSection(
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text("تلفزيون سينيمورا", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Text(
-                        "مصدر IPTV عام يتجدد يومياً من iptv-org، مع قوائم إضافية تختارها أنت. وجود القناة لا يعني أن بثها يعمل؛ اختبرها من المشغّل.",
+                        "أضف اشتراكك المصرّح به عبر M3U/M3U8 أو رابط Xtream get.php. ستظهر القنوات والتصنيفات بعد تحديث المصادر؛ وجود القناة لا يثبت أن بثها يعمل.",
                         color = Muted, fontSize = 11.sp, lineHeight = 17.sp
                     )
                     OutlinedTextField(
@@ -4097,8 +4237,8 @@ private fun CatalogSection(
                         onValueChange = { playlistUrl = it; playlistMessage = null },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        label = { Text("إضافة رابط قنوات M3U / M3U8") },
-                        placeholder = { Text("https://example.com/channels.m3u") },
+                        label = { Text("رابط اشتراك IPTV (M3U أو Xtream get.php)") },
+                        placeholder = { Text("https://server:port/get.php?username=…&password=…&type=m3u") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Ivory, unfocusedTextColor = Ivory,
@@ -4109,11 +4249,7 @@ private fun CatalogSection(
                     )
                     Button(
                         onClick = {
-                            val added = onAddChannelPlaylist(playlistUrl)
-                            playlistMessage = if (added) {
-                                playlistUrl = ""
-                                "حُفظت قائمة القنوات. اضغط تحديث المصادر لتحميلها."
-                            } else "الرابط غير صالح أو مكرر. استخدم HTTPS ورابط M3U/M3U8."
+                            requestPlaylistAdd("channels")
                         },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
@@ -4125,8 +4261,11 @@ private fun CatalogSection(
                         border = androidx.compose.foundation.BorderStroke(1.dp, Border),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
                     ) { Text("استيراد ملف قنوات M3U من الهاتف") }
-                    Text("قوائم القنوات المحفوظة: " + channelPlaylistCount,
-                        color = Muted, fontSize = 10.sp)
+                    Text(
+                        "الاشتراكات الإضافية: " + channelPlaylistCount +
+                            " • الروابط المحفوظة مشفّرة محلياً. روابط HTTP تتطلب موافقتك لأنها غير آمنة.",
+                        color = Muted, fontSize = 10.sp, lineHeight = 16.sp
+                    )
                     SavedPlaylistsPanel(
                         title = "إدارة قوائم القنوات المضافة",
                         urls = channelPlaylistUrls,
@@ -4311,7 +4450,7 @@ private fun CatalogSection(
                 )
             } else {
                 Text(
-                    else "الأفلام المتاحة",
+                    "الأفلام المتاحة",
                     color = Ivory, fontSize = 16.sp, fontWeight = FontWeight.Bold
                 )
                 pageItems.chunked(2).forEach { pair ->
