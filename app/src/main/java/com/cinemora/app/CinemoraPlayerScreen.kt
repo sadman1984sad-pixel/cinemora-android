@@ -105,7 +105,8 @@ private fun extractSupportedProviderPage(rawUrl: String?): String? {
         host == "hoopladigital.com" || host.endsWith(".hoopladigital.com") ||
         host == "primevideo.com" || host.endsWith(".primevideo.com") ||
         host == "sbs.com.au" || host.endsWith(".sbs.com.au") ||
-        host == "justwatch.com" || host.endsWith(".justwatch.com")
+        host == "justwatch.com" || host.endsWith(".justwatch.com") ||
+        host == "therokuchannel.roku.com" || host.endsWith(".therokuchannel.roku.com")
     val peerTubeWatchPage = path.startsWith("/w/") || path.contains("/videos/watch/")
     val pageLike = path.isBlank() || peerTubeWatchPage || listOf(
         "/watch", "/movie", "/film", "/video", "/title", "/play",
@@ -117,6 +118,7 @@ private fun providerDisplayName(rawUrl: String?): String {
     val host = runCatching { Uri.parse(rawUrl.orEmpty()).host.orEmpty().lowercase(Locale.ROOT) }
         .getOrDefault("")
     return when {
+        host == "therokuchannel.roku.com" -> "The Roku Channel"
         host == "rtve.es" || host.endsWith(".rtve.es") -> "RTVE Play"
         host == "watch.plex.tv" -> "Plex"
         host == "flickermagazine.art" || host.endsWith(".flickermagazine.art") -> "Flicker"
