@@ -4136,6 +4136,7 @@ private fun CatalogSection(
     exportMessage: String?,
     onPlay: (CatalogEntry) -> Unit
 ) {
+    val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
     var filtersExpanded by rememberSaveable { mutableStateOf(false) }
     var typeFilter by rememberSaveable { mutableStateOf("الكل") }
