@@ -1987,9 +1987,8 @@ class CinemoraCatalogRefreshWorker(
 @Composable
 fun CinemoraRoot() {
     val context = LocalContext.current
-    // Hydrate the saved library synchronously before the first screen composition.
-    // Network refresh is deliberately started later and must never gate initial display.
-    val startupCatalogCache = remember(context) { readCatalogCache(context) }
+    // Never parse the potentially large catalog JSON on the main thread.
+    // The disk cache is restored asynchronously below, after Compose can draw the home screen.
     val statusPrefs = remember(context) {
         context.getSharedPreferences("cinemora-playback-status", Context.MODE_PRIVATE)
     }
@@ -2046,15 +2045,9 @@ fun CinemoraRoot() {
     var resolvingCatalogItem by remember { mutableStateOf(false) }
     var showPlayer by rememberSaveable { mutableStateOf(false) }
     var validationMessage by rememberSaveable { mutableStateOf<String?>(null) }
-    var catalog by remember(context) {
-        mutableStateOf(startupCatalogCache?.movies.orEmpty())
-    }
-    var channelCatalog by remember(context) {
-        mutableStateOf(startupCatalogCache?.channels.orEmpty())
-    }
-    var adultCatalog by remember(context) {
-        mutableStateOf(startupCatalogCache?.mature.orEmpty())
-    }
+    var catalog by remember(context) { mutableStateOf(emptyList<CatalogEntry>()) }
+    var channelCatalog by remember(context) { mutableStateOf(emptyList<CatalogEntry>()) }
+    var adultCatalog by remember(context) { mutableStateOf(emptyList<CatalogEntry>()) }
     var loading by remember { mutableStateOf(false) }
     var catalogError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -2257,7 +2250,9 @@ fun CinemoraRoot() {
         }
         // WorkManager is a background convenience; its initialization must not
         // prevent the already-cached library screen from opening.
-        runCatching { scheduleCatalogRefresh(context) }
+        withContext(Dispatchers.IO) {
+            runCatching { scheduleCatalogRefresh(context) }
+        }
         val lastRefresh = statusPrefs.readLong("last_catalog_refresh")
         val cacheMissing = cached == null || catalog.isEmpty()
         val refreshIsDue = System.currentTimeMillis() - lastRefresh >=
