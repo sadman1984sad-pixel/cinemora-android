@@ -42,26 +42,6 @@ jobs:
       - name: Install Android 36 SDK
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Preinstall Android emulator image with retries
-        shell: bash
-        run: |
-          set -euo pipefail
-          yes | sdkmanager --licenses > /dev/null || true
-          image="system-images;android-35;google_apis;x86_64"
-          for attempt in 1 2 3; do
-            echo "Installing emulator image (attempt ${attempt}/3)..."
-            if sdkmanager --install "$image" --channel=0; then
-              echo "Android emulator image is ready."
-              exit 0
-            fi
-            echo "SDK image download failed; removing partial files before retry."
-            rm -rf "$ANDROID_HOME/system-images/android-35/google_apis/x86_64"
-            rm -rf "$HOME/.android/cache"
-            sleep 5
-          done
-          echo "Unable to install the Android emulator image after three attempts."
-          exit 1
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -90,6 +70,26 @@ jobs:
           name: cinemora-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Preinstall Android emulator image with retries
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses > /dev/null || true
+          image="system-images;android-35;google_apis;x86_64"
+          for attempt in 1 2 3; do
+            echo "Installing emulator image (attempt ${attempt}/3)..."
+            if sdkmanager --install "$image" --channel=0; then
+              echo "Android emulator image is ready."
+              exit 0
+            fi
+            echo "SDK image download failed; removing partial files before retry."
+            rm -rf "$ANDROID_HOME/system-images/android-35/google_apis/x86_64"
+            rm -rf "$HOME/.android/cache"
+            sleep 5
+          done
+          echo "Unable to install the Android emulator image after three attempts."
+          exit 1
 
       - name: Launch smoke test on Android emulator
         timeout-minutes: 15
