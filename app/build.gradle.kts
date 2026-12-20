@@ -11,12 +11,12 @@ android {
         applicationId = "com.cinemora.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 29
-        versionName = "0.8.9"
+        versionCode = 30
+        versionName = "0.9.0"
     }
     buildTypes {
         getByName("debug") {
-            // Use a separate package ID for the standalone 0.8.8 preview; keep the installed app untouched.
+            // Keep the standalone package identity so 0.9.0 targets the same CINEMORA preview app.
             applicationIdSuffix = ".standalone089"
         }
     }
