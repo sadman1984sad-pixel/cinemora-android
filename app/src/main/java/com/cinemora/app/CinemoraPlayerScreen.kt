@@ -541,6 +541,9 @@ fun CinemoraPlayerScreen(
     title: String,
     sourceDiagnostic: String?,
     requestHeaders: Map<String, String> = emptyMap(),
+    channelPosition: Int? = null,
+    channelCount: Int = 0,
+    onChannelStep: (Int) -> Unit = {},
     onBack: () -> Unit,
     onPlaybackResult: (Boolean) -> Unit = {}
 ) {
@@ -1401,6 +1404,34 @@ fun CinemoraPlayerScreen(
                             color = Color(0xFF9AA8B8),
                             fontSize = 11.sp
                         )
+                        if (channelPosition != null && channelCount > 0) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(top = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { onChannelStep(-1) },
+                                    enabled = channelPosition > 0,
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 7.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC6A66F))
+                                ) { Text("القناة السابقة", fontSize = 11.sp) }
+                                Text(
+                                    "القناة ${channelPosition + 1} / $channelCount",
+                                    color = Color(0xFFEEF2F7),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                OutlinedButton(
+                                    onClick = { onChannelStep(1) },
+                                    enabled = channelPosition < channelCount - 1,
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 7.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC6A66F))
+                                ) { Text("القناة التالية", fontSize = 11.sp) }
+                            }
+                        }
                     }
                 }
 
