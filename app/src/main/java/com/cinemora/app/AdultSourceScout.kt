@@ -1,5 +1,6 @@
 package com.cinemora.app
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
@@ -46,7 +47,10 @@ import java.util.Locale
 private data class AdultSourceSpec(
     val name: String,
     val domain: String?,
-    val access: String
+    val access: String,
+    val category: String = "explicit",
+    val country: String? = null,
+    val parent: String? = null
 )
 
 private data class AdultSearchHit(
@@ -113,16 +117,16 @@ private val adultSourceCatalogue = listOf(
     AdultSourceSpec("Wicked", "wicked.com", "قد يتطلب اشتراكاً"),
     AdultSourceSpec("Digital Sin", "digitalsin.com", "قد يتطلب اشتراكاً"),
     AdultSourceSpec("Reality Kings", "realitykings.com", "قد يتطلب اشتراكاً"),
-    AdultSourceSpec("Tubi", "tubitv.com", "أفلام ومسلسلات ناضجة وفق التصنيف العمري؛ التوفر حسب البلد"),
-    AdultSourceSpec("Pluto TV", "pluto.tv", "قنوات وأعمال مصنفة للكبار؛ التوفر حسب البلد"),
-    AdultSourceSpec("Plex", "plex.tv", "أفلام وقنوات مجانية؛ التصنيف والتوفر حسب البلد"),
-    AdultSourceSpec("MUBI", "mubi.com", "سينما فنية وأعمال ذات تصنيفات عمرية"),
-    AdultSourceSpec("BFI Player", "player.bfi.org.uk", "أرشيف وسينما بريطانية؛ بعض الأعمال ذات تصنيف عمري"),
-    AdultSourceSpec("ARTE", "arte.tv", "سينما ووثائقيات وبرامج ناضجة"),
-    AdultSourceSpec("Vimeo", "vimeo.com", "أفلام مستقلة وأعمال منشورة من أصحابها"),
-    AdultSourceSpec("Dailymotion", "dailymotion.com", "مقاطع وأعمال عامة؛ يخضع المحتوى لسياسات المنصة"),
-    AdultSourceSpec("Kanopy", "kanopy.com", "سينما مستقلة وكلاسيكية؛ قد يتطلب اشتراك مكتبة"),
-    AdultSourceSpec("Hoopla", "hoopladigital.com", "أفلام ومكتبة رقمية؛ قد يتطلب حساب مكتبة")
+    AdultSourceSpec("Tubi", "tubitv.com", "أفلام ومسلسلات ناضجة وفق التصنيف العمري؛ التوفر حسب البلد", category = "mature"),
+    AdultSourceSpec("Pluto TV", "pluto.tv", "قنوات وأعمال مصنفة للكبار؛ التوفر حسب البلد", category = "mature"),
+    AdultSourceSpec("Plex", "plex.tv", "أفلام وقنوات مجانية؛ التصنيف والتوفر حسب البلد", category = "mature"),
+    AdultSourceSpec("MUBI", "mubi.com", "سينما فنية وأعمال ذات تصنيفات عمرية", category = "mature"),
+    AdultSourceSpec("BFI Player", "player.bfi.org.uk", "أرشيف وسينما بريطانية؛ بعض الأعمال ذات تصنيف عمري", category = "mature"),
+    AdultSourceSpec("ARTE", "arte.tv", "سينما ووثائقيات وبرامج ناضجة", category = "mature"),
+    AdultSourceSpec("Vimeo", "vimeo.com", "أفلام مستقلة وأعمال منشورة من أصحابها", category = "mature"),
+    AdultSourceSpec("Dailymotion", "dailymotion.com", "مقاطع وأعمال عامة؛ يخضع المحتوى لسياسات المنصة", category = "mature"),
+    AdultSourceSpec("Kanopy", "kanopy.com", "سينما مستقلة وكلاسيكية؛ قد يتطلب اشتراك مكتبة", category = "mature"),
+    AdultSourceSpec("Hoopla", "hoopladigital.com", "أفلام ومكتبة رقمية؛ قد يتطلب حساب مكتبة", category = "mature")
 )
 
 @Composable
@@ -134,10 +138,23 @@ internal fun AdultSourceScoutPanel(query: String) {
     var searchText by remember(query) { mutableStateOf(query) }
     var yearFrom by remember { mutableStateOf("1990") }
     var yearTo by remember { mutableStateOf("1999") }
+    var sourceCatalogue by remember { mutableStateOf(adultSourceCatalogue) }
+    var catalogueStatus by remember { mutableStateOf("الدليل الأساسي جاهز؛ جارٍ تحديث سجل المصادر المرجعي…") }
     var results by remember { mutableStateOf(emptyList<AdultSearchHit>()) }
     var searching by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var pendingOpen by remember { mutableStateOf<AdultSearchHit?>(null) }
+
+    LaunchedEffect(context) {
+        val remote = withContext(Dispatchers.IO) { loadAdultCensusSources(context) }
+        val merged = mergeAdultSources(adultSourceCatalogue, remote)
+        sourceCatalogue = merged
+        catalogueStatus = if (remote.isNotEmpty()) {
+            "تم تحديث الدليل: ${merged.size} نطاقاً مرجعياً، منها ${remote.size} من سجل Adult Web Census. التشغيل يحتاج تحققاً مستقلاً."
+        } else {
+            "تعذر تحديث الدليل عبر الشبكة؛ نستخدم النسخة المحلية المحفوظة (${merged.size} نطاقاً)."
+        }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Card(
@@ -192,7 +209,7 @@ internal fun AdultSourceScoutPanel(query: String) {
                         ) { Text("لا أريد عرض هذه الفئة") }
                     } else {
                         Text(
-                            "ابحث عن عنوان أو اسم فيلم/مقطع ضمن فهارس الويب العامة للمصادر المعروفة. تظهر العناوين والروابط فقط؛ لا يعرض CINEMORA معاينات صريحة داخل التطبيق.",
+                            "ابحث في دليل المصادر المرجعي ومصادر السينما الناضجة. تعرض CINEMORA بيانات وصفية وروابط المصدر فقط، ولا تتجاوز تسجيل الدخول أو الاشتراكات أو قيود العمر والمنطقة.",
                             color = Color(0xFFD8C5CA),
                             fontSize = 10.sp,
                             lineHeight = 15.sp
@@ -205,7 +222,8 @@ internal fun AdultSourceScoutPanel(query: String) {
                             label = { Text("عنوان الفيلم أو كلمات البحث") },
                             placeholder = { Text("اكتب عنواناً أو كلمات مفتاحية") }
                         )
-                        Text("فلتر سنة الإنتاج • افتراضياً 1990–1999",
+                        Text(catalogueStatus, color = Color(0xFFC9B5BB), fontSize = 9.sp, lineHeight = 14.sp)
+                        Text("فلتر سنة الإنتاج • نطاق قابل للتخصيص من 1888 إلى 2100",
                             color = Color(0xFFE0A0A8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(
@@ -241,7 +259,7 @@ internal fun AdultSourceScoutPanel(query: String) {
                                 scope.launch {
                                     try {
                                         results = withTimeout(35000L) {
-                                            searchAdultSourcePages(searchText.trim(), from, to)
+                                            searchAdultSourcePages(searchText.trim(), from, to, sourceCatalogue)
                                         }
                                         status = if (results.isEmpty()) {
                                             "لم تُعثر على نتائج عامة مفهرسة ضمن سنوات الإنتاج $from–$to. قد يمنع الموقع الفهرسة أو يتطلب الدخول."
@@ -304,7 +322,7 @@ internal fun AdultSourceScoutPanel(query: String) {
                         }
 
                         Text(
-                            "المصادر ضمن الدليل: ${adultSourceCatalogue.size}. المواقع التي لم يتم التحقق من نطاقها لا تدخل البحث. قد تتغير المواقع أو تتوقف، والنتيجة لا تثبت أن الفيديو متاح أو أن تشغيله يعمل.",
+                            "المصادر ضمن الدليل: ${sourceCatalogue.size}. وجود الموقع في السجل لا يثبت توفر مقطع أو نجاح تشغيله؛ حالة البث منفصلة عن فهرسة النطاق.",
                             color = Color(0xFFC9B5BB),
                             fontSize = 9.sp,
                             lineHeight = 14.sp
@@ -331,7 +349,7 @@ internal fun AdultSourceScoutPanel(query: String) {
                 TextButton(onClick = {
                     val chosen = pendingOpen
                     pendingOpen = null
-                    if (chosen != null && isApprovedAdultSourceUrl(chosen.url)) {
+                    if (chosen != null && isApprovedAdultSourceUrl(chosen.url, sourceCatalogue)) {
                         runCatching {
                             val view = Intent(Intent.ACTION_VIEW, Uri.parse(chosen.url))
                             context.startActivity(Intent.createChooser(view, "اختر المتصفح"))
@@ -353,7 +371,8 @@ internal fun AdultSourceScoutPanel(query: String) {
 private suspend fun searchAdultSourcePages(
     rawQuery: String,
     productionYearFrom: Int,
-    productionYearTo: Int
+    productionYearTo: Int,
+    catalogue: List<AdultSourceSpec>
 ): List<AdultSearchHit> = coroutineScope {
     val clean = rawQuery
         .replace(Regex("""[^\u0600-\u06FF\p{L}\p{N}\s'-]"""), " ")
@@ -362,8 +381,8 @@ private suspend fun searchAdultSourcePages(
         .take(90)
     if (clean.length < 2) return@coroutineScope emptyList()
 
-    val searchable = adultSourceCatalogue.filter { !it.domain.isNullOrBlank() }
-    val batches = searchable.chunked(6)
+    val searchable = catalogue.filter { !it.domain.isNullOrBlank() && it.category != "mature" }
+    val batches = searchable.chunked(50)
     batches.map { batch ->
         async(Dispatchers.IO) { fetchAdultSourceBatch(clean, batch, productionYearFrom, productionYearTo) }
     }.awaitAll().flatten()
@@ -506,13 +525,119 @@ private fun isSpecificAdultContentUrl(rawUrl: String): Boolean {
     if (segments.size == 1 && segments.first() in generic) return false
     return segments.size >= 2 || segments.first() !in generic
 }
-private fun isApprovedAdultSourceUrl(rawUrl: String): Boolean {
+private fun isApprovedAdultSourceUrl(rawUrl: String, catalogue: List<AdultSourceSpec> = adultSourceCatalogue): Boolean {
     val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return false
     if (uri.scheme != "https") return false
     val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
     if (host.isBlank()) return false
-    return adultSourceCatalogue.any { spec ->
+    return catalogue.any { spec ->
         val domain = spec.domain?.lowercase(Locale.ROOT) ?: return@any false
         host == domain || host.endsWith(".$domain")
     }
+}
+
+
+/**
+ * Public metadata-only source census. It contains names, domains and categories,
+ * not media files. A "live" research label is not proof of legal availability,
+ * active playback, age verification or current regional access.
+ */
+private const val ADULT_CENSUS_URL = "https://adultwebcensus.com/data/sites.json"
+private const val ADULT_CENSUS_CACHE = "adult_source_catalogue_cache"
+private const val ADULT_CENSUS_CACHE_KEY = "sites_json"
+private const val ADULT_CENSUS_CACHE_TIME_KEY = "fetched_at"
+
+private fun loadAdultCensusSources(context: Context): List<AdultSourceSpec> {
+    val preferences = context.getSharedPreferences(ADULT_CENSUS_CACHE, Context.MODE_PRIVATE)
+    val cachedJson = preferences.getString(ADULT_CENSUS_CACHE_KEY, null)
+    val cached = cachedJson?.let(::parseAdultCensusSources).orEmpty()
+    val fetchedAt = preferences.getLong(ADULT_CENSUS_CACHE_TIME_KEY, 0L)
+    val freshForMs = 24L * 60L * 60L * 1000L
+    if (cached.isNotEmpty() && System.currentTimeMillis() - fetchedAt < freshForMs) return cached
+
+    val downloaded = runCatching {
+        val connection = (URL(ADULT_CENSUS_URL).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 7000
+            readTimeout = 9000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "CINEMORA-Android/0.9.6 (adult-source-catalogue; attribution: Adult Web Census)")
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) error("Census HTTP $code")
+            val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().take(2_000_000) }
+            if (body.length >= 2_000_000) error("Census feed exceeded safety limit")
+            org.json.JSONArray(body).also { parsed ->
+                if (parsed.length() < 1) error("Empty census feed")
+            }.toString()
+        } finally {
+            connection.disconnect()
+        }
+    }.getOrNull()
+
+    if (downloaded != null) {
+        val parsed = parseAdultCensusSources(downloaded)
+        if (parsed.isNotEmpty()) {
+            preferences.edit()
+                .putString(ADULT_CENSUS_CACHE_KEY, downloaded)
+                .putLong(ADULT_CENSUS_CACHE_TIME_KEY, System.currentTimeMillis())
+                .apply()
+            return parsed
+        }
+    }
+    return cached
+}
+
+private fun parseAdultCensusSources(rawJson: String): List<AdultSourceSpec> {
+    val rows = runCatching { org.json.JSONArray(rawJson) }.getOrNull() ?: return emptyList()
+    val riskySignals = listOf("teen", "schoolgirl", "schoolboy", "underage", "minor", "loli", "shota", "barelylegal", "preteen", "child")
+    val allowedCategories = setOf("tube", "cam", "creator", "premium", "dating", "other")
+    val output = ArrayList<AdultSourceSpec>(rows.length())
+    for (index in 0 until rows.length()) {
+        val row = rows.optJSONObject(index) ?: continue
+        val domain = row.optString("domain").trim().lowercase(Locale.ROOT)
+        val name = row.optString("name").trim().ifBlank { domain }
+        val category = row.optString("category").trim().lowercase(Locale.ROOT)
+        val status = row.optString("status").trim().lowercase(Locale.ROOT)
+        if (!isValidPublicDomain(domain) || status != "live" || category !in allowedCategories) continue
+        val safetyText = (domain + " " + name).lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
+        if (riskySignals.any { safetyText.contains(it) }) continue
+        val label = when (category) {
+            "tube" -> "منصة فيديو +18"
+            "cam" -> "منصة بث مباشر +18"
+            "creator" -> "منصة منشئين +18"
+            "premium" -> "استوديو أو منصة مدفوعة +18"
+            "dating" -> "منصة تعارف للبالغين"
+            else -> "مصدر للبالغين؛ النوع يحتاج مراجعة"
+        }
+        output += AdultSourceSpec(
+            name = name.take(120),
+            domain = domain,
+            access = label,
+            category = category,
+            country = row.optString("hq_country").takeIf { it.isNotBlank() && it != "null" },
+            parent = row.optString("parent").takeIf { it.isNotBlank() && it != "null" }
+        )
+    }
+    return output.distinctBy { it.domain }.sortedBy { it.domain }
+}
+
+private fun isValidPublicDomain(domain: String): Boolean {
+    if (domain.length !in 4..253 || domain.endsWith(".") || domain.startsWith(".")) return false
+    if (domain.contains("..") || domain.contains("/") || domain.contains(":") || domain.contains("@")) return false
+    if (domain.endsWith(".onion") || domain.endsWith(".local") || domain == "localhost") return false
+    return Regex("(?i)^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$").matches(domain)
+}
+
+private fun mergeAdultSources(
+    local: List<AdultSourceSpec>,
+    remote: List<AdultSourceSpec>
+): List<AdultSourceSpec> {
+    val merged = LinkedHashMap<String, AdultSourceSpec>()
+    (local + remote).forEach { source ->
+        val domain = source.domain?.lowercase(Locale.ROOT) ?: return@forEach
+        if (isValidPublicDomain(domain)) merged[domain] = source
+    }
+    return merged.values.toList()
 }
