@@ -300,7 +300,7 @@ private fun fetchAdultSourceBatch(
     sources: List<AdultSourceSpec>
 ): List<AdultSearchHit> {
     val siteQuery = sources.joinToString(" OR ") { "site:${it.domain}" }
-    val query = ""$term" ($siteQuery)"
+    val query = "\\\"$term\\\" ($siteQuery)"
     val endpoint = "https://html.duckduckgo.com/html/?q=" + URLEncoder.encode(query, "UTF-8")
     val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
         connectTimeout = 6500
