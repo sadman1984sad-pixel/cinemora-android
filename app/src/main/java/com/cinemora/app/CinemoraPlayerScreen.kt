@@ -39,8 +39,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -1013,13 +1011,6 @@ fun CinemoraPlayerScreen(
         }
     }
 
-    LaunchedEffect(controlsVisible, player.isPlaying) {
-        if (controlsVisible && player.isPlaying) {
-            delay(4500L)
-            controlsVisible = false
-        }
-    }
-
     LaunchedEffect(player, speechSubtitlesEnabled) {
         if (!speechSubtitlesEnabled) {
             displayedSpeechCaption = ""
@@ -1049,6 +1040,14 @@ fun CinemoraPlayerScreen(
                 statusMessage = "تعذّر بدء تشغيل YouTube داخل التطبيق."
                 onPlaybackResult(false)
             }
+        }
+    }
+
+    LaunchedEffect(player, channelPosition) {
+        player.repeatMode = if (channelPosition != null) {
+            Player.REPEAT_MODE_ONE
+        } else {
+            Player.REPEAT_MODE_OFF
         }
     }
 
@@ -1406,11 +1405,6 @@ fun CinemoraPlayerScreen(
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         if (expandedVideo) {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
-                Box(
-                    Modifier.fillMaxSize().pointerInput(controlsVisible, player.isPlaying) {
-                        detectTapGestures(onTap = { controlsVisible = !controlsVisible })
-                    }
-                ) {
                 CinemoraPlaybackSurface(
                     player = player,
                     youtubeVideoId = youtubeVideoId,
@@ -1449,7 +1443,6 @@ fun CinemoraPlayerScreen(
                         statusMessage = "قد تحتاج الصفحة إلى المتصفح الرسمي أو تكون مقيدة جغرافياً."
                     }
                 )
-                }
                 if (speechSubtitlesEnabled && displayedSpeechCaption.isNotBlank()) {
                     Surface(
                         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.92f)
@@ -1477,8 +1470,7 @@ fun CinemoraPlayerScreen(
                         Text("رجوع", color = Color(0xFFEEF2F7))
                     }
                 }
-                if (controlsVisible) {
-                    Surface(
+                Surface(
                         modifier = Modifier.align(Alignment.TopCenter)
                             .fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
                         color = Color(0xB8000000),
