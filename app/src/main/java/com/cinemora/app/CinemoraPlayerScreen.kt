@@ -1541,7 +1541,6 @@ fun CinemoraPlayerScreen(
                             }
                         }
                     }
-                }
             }
         } else {
             Column(
