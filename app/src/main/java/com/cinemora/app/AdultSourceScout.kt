@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -238,12 +240,24 @@ internal fun AdultSourceScoutPanel(query: String) {
                                 modifier = Modifier.weight(1f), singleLine = true, label = { Text("إلى سنة") }
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("1980" to "1989", "1990" to "1999", "2000" to "2009").forEach { range ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                "1888" to "1929",
+                                "1930" to "1949",
+                                "1950" to "1969",
+                                "1970" to "1989",
+                                "1990" to "1999",
+                                "2000" to "2009",
+                                "2010" to "2019",
+                                "2020" to "2026"
+                            ).forEach { range ->
                                 OutlinedButton(
                                     onClick = { yearFrom = range.first; yearTo = range.second },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("${range.first}–${range.second}", fontSize = 9.sp) }
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 7.dp)
+                                ) { Text(range.first + "–" + range.second, fontSize = 9.sp) }
                             }
                         }
                         Button(
@@ -447,6 +461,12 @@ private fun fetchAdultSourceBatch(
                 ddg.findAll(html).forEach { anchors += it.groupValues[1] to it.groupValues[2] }
                 val bing = Regex("""(?is)<li\b(?=[^>]*\bclass=["'][^"']*b_algo[^"']*["'])[^>]*>.*?<h2[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""")
                 bing.findAll(html).forEach { anchors += it.groupValues[1] to it.groupValues[2] }
+                // Brave and changing engine templates often keep ordinary absolute anchors.
+                // Collect a bounded generic set too, then strictly filter by the approved host list.
+                val genericAnchors = Regex("""(?is)<a\b[^>]*href=["'](https?://[^"']+)["'][^>]*>(.*?)</a>""")
+                genericAnchors.findAll(html).take(1200).forEach {
+                    anchors += it.groupValues[1] to it.groupValues[2]
+                }
                 anchors.mapNotNull { (rawHref, rawTitle) ->
                     val href = unwrap(rawHref)
                     val uri = runCatching { Uri.parse(href) }.getOrNull() ?: return@mapNotNull null
