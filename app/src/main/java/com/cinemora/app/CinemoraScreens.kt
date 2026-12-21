@@ -1616,17 +1616,28 @@ private fun digestPin(pin: String): String =
 
 private fun isValidPlaylistUrl(raw: String): Boolean {
     val value = raw.trim()
+    if (value.isBlank()) return false
     val uri = runCatching { Uri.parse(value) }.getOrNull() ?: return false
+
+    // Android Uri.queryParameterNames throws for opaque/non-hierarchical URIs
+    // (for example, a custom playback marker). Reject those as playlist URLs
+    // instead of allowing a paste/import tap to crash the whole app.
+    if (!uri.isHierarchical) return false
+
     val scheme = uri.scheme?.lowercase(Locale.ROOT)
-    val path = uri.path.orEmpty().lowercase(Locale.ROOT)
-    val queryNames = uri.queryParameterNames.map { it.lowercase(Locale.ROOT) }.toSet()
+    if (scheme !in setOf("https", "http") || uri.host.isNullOrBlank()) return false
+
+    val path = runCatching { uri.path.orEmpty().lowercase(Locale.ROOT) }
+        .getOrDefault("")
+    val queryNames = runCatching {
+        uri.queryParameterNames.map { it.lowercase(Locale.ROOT) }.toSet()
+    }.getOrDefault(emptySet())
     val regularM3u = path.endsWith(".m3u") || path.endsWith(".m3u8")
     val xtreamGetPhp = path.endsWith("/get.php") &&
         "username" in queryNames && "password" in queryNames &&
-        !uri.getQueryParameter("username").isNullOrBlank() &&
-        !uri.getQueryParameter("password").isNullOrBlank()
-    return scheme in setOf("https", "http") && !uri.host.isNullOrBlank() &&
-        (regularM3u || xtreamGetPhp) && !isBlockedArchiveUrl(value)
+        !runCatching { uri.getQueryParameter("username") }.getOrNull().isNullOrBlank() &&
+        !runCatching { uri.getQueryParameter("password") }.getOrNull().isNullOrBlank()
+    return (regularM3u || xtreamGetPhp) && !isBlockedArchiveUrl(value)
 }
 
 // Stable, non-secret playlist identities. Never expose credentials in labels.
