@@ -3503,7 +3503,7 @@ private fun SmartFilmDiscoveryScreen(
         )
 
         if (deepMessage != null) {
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF211E19)))
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF211E19))) {
                 Text(deepMessage.orEmpty(), modifier = Modifier.padding(12.dp), color = Gold,
                     fontSize = 10.sp, lineHeight = 16.sp)
             }
