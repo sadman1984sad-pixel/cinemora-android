@@ -2734,14 +2734,19 @@ fun CinemoraRoot() {
                             } else "تمت قراءة القائمة، لكن تعذر حفظ مكتبة M3U محلياً."
                         }
                     }
-                    if (target != "movies") {
+                    if (target == "channels") {
                         val saved = withContext(Dispatchers.IO) {
-                            runCatching { saveCatalogCache(context, catalog, channelCatalog, adultCatalog) }.isSuccess
+                            runCatching { saveIptvCatalogCache(context, channelCatalog) }.isSuccess
                         }
-                        val msg = if (saved) {
-                            "تم استيراد ${imported.size} عنصراً من ${uris.size} ملفات وحفظها محلياً. $warningText"
-                        } else "تمت قراءة القوائم، لكن تعذر حفظها محلياً."
-                        if (target == "channels") channelRefreshMessage = msg else catalogError = msg
+                        channelRefreshMessage = if (saved) {
+                            "تم استيراد ${imported.size} عنصراً من ${uris.size} ملفات إلى IPTV فقط. $warningText"
+                        } else "تمت قراءة القنوات، لكن تعذر حفظ IPTV محلياً."
+                    } else if (target == "private") {
+                        val saved = withContext(Dispatchers.IO) {
+                            runCatching { saveCatalogCache(context, catalog, emptyList(), adultCatalog) }.isSuccess
+                        }
+                        catalogError = if (saved) "تم استيراد العناصر الخاصة وحفظها محلياً. $warningText"
+                            else "تمت قراءة القوائم الخاصة، لكن تعذر حفظها محلياً."
                     }
                 }.onFailure { error ->
                     val msg = "تعذر استيراد ملفات M3U: " + (error.message ?: "خطأ في الملفات")
@@ -2830,7 +2835,7 @@ fun CinemoraRoot() {
                 statusPrefs.edit().putLong("last_catalog_refresh", System.currentTimeMillis()).apply()
             }
             withContext(Dispatchers.IO) {
-                saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
+                saveCatalogCache(context, catalog, emptyList(), adultCatalog)
             }
 
             val allSourceResults = results
@@ -2961,7 +2966,7 @@ fun CinemoraRoot() {
 
                 val cachedChannels = if (channelCatalog.isNotEmpty()) channelCatalog else
                     withContext(Dispatchers.IO) {
-                        readCatalogCache(context)?.channels.orEmpty()
+                        readIptvCatalogCache(context) ?: readCatalogCache(context)?.channels.orEmpty()
                     }
                 val refreshedNames = successfulM3u.map { it.first }.toSet() +
                     successfulMag.flatMap { pair ->
@@ -2971,7 +2976,7 @@ fun CinemoraRoot() {
                 val freshM3u = successfulM3u.flatMap { it.second.getOrDefault(emptyList()) }
                 val freshMag = successfulMag.flatMap { it.second.getOrDefault(emptyList()) }
                 val updated = mergeChannelEntries(preserved, freshM3u, freshMag)
-                    .filterNot { deletionKey(it) in deletedCatalogKeys }
+                    .filterNot { deletionKey(it) in deletedIptvKeys }
                 channelCatalog = updated
 
                 magResults.forEach { pair ->
@@ -2989,12 +2994,8 @@ fun CinemoraRoot() {
                     writeStalkerPortals(context, updatedPortals)
                 }
 
-                val moviesSnapshot = catalog
-                val privateSnapshot = adultCatalog
                 val saved = withContext(Dispatchers.IO) {
-                    runCatching {
-                        saveCatalogCache(context, moviesSnapshot, updated, privateSnapshot)
-                    }.isSuccess
+                    runCatching { saveIptvCatalogCache(context, updated) }.isSuccess
                 }
                 val updatedCount = successfulM3u.size + successfulMag.size
                 val failedCount = failedM3u.size + failedMag.size
@@ -3079,14 +3080,9 @@ fun CinemoraRoot() {
                     result.onSuccess { imported ->
                         updateStalkerPortalStatus(portal.id, "تم الاتصال", imported.size)
                         channelCatalog = mergeChannelEntries(channelCatalog, imported)
-                            .filterNot { deletionKey(it) in deletedCatalogKeys }
-                        val moviesSnapshot = catalog
-                        val channelsSnapshot = channelCatalog
-                        val privateSnapshot = adultCatalog
+                            .filterNot { deletionKey(it) in deletedIptvKeys }
                         val saved = withContext(Dispatchers.IO) {
-                            runCatching {
-                                saveCatalogCache(context, moviesSnapshot, channelsSnapshot, privateSnapshot)
-                            }.isSuccess
+                            runCatching { saveIptvCatalogCache(context, channelCatalog) }.isSuccess
                         }
                         channelRefreshMessage = if (saved) {
                             "تم الاتصال ببوابة ${portal.name} وإضافة ${imported.size} قناة. لم تُعلّم القنوات كعاملة قبل اختبار تشغيلها."
@@ -3112,7 +3108,7 @@ fun CinemoraRoot() {
         }
         scope.launch {
             withContext(Dispatchers.IO) {
-                saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
+                saveIptvCatalogCache(context, channelCatalog)
             }
         }
     }
@@ -3168,7 +3164,7 @@ fun CinemoraRoot() {
         channelCatalog = channelCatalog.filterNot { it.source in sourcesToRemove }
         scope.launch {
             withContext(Dispatchers.IO) {
-                runCatching { saveCatalogCache(context, catalog, channelCatalog, adultCatalog) }
+                runCatching { saveIptvCatalogCache(context, channelCatalog) }
             }
         }
     }
@@ -3200,7 +3196,7 @@ fun CinemoraRoot() {
                     customPlaylistUrls.any { customPlaylistSourceName(it) == entry.source }
             }
             val migratedM3u = normalizedLegacyMovies.filter(isManagedM3uEntry)
-                .filterNot { deletionKey(it) in deletedCatalogKeys }
+                .filterNot { deletionKey(it) in deletedM3uKeys || deletionKey(it) in deletedCatalogKeys }
             val publicMovies = normalizedLegacyMovies.filterNot(isManagedM3uEntry)
                 .filterNot {
                     deletionKey(it) in deletedCatalogKeys ||
@@ -3211,17 +3207,21 @@ fun CinemoraRoot() {
             m3uCatalog = mergeCatalogEntries(independentM3u, migratedM3u)
                 .filterNot { deletionKey(it) in deletedM3uKeys }
             catalog = publicMovies
-            channelCatalog = cached.channels.filterNot { deletionKey(it) in deletedCatalogKeys }
+            val independentIptv = withContext(Dispatchers.IO) { readIptvCatalogCache(context) }
+            channelCatalog = (independentIptv ?: cached.channels)
+                .filterNot { deletionKey(it) in deletedIptvKeys }
             adultCatalog = cached.mature.filterNot { deletionKey(it) in deletedCatalogKeys }
             newCatalogItems = catalog.filter { catalogKey(it) in newCatalogKeys }
-            if (migratedM3u.isNotEmpty()) {
+            if (migratedM3u.isNotEmpty() || (independentIptv == null && cached.channels.isNotEmpty())) {
                 withContext(Dispatchers.IO) {
                     saveM3uCatalogCache(context, m3uCatalog)
-                    saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
+                    saveIptvCatalogCache(context, channelCatalog)
+                    saveCatalogCache(context, catalog, emptyList(), adultCatalog)
                 }
             }
         } else {
             m3uCatalog = withContext(Dispatchers.IO) { readM3uCatalogCache(context) }
+            channelCatalog = withContext(Dispatchers.IO) { readIptvCatalogCache(context).orEmpty() }
         }
         // WorkManager is a background convenience; its initialization must not
         // prevent the already-cached library screen from opening.
@@ -3393,22 +3393,41 @@ fun CinemoraRoot() {
             onDeleteCatalogItem = { entry ->
                 val playbackKey = catalogKey(entry)
                 val key = deletionKey(entry)
-                deletedCatalogKeys = deletedCatalogKeys + key
-                deletedPrefs.edit().putStringSet("keys", deletedCatalogKeys.toMutableSet()).apply()
-                catalog = catalog.filterNot { deletionKey(it) == key }
-                newCatalogItems = newCatalogItems.filterNot { deletionKey(it) == key }
-                channelCatalog = channelCatalog.filterNot { deletionKey(it) == key }
-                adultCatalog = adultCatalog.filterNot { deletionKey(it) == key }
-                scope.launch {
-                    val saved = withContext(Dispatchers.IO) {
-                        runCatching {
-                            saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
-                        }.isSuccess
+                when {
+                    m3uCatalog.any { catalogKey(it) == playbackKey } -> {
+                        deletedM3uKeys = deletedM3uKeys + key
+                        m3uDeletedPrefs.edit().putStringSet("keys", deletedM3uKeys.toMutableSet()).apply()
+                        m3uCatalog = m3uCatalog.filterNot { deletionKey(it) == key }
+                        scope.launch {
+                            val saved = withContext(Dispatchers.IO) {
+                                runCatching { saveM3uCatalogCache(context, m3uCatalog) }.isSuccess
+                            }
+                            if (!saved) m3uMessage = "تعذر حفظ حذف عنصر M3U محلياً."
+                        }
                     }
-                    if (!saved) {
-                        val deleteError = "تعذر حفظ الحذف محلياً؛ تحقق من مساحة التخزين."
-                        if (entry.contentType == "قناة") channelRefreshMessage = deleteError
-                        else catalogError = deleteError
+                    channelCatalog.any { catalogKey(it) == playbackKey } -> {
+                        deletedIptvKeys = deletedIptvKeys + key
+                        iptvDeletedPrefs.edit().putStringSet("keys", deletedIptvKeys.toMutableSet()).apply()
+                        channelCatalog = channelCatalog.filterNot { deletionKey(it) == key }
+                        scope.launch {
+                            val saved = withContext(Dispatchers.IO) {
+                                runCatching { saveIptvCatalogCache(context, channelCatalog) }.isSuccess
+                            }
+                            if (!saved) channelRefreshMessage = "تعذر حفظ حذف عنصر IPTV محلياً."
+                        }
+                    }
+                    else -> {
+                        deletedCatalogKeys = deletedCatalogKeys + key
+                        deletedPrefs.edit().putStringSet("keys", deletedCatalogKeys.toMutableSet()).apply()
+                        catalog = catalog.filterNot { deletionKey(it) == key }
+                        newCatalogItems = newCatalogItems.filterNot { deletionKey(it) == key }
+                        adultCatalog = adultCatalog.filterNot { deletionKey(it) == key }
+                        scope.launch {
+                            val saved = withContext(Dispatchers.IO) {
+                                runCatching { saveCatalogCache(context, catalog, emptyList(), adultCatalog) }.isSuccess
+                            }
+                            if (!saved) catalogError = "تعذر حفظ الحذف محلياً؛ تحقق من مساحة التخزين."
+                        }
                     }
                 }
                 playbackStatuses.remove(playbackKey)
