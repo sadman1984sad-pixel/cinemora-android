@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -1011,6 +1013,13 @@ fun CinemoraPlayerScreen(
         }
     }
 
+    LaunchedEffect(controlsVisible, player.isPlaying) {
+        if (controlsVisible && player.isPlaying) {
+            delay(4500L)
+            controlsVisible = false
+        }
+    }
+
     LaunchedEffect(player, speechSubtitlesEnabled) {
         if (!speechSubtitlesEnabled) {
             displayedSpeechCaption = ""
@@ -1397,6 +1406,11 @@ fun CinemoraPlayerScreen(
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         if (expandedVideo) {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
+                Box(
+                    Modifier.fillMaxSize().pointerInput(controlsVisible, player.isPlaying) {
+                        detectTapGestures(onTap = { controlsVisible = !controlsVisible })
+                    }
+                ) {
                 CinemoraPlaybackSurface(
                     player = player,
                     youtubeVideoId = youtubeVideoId,
@@ -1435,6 +1449,7 @@ fun CinemoraPlayerScreen(
                         statusMessage = "قد تحتاج الصفحة إلى المتصفح الرسمي أو تكون مقيدة جغرافياً."
                     }
                 )
+                }
                 if (speechSubtitlesEnabled && displayedSpeechCaption.isNotBlank()) {
                     Surface(
                         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.92f)
@@ -1462,44 +1477,35 @@ fun CinemoraPlayerScreen(
                         Text("رجوع", color = Color(0xFFEEF2F7))
                     }
                 }
-                Surface(
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                        .fillMaxWidth(0.94f).padding(bottom = 22.dp),
-                    color = Color(0xD9111A26),
-                    shape = RoundedCornerShape(20.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                if (controlsVisible) {
+                    Surface(
+                        modifier = Modifier.align(Alignment.TopCenter)
+                            .fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                        color = Color(0xB8000000),
+                        shape = RoundedCornerShape(18.dp)
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("CINEMORA PLAYER", color = Color(0xFFC6A66F), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            Text("تلقائي ذكي", color = Color(0xFFB9D9C5), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceEvenly
-                        ) {
-                            TextButton(onClick = { showQualityDialog = true }) {
-                                Text("الجودة", color = Color(0xFFC6A66F))
-                            }
-                            Button(
-                                onClick = { if (player.isPlaying) player.pause() else player.play() },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFFC6A66F),
-                                    contentColor = Color(0xFF070B12)
-                                )
-                            ) { Text(if (player.isPlaying) "إيقاف مؤقت" else "تشغيل") }
-                            TextButton(onClick = { showAudioDialog = true }) {
-                                Text("الصوت", color = Color(0xFFC6A66F))
-                            }
-                            TextButton(onClick = { showSubtitleDialog = true }) {
-                                Text("CC", color = Color(0xFFC6A66F))
+                            Text(
+                                title,
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = { showQualityDialog = true }) {
+                                    Text("الجودة", color = Color(0xFFE6C47F))
+                                }
+                                TextButton(onClick = { showAudioDialog = true }) {
+                                    Text("الصوت", color = Color.White)
+                                }
+                                TextButton(onClick = { showSubtitleDialog = true }) {
+                                    Text("CC", color = Color.White)
+                                }
                             }
                         }
                     }
@@ -2109,8 +2115,8 @@ private fun CinemoraVideoSurface(player: ExoPlayer, modifier: Modifier) {
         factory = { viewContext ->
             (LayoutInflater.from(viewContext)
                 .inflate(R.layout.cinemora_texture_player_view, null, false) as PlayerView).apply {
-                useController = false
-                controllerShowTimeoutMs = 3500
+                useController = true
+                controllerShowTimeoutMs = 4500
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 keepScreenOn = true
                 this.player = player
