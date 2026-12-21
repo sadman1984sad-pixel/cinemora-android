@@ -18,6 +18,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -610,7 +611,8 @@ fun CinemoraPlayerScreen(
     var retryToken by remember { mutableStateOf(0) }
     var preferredSourceIndex by remember { mutableStateOf(0) }
     var currentSourceIndex by remember { mutableStateOf(0) }
-    var expandedVideo by remember { mutableStateOf(false) }
+    var expandedVideo by rememberSaveable { mutableStateOf(true) }
+    var controlsVisible by rememberSaveable { mutableStateOf(true) }
     DisposableEffect(expandedVideo, hostActivity, hostView) {
         val activity = hostActivity
         val window = activity?.window
@@ -1054,7 +1056,7 @@ fun CinemoraPlayerScreen(
                     } else {
                         "وصلت بيانات المصدر؛ ننتظر ظهور الصورة الأولى…"
                     }
-                    Player.STATE_ENDED -> if (channelPosition != null) {
+                    Player.STATE_ENDED -> if (channelPosition != null || player.isCurrentMediaItemLive) {
                         // Live playlist entries can expose short/rolling media windows.
                         // Re-open the live edge instead of leaving the channel stopped.
                         statusMessage = "انتهت نافذة البث؛ جارٍ إعادة الاتصال بالقناة…"
