@@ -3503,7 +3503,7 @@ private fun SmartFilmDiscoveryScreen(
     )
 
     if (deepMessage != null) {
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF211E19))) {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF211E19))) {
                 Text(deepMessage.orEmpty(), modifier = Modifier.padding(12.dp), color = Gold,
                     fontSize = 10.sp, lineHeight = 16.sp)
             }
@@ -3807,9 +3807,9 @@ private fun searchInternetArchiveFilms(rawQuery: String): List<DeepScoutResult> 
         .joinToString(" ")
         .replace("\\", " ").replace("\"", " ")
     val query = if (descriptionKeywords.isNotBlank() && clean.split(Regex("""\s+""")).size >= 5) {
-        "mediatype:movies AND (title:\"$safeQuery\" OR description:\"$safeQuery\" OR description:\"$descriptionKeywords\")"
+        """mediatype:movies AND (title:"$safeQuery" OR description:"$safeQuery" OR description:"$descriptionKeywords")"""
     } else {
-        "mediatype:movies AND (title:\"$safeQuery\" OR description:\"$safeQuery\")"
+        """mediatype:movies AND (title:"$safeQuery" OR description:"$safeQuery")"""
     }
     val fields = listOf("identifier", "title", "year", "creator", "licenseurl", "description")
         .joinToString("&") { "fl[]=" + java.net.URLEncoder.encode(it, "UTF-8") }
