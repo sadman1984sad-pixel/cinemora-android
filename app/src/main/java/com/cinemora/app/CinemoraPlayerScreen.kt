@@ -492,6 +492,7 @@ private fun describePlaybackFailure(error: PlaybackException): String {
         causes += current
         current = current.cause
     }
+    val httpError = causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
     val detail = when {
         causes.any { it is java.net.UnknownHostException } ->
             "تعذر العثور على خادم الفيديو (DNS)."
@@ -499,18 +500,17 @@ private fun describePlaybackFailure(error: PlaybackException): String {
             "انتهت مهلة الاتصال بخادم الفيديو."
         causes.any { it is javax.net.ssl.SSLException } ->
             "فشل الاتصال الآمن بخادم الفيديو."
-        causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.let { http ->
-            when (http.responseCode) {
-                401, 403 -> "رفض الخادم الوصول (HTTP ${http.responseCode}). قد يتطلب المصدر جلسة أو اشتراكاً أو يكون غير متاح في منطقتك."
-                404 -> "لم يعثر الخادم على المقطع أو قائمة البث (HTTP 404)."
-                410 -> "أزال مزود الخدمة هذا الرابط (HTTP 410)."
-                429 -> "حدّ مزود الخدمة من الطلبات مؤقتاً (HTTP 429). أعد المحاولة لاحقاً."
-                in 500..599 -> "يوجد عطل مؤقت لدى خادم مزود البث (HTTP ${http.responseCode})."
-                else -> "رفض خادم المصدر الطلب برمز HTTP ${http.responseCode}."
-            }
-        } ?: causes.asSequence().mapNotNull { it.message }
+        httpError != null -> when (httpError.responseCode) {
+            401, 403 -> "رفض الخادم الوصول (HTTP ${httpError.responseCode}). قد يتطلب المصدر جلسة أو اشتراكاً أو يكون غير متاح في منطقتك."
+            404 -> "لم يعثر الخادم على المقطع أو قائمة البث (HTTP 404)."
+            410 -> "أزال مزود الخدمة هذا الرابط (HTTP 410)."
+            429 -> "حدّ مزود الخدمة من الطلبات مؤقتاً (HTTP 429). أعد المحاولة لاحقاً."
+            in 500..599 -> "يوجد عطل مؤقت لدى خادم مزود البث (HTTP ${httpError.responseCode})."
+            else -> "رفض خادم المصدر الطلب برمز HTTP ${httpError.responseCode}."
+        }
+        else -> causes.asSequence().mapNotNull { it.message }
             .firstOrNull { it.isNotBlank() }
-            ?.replace(Regex("""https?://\S+"""), "[رابط المصدر]")
+            ?.replace(Regex("""https?://\\S+"""), "[رابط المصدر]")
             ?.take(120)
             ?: "لم يقدّم الخادم بيانات فيديو قابلة للتشغيل."
     }
