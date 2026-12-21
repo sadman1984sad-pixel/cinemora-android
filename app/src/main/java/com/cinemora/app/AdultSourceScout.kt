@@ -229,7 +229,7 @@ internal fun AdultSourceScoutPanel(query: String) {
                         )
                         Text(catalogueStatus, color = Color(0xFFC9B5BB), fontSize = 9.sp, lineHeight = 14.sp)
                         Text(
-                            "تصنيف البحث • ${sourceCatalogue.count { it.category != \"mature\" }} مصدر +18 صريح/مباشر • ${sourceCatalogue.count { it.category == \"mature\" }} سينما ناضجة وغير صريحة",
+                            "تصنيف البحث • ${sourceCatalogue.count { it.category != "mature" }} مصدر +18 صريح/مباشر • ${sourceCatalogue.count { it.category == "mature" }} سينما ناضجة وغير صريحة",
                             color = Color(0xFFC9B5BB), fontSize = 9.sp, lineHeight = 14.sp
                         )
                         Row(
