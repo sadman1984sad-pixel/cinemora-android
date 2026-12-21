@@ -372,18 +372,52 @@ private fun fetchStalkerPortalChannels(
     val allChannelsResponse = runCatching {
         stalkerRequest(portal, "itv", "get_all_channels", token, apiUrl = apiUrl)
     }.getOrNull()
-    val channelArray = stalkerDataArray(allChannelsResponse ?: org.json.JSONObject())
-        ?: stalkerDataArray(
-            stalkerRequest(
-                portal, "itv", "get_ordered_list", token,
-                mapOf("genre" to "0", "p" to "1"), apiUrl
+    var channelArray = stalkerDataArray(allChannelsResponse ?: org.json.JSONObject())
+        ?.takeIf { it.length() > 0 }
+
+    if (channelArray == null) {
+        val collected = linkedMapOf<String, org.json.JSONObject>()
+        for (page in 1..250) {
+            val pageResponse = runCatching {
+                stalkerRequest(
+                    portal, "itv", "get_ordered_list", token,
+                    mapOf("genre" to "0", "p" to page.toString()), apiUrl
+                )
+            }.getOrNull() ?: break
+            val pageArray = stalkerDataArray(pageResponse) ?: break
+            if (pageArray.length() == 0) break
+            var addedThisPage = 0
+            for (index in 0 until pageArray.length()) {
+                val item = pageArray.optJSONObject(index) ?: continue
+                val id = item.optString("id").ifBlank { item.optString("ch_id") }
+                val command = item.optString("cmd").ifBlank { item.optString("url") }
+                val name = item.optString("name").ifBlank { item.optString("title") }
+                val key = id.ifBlank { command + "|" + name }
+                if (key.isNotBlank() && !collected.containsKey(key)) {
+                    collected[key] = item
+                    addedThisPage++
+                }
+            }
+            if (addedThisPage == 0 || collected.size >= 50000) break
+            val payload = stalkerPayloadObject(pageResponse)
+            val advertisedTotal = maxOf(
+                payload.optInt("total_items", 0),
+                payload.optInt("total", 0),
+                payload.optInt("count", 0)
             )
-        )
-        ?: error("تم الاتصال ببوابة MAG لكن لم تُرجع قائمة قنوات مفهومة.")
+            if (advertisedTotal > 0 && collected.size >= advertisedTotal) break
+            if (pageArray.length() < 10) break
+        }
+        channelArray = if (collected.isEmpty()) null else org.json.JSONArray().apply {
+            collected.values.forEach { put(it) }
+        }
+    }
+    val resolvedChannelArray = channelArray
+        ?: error("تم الاتصال ببوابة MAG لكن لم تُرجع قائمة قنوات مفهومة. جرّب تحديث بيانات الجهاز أو تحقق من صلاحية الاشتراك.")
 
     val result = mutableListOf<CatalogEntry>()
-    for (i in 0 until channelArray.length()) {
-        val item = channelArray.optJSONObject(i) ?: continue
+    for (i in 0 until resolvedChannelArray.length()) {
+        val item = resolvedChannelArray.optJSONObject(i) ?: continue
         val channelId = item.optString("id").ifBlank { item.optString("ch_id") }
         val title = item.optString("name").ifBlank { item.optString("title") }.trim()
         val command = item.optString("cmd").ifBlank { item.optString("url") }.trim()
@@ -2874,7 +2908,7 @@ fun CinemoraRoot() {
                 val outcomes = withContext(Dispatchers.IO) {
                     coroutineScope {
                         sources.map { source ->
-                            async { source.name to runCatching { fetchPlaylistEntries(source) } }
+                            async { source.name to fetchPlaylistEntries(source) }
                         }.awaitAll()
                     }
                 }
