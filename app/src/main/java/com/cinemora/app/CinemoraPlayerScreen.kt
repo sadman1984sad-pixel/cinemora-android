@@ -10,6 +10,7 @@ import android.provider.OpenableColumns
 import android.os.Handler
 import android.os.Looper
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.webkit.JavascriptInterface
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -25,6 +26,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -646,8 +648,8 @@ fun CinemoraPlayerScreen(
         }
     }
 
-    LaunchedEffect(channelQueueVisible, isChannelPlayback) {
-        if (channelQueueVisible && isChannelPlayback) {
+    LaunchedEffect(channelQueueVisible, isChannelPlayback, isLandscape) {
+        if (channelQueueVisible && isChannelPlayback && !isLandscape) {
             delay(3500L)
             channelQueueVisible = false
         }
@@ -1096,7 +1098,13 @@ fun CinemoraPlayerScreen(
                 pendingSubtitleMime = null
             }
             showSubtitleDialog -> showSubtitleDialog = false
-            expandedVideo -> expandedVideo = false
+            expandedVideo || (isChannelPlayback && isLandscape) -> {
+                if (isChannelPlayback) {
+                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    channelQueueVisible = false
+                }
+                expandedVideo = false
+            }
             else -> onBack()
         }
     }
@@ -1371,7 +1379,7 @@ fun CinemoraPlayerScreen(
                         )
                     }
                 }
-                if (isChannelPlayback && channelQueueVisible) {
+                if (isChannelPlayback && (channelQueueVisible || isLandscape)) {
                     Surface(
                         modifier = Modifier.align(Alignment.TopEnd).padding(14.dp),
                         color = Color(0xE6111A26),
@@ -1394,7 +1402,7 @@ fun CinemoraPlayerScreen(
                         }
                     }
                 }
-                if (isChannelPlayback && channelQueueVisible) {
+                if (isChannelPlayback && (channelQueueVisible || isLandscape)) {
                     Surface(
                         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                             .padding(horizontal = 10.dp, vertical = 14.dp),
@@ -1413,7 +1421,7 @@ fun CinemoraPlayerScreen(
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.clickable {
                                         onSelectChannel(index)
-                                        channelQueueVisible = false
+                                        channelQueueVisible = isLandscape
                                     }
                                 ) {
                                     Text(
@@ -1562,6 +1570,12 @@ fun CinemoraPlayerScreen(
                     Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color.Black)
+                        .pointerInteropFilter { event ->
+                            if (isChannelPlayback && event.actionMasked == MotionEvent.ACTION_UP) {
+                                channelQueueVisible = !channelQueueVisible
+                            }
+                            false
+                        }
                 ) {
                     CinemoraPlaybackSurface(
                         player = player,

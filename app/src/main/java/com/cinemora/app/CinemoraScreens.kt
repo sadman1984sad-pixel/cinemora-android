@@ -8,6 +8,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.ui.viewinterop.AndroidView
 import android.provider.OpenableColumns
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -372,18 +376,80 @@ private fun fetchStalkerPortalChannels(
     val allChannelsResponse = runCatching {
         stalkerRequest(portal, "itv", "get_all_channels", token, apiUrl = apiUrl)
     }.getOrNull()
-    val channelArray = stalkerDataArray(allChannelsResponse ?: org.json.JSONObject())
-        ?: stalkerDataArray(
-            stalkerRequest(
-                portal, "itv", "get_ordered_list", token,
-                mapOf("genre" to "0", "p" to "1"), apiUrl
+    val initialChannelArray = stalkerDataArray(allChannelsResponse ?: org.json.JSONObject())
+        ?.takeIf { it.length() > 0 }
+    val initialPayload = allChannelsResponse?.let(::stalkerPayloadObject) ?: org.json.JSONObject()
+    val initialAdvertisedTotal = maxOf(
+        initialPayload.optInt("total_items", 0),
+        initialPayload.optInt("total", 0),
+        initialPayload.optInt("count", 0),
+        allChannelsResponse?.optInt("total_items", 0) ?: 0,
+        allChannelsResponse?.optInt("total", 0) ?: 0
+    )
+    var channelArray = initialChannelArray
+
+    // Some providers return only the first page from get_all_channels. If a total is
+    // advertised, or no bulk response is returned, complete the list through paging.
+    if (channelArray == null ||
+        (initialAdvertisedTotal > 0 && channelArray.length() < initialAdvertisedTotal)
+    ) {
+        val collected = linkedMapOf<String, org.json.JSONObject>()
+        initialChannelArray?.let { firstPage ->
+            for (index in 0 until firstPage.length()) {
+                val item = firstPage.optJSONObject(index) ?: continue
+                val id = item.optString("id").ifBlank { item.optString("ch_id") }
+                val command = item.optString("cmd").ifBlank { item.optString("url") }
+                val name = item.optString("name").ifBlank { item.optString("title") }
+                val key = id.ifBlank { command + "|" + name }
+                if (key.isNotBlank()) collected[key] = item
+            }
+        }
+        val firstPageToFetch = if (initialChannelArray == null) 1 else 2
+        for (page in firstPageToFetch..250) {
+            if (initialAdvertisedTotal > 0 && collected.size >= initialAdvertisedTotal) break
+            if (collected.size >= 50000) break
+            val pageResponse = runCatching {
+                stalkerRequest(
+                    portal, "itv", "get_ordered_list", token,
+                    mapOf("genre" to "0", "p" to page.toString()), apiUrl
+                )
+            }.getOrNull() ?: break
+            val pageArray = stalkerDataArray(pageResponse) ?: break
+            if (pageArray.length() == 0) break
+            var addedThisPage = 0
+            for (index in 0 until pageArray.length()) {
+                val item = pageArray.optJSONObject(index) ?: continue
+                val id = item.optString("id").ifBlank { item.optString("ch_id") }
+                val command = item.optString("cmd").ifBlank { item.optString("url") }
+                val name = item.optString("name").ifBlank { item.optString("title") }
+                val key = id.ifBlank { command + "|" + name }
+                if (key.isNotBlank() && !collected.containsKey(key)) {
+                    collected[key] = item
+                    addedThisPage++
+                }
+            }
+            if (addedThisPage == 0) break
+            val payload = stalkerPayloadObject(pageResponse)
+            val advertisedTotal = maxOf(
+                initialAdvertisedTotal,
+                payload.optInt("total_items", 0),
+                payload.optInt("total", 0),
+                payload.optInt("count", 0),
+                pageResponse.optInt("total_items", 0),
+                pageResponse.optInt("total", 0)
             )
-        )
-        ?: error("تم الاتصال ببوابة MAG لكن لم تُرجع قائمة قنوات مفهومة.")
+            if (advertisedTotal > 0 && collected.size >= advertisedTotal) break
+        }
+        channelArray = if (collected.isEmpty()) null else org.json.JSONArray().apply {
+            collected.values.forEach { put(it) }
+        }
+    }
+    val resolvedChannelArray = channelArray
+        ?: error("تم الاتصال ببوابة MAG لكن لم تُرجع قائمة قنوات مفهومة. جرّب تحديث بيانات الجهاز أو تحقق من صلاحية الاشتراك.")
 
     val result = mutableListOf<CatalogEntry>()
-    for (i in 0 until channelArray.length()) {
-        val item = channelArray.optJSONObject(i) ?: continue
+    for (i in 0 until resolvedChannelArray.length()) {
+        val item = resolvedChannelArray.optJSONObject(i) ?: continue
         val channelId = item.optString("id").ifBlank { item.optString("ch_id") }
         val title = item.optString("name").ifBlank { item.optString("title") }.trim()
         val command = item.optString("cmd").ifBlank { item.optString("url") }.trim()
@@ -1253,6 +1319,62 @@ private fun saveCatalogCache(
     }
 }
 
+private const val M3U_CATALOG_CACHE_FILE = "cinemora-m3u-catalog-cache.json"
+
+private fun readM3uCatalogCache(context: Context): List<CatalogEntry> = runCatching {
+    val cache = AtomicFile(java.io.File(context.filesDir, M3U_CATALOG_CACHE_FILE))
+    val root = cache.openRead().bufferedReader(Charsets.UTF_8).use { org.json.JSONObject(it.readText()) }
+    val array = root.optJSONArray("items") ?: return@runCatching emptyList()
+    (0 until array.length()).mapNotNull { i -> array.optJSONObject(i)?.let(::catalogEntryFromJson) }
+}.getOrDefault(emptyList())
+
+private fun saveM3uCatalogCache(context: Context, items: List<CatalogEntry>) {
+    val root = org.json.JSONObject().apply {
+        put("version", 1)
+        put("savedAt", System.currentTimeMillis())
+        put("items", org.json.JSONArray().apply { items.forEach { put(catalogEntryJson(it)) } })
+    }
+    val cache = AtomicFile(java.io.File(context.filesDir, M3U_CATALOG_CACHE_FILE))
+    var output: java.io.FileOutputStream? = null
+    try {
+        output = cache.startWrite()
+        output.write(root.toString().toByteArray(Charsets.UTF_8))
+        cache.finishWrite(output)
+        output = null
+    } catch (error: Exception) {
+        output?.let { cache.failWrite(it) }
+        throw error
+    }
+}
+
+private const val IPTV_CATALOG_CACHE_FILE = "cinemora-iptv-catalog-cache.json"
+
+private fun readIptvCatalogCache(context: Context): List<CatalogEntry>? = runCatching {
+    val cache = AtomicFile(java.io.File(context.filesDir, IPTV_CATALOG_CACHE_FILE))
+    val root = cache.openRead().bufferedReader(Charsets.UTF_8).use { org.json.JSONObject(it.readText()) }
+    val array = root.optJSONArray("items") ?: return@runCatching emptyList()
+    (0 until array.length()).mapNotNull { i -> array.optJSONObject(i)?.let(::catalogEntryFromJson) }
+}.getOrNull()
+
+private fun saveIptvCatalogCache(context: Context, items: List<CatalogEntry>) {
+    val root = org.json.JSONObject().apply {
+        put("version", 1)
+        put("savedAt", System.currentTimeMillis())
+        put("items", org.json.JSONArray().apply { items.forEach { put(catalogEntryJson(it)) } })
+    }
+    val cache = AtomicFile(java.io.File(context.filesDir, IPTV_CATALOG_CACHE_FILE))
+    var output: java.io.FileOutputStream? = null
+    try {
+        output = cache.startWrite()
+        output.write(root.toString().toByteArray(Charsets.UTF_8))
+        cache.finishWrite(output)
+        output = null
+    } catch (error: Exception) {
+        output?.let { cache.failWrite(it) }
+        throw error
+    }
+}
+
 private fun mergeCatalogEntries(vararg groups: List<CatalogEntry>): List<CatalogEntry> {
     val merged = LinkedHashMap<String, CatalogEntry>()
     groups.forEach { group ->
@@ -1277,20 +1399,27 @@ private suspend fun fetchCatalogSources(
     }
 }
 
+private const val M3U_REFRESH_WORK_NAME = "cinemora-periodic-m3u-refresh"
+private const val IPTV_REFRESH_WORK_NAME = "cinemora-periodic-iptv-refresh"
+
 private fun scheduleCatalogRefresh(context: Context) {
     val constraints = Constraints.Builder()
         .setRequiredNetworkType(NetworkType.CONNECTED)
         .build()
-    val request = PeriodicWorkRequestBuilder<CinemoraCatalogRefreshWorker>(
+    val libraryRequest = PeriodicWorkRequestBuilder<CinemoraCatalogRefreshWorker>(
         CATALOG_REFRESH_INTERVAL_HOURS, TimeUnit.HOURS
     ).setConstraints(constraints).build()
-    WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-        CATALOG_REFRESH_WORK_NAME,
-        ExistingPeriodicWorkPolicy.KEEP,
-        request
-    )
+    val m3uRequest = PeriodicWorkRequestBuilder<CinemoraM3uRefreshWorker>(
+        CATALOG_REFRESH_INTERVAL_HOURS, TimeUnit.HOURS
+    ).setConstraints(constraints).build()
+    val iptvRequest = PeriodicWorkRequestBuilder<CinemoraIptvRefreshWorker>(
+        CATALOG_REFRESH_INTERVAL_HOURS, TimeUnit.HOURS
+    ).setConstraints(constraints).build()
+    val workManager = WorkManager.getInstance(context)
+    workManager.enqueueUniquePeriodicWork(CATALOG_REFRESH_WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, libraryRequest)
+    workManager.enqueueUniquePeriodicWork(M3U_REFRESH_WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, m3uRequest)
+    workManager.enqueueUniquePeriodicWork(IPTV_REFRESH_WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, iptvRequest)
 }
-
 
 private const val IMDA_M18_RESOURCE_ID = "d_ee0231c767e05c37f61e01923df2e461"
 private const val IMDA_RATING_CACHE_FILE = "cinemora-imda-m18-ratings.json"
@@ -2327,74 +2456,108 @@ class CinemoraCatalogRefreshWorker(
     appContext: Context,
     workerParameters: WorkerParameters
 ) : CoroutineWorker(appContext, workerParameters) {
-
     override suspend fun doWork(): Result = try {
         val context = applicationContext
-        val statusPrefs = context.getSharedPreferences("cinemora-playback-status", Context.MODE_PRIVATE)
         val deletedKeys = context.getSharedPreferences("cinemora-deleted-catalog", Context.MODE_PRIVATE)
             .readStringSet("keys")
-
-        val customUrls = readSavedPlaylistUrls(context, "cinemora-custom-playlists")
-        val channelUrls = readSavedPlaylistUrls(context, "cinemora-channel-playlists")
-        val matureUrls = readSavedPlaylistUrls(context, "cinemora-private-playlists")
-        val stalkerPortals = readStalkerPortals(context)
-
-        val customSources = customUrls.distinct().mapIndexed { index, url ->
-            val type = if (includes(url, "series", "shows", "مسلسلات")) "مسلسل" else "فيلم"
-            PlaylistSource(customPlaylistSourceName(url), url, type)
-        }
-        val channelSources = CHANNEL_PLAYLIST_SOURCES + channelUrls.distinct().mapIndexed { index, url ->
-            PlaylistSource(channelPlaylistSourceName(url), url, "قناة")
-        }
-        val matureSources = matureUrls.distinct().mapIndexed { index, url ->
-            PlaylistSource("قائمة خاصة " + (index + 1), url, "فيلم")
-        }
-
-        val regularResults = fetchCatalogSources(PLAYLIST_SOURCES + customSources)
-        val channelResults = fetchCatalogSources(channelSources)
-        val matureResults = fetchCatalogSources(matureSources, includeExplicit = true)
+        val previous = readCatalogCache(context) ?: PersistedCatalog(emptyList(), emptyList(), emptyList())
+        val regularResults = fetchCatalogSources(PLAYLIST_SOURCES)
         val commons = withContext(Dispatchers.IO) { loadWikimediaPublicDomainFilms() }
         val peerTubeItems = discoverPeerTubeFeatureFilms()
         val imdaRatings = withContext(Dispatchers.IO) { loadImdaM18Ratings(context) }
-
-        val previous = readCatalogCache(context) ?: PersistedCatalog(emptyList(), emptyList(), emptyList())
-        val freshRegular = enrichWithImdaM18(
+        val fresh = enrichWithImdaM18(
             OPEN_FILM_CATALOG + commons.items + peerTubeItems +
                 regularResults.filter { it.second.isSuccess }.flatMap { it.second.getOrDefault(emptyList()) },
             imdaRatings
         )
-        val verifiedMature = enrichWithImdaM18(
-            matureResults.filter { it.second.isSuccess }
-                .flatMap { it.second.getOrDefault(emptyList()) },
-            imdaRatings
-        ).filter { isConfirmed18Rating(it.ageRating) && !isExplicitAdultMetadata(it.title, it.category) }
-        val freshStalkerChannels = withContext(Dispatchers.IO) {
-            stalkerPortals.flatMap { portal ->
-                runCatching { fetchStalkerPortalChannels(portal) }.getOrDefault(emptyList())
-            }
-        }
-        val freshChannels = channelResults.filter { it.second.isSuccess }
-            .flatMap { it.second.getOrDefault(emptyList()) } + freshStalkerChannels
-        val freshMature = matureResults.filter { it.second.isSuccess }
-            .flatMap { it.second.getOrDefault(emptyList()) }
-
-        val movies = mergeCatalogEntries(previous.movies, freshRegular, verifiedMature)
+        val movies = mergeCatalogEntries(previous.movies, fresh)
             .filter { !isExplicitAdultMetadata(it.title, it.category) }
             .filterNot { deletionKey(it) in deletedKeys }
-        val refreshedChannelSources = channelResults.filter { it.second.isSuccess }.map { it.first } +
-            freshStalkerChannels.map { it.source }
-        val preservedChannels = previous.channels.filterNot { it.source in refreshedChannelSources }
-        val channels = mergeChannelEntries(preservedChannels, freshChannels)
-            .filterNot { deletionKey(it) in deletedKeys }
-        val mature = mergeCatalogEntries(previous.mature, freshMature, SAPPHIC_FREE_CATALOG)
-            .filterNot { deletionKey(it) in deletedKeys }
-
-        val succeeded = (regularResults + channelResults + matureResults).any { it.second.isSuccess } ||
-            freshStalkerChannels.isNotEmpty() || commons.items.isNotEmpty() || peerTubeItems.isNotEmpty()
+        val succeeded = regularResults.any { it.second.isSuccess } ||
+            commons.items.isNotEmpty() || peerTubeItems.isNotEmpty()
         if (!succeeded) return Result.retry()
+        saveCatalogCache(context, movies, emptyList(), previous.mature)
+        context.getSharedPreferences("cinemora-playback-status", Context.MODE_PRIVATE)
+            .edit().putLong("last_catalog_refresh", System.currentTimeMillis()).apply()
+        Result.success()
+    } catch (_: Exception) {
+        Result.retry()
+    }
+}
 
-        saveCatalogCache(context, movies, channels, mature)
-        statusPrefs.edit().putLong("last_catalog_refresh", System.currentTimeMillis()).apply()
+class CinemoraM3uRefreshWorker(
+    appContext: Context,
+    workerParameters: WorkerParameters
+) : CoroutineWorker(appContext, workerParameters) {
+    override suspend fun doWork(): Result = try {
+        val context = applicationContext
+        val urls = readSavedPlaylistUrls(context, "cinemora-custom-playlists")
+        val sources = urls.distinct().mapIndexed { index, url ->
+            val type = if (includes(url, "series", "shows", "مسلسلات")) "مسلسل" else "فيلم"
+            PlaylistSource(customPlaylistSourceName(url).ifBlank { "قائمة M3U ${index + 1}" }, url, type)
+        }
+        if (sources.isEmpty()) return Result.success()
+        val deleted = context.getSharedPreferences("cinemora-m3u-deleted", Context.MODE_PRIVATE)
+            .readStringSet("keys")
+        val outcomes = fetchCatalogSources(sources)
+        val succeeded = outcomes.filter { it.second.isSuccess }
+        if (succeeded.isEmpty()) return Result.retry()
+        val previous = readM3uCatalogCache(context)
+        val refreshedNames = succeeded.map { it.first }.toSet()
+        val preserved = previous.filterNot { it.source in refreshedNames }
+        val fetched = succeeded.flatMap { it.second.getOrDefault(emptyList()) }
+        val updated = mergeCatalogEntries(preserved, fetched).filterNot { deletionKey(it) in deleted }
+        saveM3uCatalogCache(context, updated)
+        Result.success()
+    } catch (_: Exception) {
+        Result.retry()
+    }
+}
+
+class CinemoraIptvRefreshWorker(
+    appContext: Context,
+    workerParameters: WorkerParameters
+) : CoroutineWorker(appContext, workerParameters) {
+    override suspend fun doWork(): Result = try {
+        val context = applicationContext
+        val channelUrls = readSavedPlaylistUrls(context, "cinemora-channel-playlists")
+        val sources = CHANNEL_PLAYLIST_SOURCES + channelUrls.distinct().map { url ->
+            PlaylistSource(channelPlaylistSourceName(url), url, "قناة")
+        }
+        val m3uResults = fetchCatalogSources(sources)
+        val portals = readStalkerPortals(context)
+        val magResults = withContext(Dispatchers.IO) {
+            coroutineScope {
+                portals.map { portal ->
+                    async { portal to runCatching { fetchStalkerPortalChannels(portal) } }
+                }.awaitAll()
+            }
+        }
+        val previous = readIptvCatalogCache(context) ?: readCatalogCache(context)?.channels.orEmpty()
+        val successfulM3u = m3uResults.filter { it.second.isSuccess }
+        val successfulMag = magResults.filter { it.second.isSuccess }
+        val refreshedSources = successfulM3u.map { it.first }.toSet() +
+            successfulMag.flatMap { it.second.getOrDefault(emptyList()).map { entry -> entry.source } }
+        val preserved = previous.filterNot { it.source in refreshedSources }
+        val fresh = successfulM3u.flatMap { it.second.getOrDefault(emptyList()) } +
+            successfulMag.flatMap { it.second.getOrDefault(emptyList()) }
+        val deleted = context.getSharedPreferences("cinemora-iptv-deleted", Context.MODE_PRIVATE)
+            .readStringSet("keys")
+        val updated = mergeChannelEntries(preserved, fresh).filterNot { deletionKey(it) in deleted }
+        portals.forEach { portal ->
+            val result = magResults.firstOrNull { it.first.id == portal.id }?.second
+            if (result != null) {
+                val revised = readStalkerPortals(context).map { saved ->
+                    if (saved.id == portal.id) saved.copy(
+                        connectionStatus = if (result.isSuccess) "تم الاتصال" else "تعذر الاتصال",
+                        fetchedChannelCount = result.getOrNull()?.size,
+                        lastCheckedAt = System.currentTimeMillis()
+                    ) else saved
+                }
+                writeStalkerPortals(context, revised)
+            }
+        }
+        if (m3uResults.isNotEmpty() || successfulMag.isNotEmpty()) saveIptvCatalogCache(context, updated)
         Result.success()
     } catch (_: Exception) {
         Result.retry()
@@ -2417,6 +2580,12 @@ fun CinemoraRoot() {
     }
     val deletedPrefs = remember(context) {
         context.getSharedPreferences("cinemora-deleted-catalog", Context.MODE_PRIVATE)
+    }
+    val m3uDeletedPrefs = remember(context) {
+        context.getSharedPreferences("cinemora-m3u-deleted", Context.MODE_PRIVATE)
+    }
+    val iptvDeletedPrefs = remember(context) {
+        context.getSharedPreferences("cinemora-iptv-deleted", Context.MODE_PRIVATE)
     }
     val favoritesPrefs = remember(context) {
         context.getSharedPreferences("cinemora-favorites", Context.MODE_PRIVATE)
@@ -2469,6 +2638,12 @@ fun CinemoraRoot() {
     var deletedCatalogKeys by remember(deletedPrefs) {
         mutableStateOf(deletedPrefs.readStringSet("keys"))
     }
+    var deletedM3uKeys by remember(m3uDeletedPrefs) {
+        mutableStateOf(m3uDeletedPrefs.readStringSet("keys"))
+    }
+    var deletedIptvKeys by remember(iptvDeletedPrefs) {
+        mutableStateOf(iptvDeletedPrefs.readStringSet("keys"))
+    }
     var favoriteCatalogKeys by remember(favoritesPrefs) {
         mutableStateOf(favoritesPrefs.readStringSet("keys"))
     }
@@ -2491,6 +2666,9 @@ fun CinemoraRoot() {
     var privateShelfUnlocked by remember { mutableStateOf(false) }
     var validationMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var catalog by remember(context) { mutableStateOf(emptyList<CatalogEntry>()) }
+    var m3uCatalog by remember(context) { mutableStateOf(emptyList<CatalogEntry>()) }
+    var m3uRefreshing by remember { mutableStateOf(false) }
+    var m3uMessage by remember { mutableStateOf<String?>(null) }
     var channelCatalog by remember(context) { mutableStateOf(emptyList<CatalogEntry>()) }
     var adultCatalog by remember(context) { mutableStateOf(emptyList<CatalogEntry>()) }
     var loading by remember { mutableStateOf(false) }
@@ -2499,9 +2677,8 @@ fun CinemoraRoot() {
     var libraryRefreshWarning by remember { mutableStateOf<String?>(null) }
     var channelRefreshMessage by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val favoriteEntries = remember(catalog, channelCatalog, favoriteCatalogKeys) {
-        (catalog + channelCatalog).distinctBy(::catalogKey)
-            .filter { catalogKey(it) in favoriteCatalogKeys }
+    val favoriteEntries = remember(catalog, favoriteCatalogKeys) {
+        catalog.distinctBy(::catalogKey).filter { catalogKey(it) in favoriteCatalogKeys }
     }
     val toggleFavorite: (CatalogEntry) -> Unit = { entry ->
         val key = catalogKey(entry)
@@ -2611,28 +2788,39 @@ fun CinemoraRoot() {
                             adultPrefs.edit().putStringSet("local_files", localPrivateFiles.toSet()).apply()
                         }
                         else -> {
-                            catalog = mergeCatalogEntries(catalog, imported)
+                            m3uCatalog = mergeCatalogEntries(m3uCatalog, imported)
+                                .filterNot { deletionKey(it) in deletedM3uKeys }
                             localMovieFiles = (localMovieFiles + fileSources).distinct()
                             playlistPrefs.edit().putStringSet("local_files", localMovieFiles.toSet()).apply()
+                            val saved = withContext(Dispatchers.IO) {
+                                runCatching { saveM3uCatalogCache(context, m3uCatalog) }.isSuccess
+                            }
+                            m3uMessage = if (saved) {
+                                "تم استيراد ${imported.size} عنصراً من ${uris.size} ملفات إلى قسم M3U فقط. $warningText"
+                            } else "تمت قراءة القائمة، لكن تعذر حفظ مكتبة M3U محلياً."
                         }
                     }
-                    val moviesSnapshot = catalog
-                    val channelsSnapshot = channelCatalog
-                    val privateSnapshot = adultCatalog
-                    val saved = withContext(Dispatchers.IO) {
-                        runCatching {
-                            saveCatalogCache(context, moviesSnapshot, channelsSnapshot, privateSnapshot)
-                        }.isSuccess
+                    if (target == "channels") {
+                        val saved = withContext(Dispatchers.IO) {
+                            runCatching { saveIptvCatalogCache(context, channelCatalog) }.isSuccess
+                        }
+                        channelRefreshMessage = if (saved) {
+                            "تم استيراد ${imported.size} عنصراً من ${uris.size} ملفات إلى IPTV فقط. $warningText"
+                        } else "تمت قراءة القنوات، لكن تعذر حفظ IPTV محلياً."
+                    } else if (target == "private") {
+                        val saved = withContext(Dispatchers.IO) {
+                            runCatching { saveCatalogCache(context, catalog, emptyList(), adultCatalog) }.isSuccess
+                        }
+                        catalogError = if (saved) "تم استيراد العناصر الخاصة وحفظها محلياً. $warningText"
+                            else "تمت قراءة القوائم الخاصة، لكن تعذر حفظها محلياً."
                     }
-                    val importMessage = if (saved) {
-                        "تم استيراد ${imported.size} عنصراً من ${uris.size} ملفات مختارة وحفظها محلياً. $warningText"
-                    } else "تمت قراءة القوائم، لكن تعذر حفظها محلياً."
-                    if (target == "channels") channelRefreshMessage = importMessage
-                    else catalogError = importMessage
                 }.onFailure { error ->
-                    val importError = "تعذر استيراد ملفات M3U: " + (error.message ?: "خطأ في الملفات")
-                    if (target == "channels") channelRefreshMessage = importError
-                    else catalogError = importError
+                    val msg = "تعذر استيراد ملفات M3U: " + (error.message ?: "خطأ في الملفات")
+                    when (target) {
+                        "channels" -> channelRefreshMessage = msg
+                        "movies" -> m3uMessage = msg
+                        else -> catalogError = msg
+                    }
                 }
             }
         }
@@ -2659,49 +2847,21 @@ fun CinemoraRoot() {
                 // The first refresh can run before Compose has recomposed with the disk cache.
                 // Re-read it here so a failed/offline refresh cannot replace saved lists with an empty state.
                 val cachedBeforeRefresh = withContext(Dispatchers.IO) { readCatalogCache(context) }
-            val customSources = customPlaylistUrls.distinct().mapIndexed { index, url ->
-                val type = if (includes(url, "series", "shows", "مسلسلات")) "مسلسل" else "فيلم"
-                PlaylistSource("قائمة مضافة " + (index + 1), url, type)
-            }
-            val allSources = PLAYLIST_SOURCES + customSources
-            val channelSources = CHANNEL_PLAYLIST_SOURCES + channelPlaylistUrls.distinct().mapIndexed { index, url ->
-                PlaylistSource(channelPlaylistSourceName(url), url, "قناة")
-            }
-            val adultSources = adultPlaylistUrls.distinct().mapIndexed { index, url ->
-                PlaylistSource("قائمة خاصة " + (index + 1), url, "فيلم")
-            }
-            val stalkerSourceSnapshot = stalkerPortals
-            val stalkerResults = withContext(Dispatchers.IO) {
-                stalkerSourceSnapshot.map { portal ->
-                    portal.name to runCatching { fetchStalkerPortalChannels(portal) }
-                }
-            }
+            val allSources = PLAYLIST_SOURCES
             val loadResult = withContext(Dispatchers.IO) {
                 val results = allSources.map { source ->
                     async { source.name to fetchPlaylistEntries(source) }
                 }.awaitAll()
-                val channelResults = channelSources.map { source ->
-                    async { source.name to fetchPlaylistEntries(source) }
-                }.awaitAll()
-                // Private sources can contain all maturity levels and stay behind the PIN-protected shelf.
-                val adultResults = adultSources.map { source ->
-                    async { source.name to fetchPlaylistEntries(source, includeExplicit = true) }
-                }.awaitAll()
                 val commons = async { loadWikimediaPublicDomainFilms() }.await()
                 val peerTubeItems = async { discoverPeerTubeFeatureFilms() }.await()
-                FullCatalogLoad(
-                    results, channelResults, adultResults, commons.items,
-                    peerTubeItems, commons.diagnostic
-                )
+                FullCatalogLoad(results, emptyList(), emptyList(), commons.items,
+                    peerTubeItems, commons.diagnostic)
             }
 
             val results = loadResult.regularResults
-            val successful = results.filter { it.second.isSuccess }
-            val m3uEntries = successful.flatMap { it.second.getOrDefault(emptyList()) }
             val imdaRatings = withContext(Dispatchers.IO) { loadImdaM18Ratings(context) }
             val freshEntries = enrichWithImdaM18(
-                OPEN_FILM_CATALOG + loadResult.commonsItems +
-                    loadResult.peerTubeItems + m3uEntries,
+                OPEN_FILM_CATALOG + loadResult.commonsItems + loadResult.peerTubeItems,
                 imdaRatings
             )
             val verifiedMatureEntries = enrichWithImdaM18(
@@ -2735,41 +2895,16 @@ fun CinemoraRoot() {
                 .apply()
             newCatalogItems = merged.filter { catalogKey(it) in updatedNewKeys }
             catalog = merged
-            val anySourceLoaded = (results + loadResult.channelResults + loadResult.adultResults + stalkerResults)
-                .any { it.second.isSuccess } || loadResult.commonsItems.isNotEmpty() ||
-                loadResult.peerTubeItems.isNotEmpty()
+            val anySourceLoaded = results.any { it.second.isSuccess } ||
+                loadResult.commonsItems.isNotEmpty() || loadResult.peerTubeItems.isNotEmpty()
             if (anySourceLoaded) {
                 statusPrefs.edit().putLong("last_catalog_refresh", System.currentTimeMillis()).apply()
             }
-            val refreshedChannelSourceNames =
-                loadResult.channelResults.filter { it.second.isSuccess }.map { it.first } +
-                    stalkerResults.filter { it.second.isSuccess }
-                        .flatMap { it.second.getOrDefault(emptyList()).map { entry -> entry.source } }
-            val oldChannelSnapshot = channelCatalog.ifEmpty { cachedBeforeRefresh?.channels.orEmpty() }
-            val preservedChannelSnapshot =
-                oldChannelSnapshot.filterNot { it.source in refreshedChannelSourceNames }
-            channelCatalog = mergeChannelEntries(
-                preservedChannelSnapshot,
-                loadResult.channelResults.filter { it.second.isSuccess }
-                    .flatMap { it.second.getOrDefault(emptyList()) },
-                stalkerResults.filter { it.second.isSuccess }
-                    .flatMap { it.second.getOrDefault(emptyList()) }
-            ).filter { entry ->
-                entry.streamUrls.isNotEmpty() && entry.streamUrls.none(::isBlockedArchiveUrl)
-            }.filterNot { deletionKey(it) in deletedCatalogKeys }
-            adultCatalog = mergeCatalogEntries(
-                adultCatalog.ifEmpty { cachedBeforeRefresh?.mature.orEmpty() },
-                SAPPHIC_FREE_CATALOG,
-                loadResult.adultResults.filter { it.second.isSuccess }
-                    .flatMap { it.second.getOrDefault(emptyList()) }
-            ).filter { entry ->
-                entry.streamUrls.isNotEmpty() && entry.streamUrls.none(::isBlockedArchiveUrl)
-            }.filterNot { deletionKey(it) in deletedCatalogKeys }
             withContext(Dispatchers.IO) {
-                saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
+                saveCatalogCache(context, catalog, emptyList(), adultCatalog)
             }
 
-            val allSourceResults = results + loadResult.channelResults + loadResult.adultResults + stalkerResults
+            val allSourceResults = results
             val failedSourceResults = allSourceResults.filter { !it.second.isSuccess }
             val failedSources = failedSourceResults.size
             val warnings = mutableListOf<String>()
@@ -2788,6 +2923,51 @@ fun CinemoraRoot() {
                     ". احتفظنا بالبيانات المحفوظة؛ حاول مرة أخرى عند استقرار الاتصال."
             } finally {
                 loading = false
+            }
+        }
+    }
+
+    val refreshM3uPlaylists: () -> Unit = {
+        scope.launch {
+            if (m3uRefreshing) return@launch
+            m3uRefreshing = true
+            m3uMessage = null
+            try {
+                val sources = customPlaylistUrls.distinct().mapIndexed { index, url ->
+                    val type = if (includes(url, "series", "shows", "مسلسلات")) "مسلسل" else "فيلم"
+                    PlaylistSource(customPlaylistSourceName(url).ifBlank { "قائمة M3U ${index + 1}" }, url, type)
+                }
+                val outcomes = withContext(Dispatchers.IO) {
+                    coroutineScope {
+                        sources.map { source ->
+                            async { source.name to fetchPlaylistEntries(source) }
+                        }.awaitAll()
+                    }
+                }
+                val succeeded = outcomes.filter { it.second.isSuccess }
+                val failed = outcomes.filterNot { it.second.isSuccess }
+                val refreshedSources = succeeded.map { it.first }.toSet()
+                val preserved = m3uCatalog.filterNot { it.source in refreshedSources }
+                val fetchedItems = succeeded.flatMap { it.second.getOrDefault(emptyList()) }
+                val updated = mergeCatalogEntries(preserved, fetchedItems)
+                    .filter { it.streamUrls.isNotEmpty() && it.streamUrls.none(::isBlockedArchiveUrl) }
+                    .filterNot { deletionKey(it) in deletedM3uKeys }
+                m3uCatalog = updated
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching { saveM3uCatalogCache(context, updated) }.isSuccess
+                }
+                m3uMessage = when {
+                    !saved -> "تم فحص قوائم M3U، لكن تعذر حفظ النتائج محلياً."
+                    outcomes.isEmpty() -> "لا توجد قوائم M3U مضافة. أضف قائمة أو استورد ملفاً من الهاتف."
+                    succeeded.isEmpty() -> "تعذر تحديث قوائم M3U؛ احتُفظ بالعناصر السابقة. " +
+                        failed.take(3).joinToString(" • ") { it.first + ": " + (it.second.exceptionOrNull()?.message ?: "فشل الاتصال") }
+                    failed.isNotEmpty() -> "تم تحديث ${succeeded.size} قائمة M3U، وتعذر تحديث ${failed.size}. احتُفظ ببيانات القوائم المتعذرة."
+                    else -> "تم تحديث ${succeeded.size} قائمة M3U وحفظ ${fetchedItems.size} عنصراً في قسم M3U فقط."
+                }
+            } catch (error: Exception) {
+                m3uMessage = "تعذر تحديث قوائم M3U: " + (error.message ?: "خطأ غير معروف") + ". بقيت البيانات المحفوظة كما هي."
+            } finally {
+                m3uRefreshing = false
             }
         }
     }
@@ -2852,7 +3032,7 @@ fun CinemoraRoot() {
 
                 val cachedChannels = if (channelCatalog.isNotEmpty()) channelCatalog else
                     withContext(Dispatchers.IO) {
-                        readCatalogCache(context)?.channels.orEmpty()
+                        readIptvCatalogCache(context) ?: readCatalogCache(context)?.channels.orEmpty()
                     }
                 val refreshedNames = successfulM3u.map { it.first }.toSet() +
                     successfulMag.flatMap { pair ->
@@ -2862,12 +3042,13 @@ fun CinemoraRoot() {
                 val freshM3u = successfulM3u.flatMap { it.second.getOrDefault(emptyList()) }
                 val freshMag = successfulMag.flatMap { it.second.getOrDefault(emptyList()) }
                 val updated = mergeChannelEntries(preserved, freshM3u, freshMag)
-                    .filterNot { deletionKey(it) in deletedCatalogKeys }
+                    .filterNot { deletionKey(it) in deletedIptvKeys }
                 channelCatalog = updated
 
                 magResults.forEach { pair ->
                     val portal = pair.first
-                    val status = if (pair.second.isSuccess) "تم الاتصال" else "تعذر الاتصال"
+                    val status = if (pair.second.isSuccess) "تم الاتصال" else
+                        "تعذر الاتصال: " + (pair.second.exceptionOrNull()?.message?.take(180) ?: "خطأ غير معروف")
                     val fetchedCount = pair.second.getOrNull()?.size
                     val updatedPortals = stalkerPortals.map { savedPortal ->
                         if (savedPortal.id == portal.id) savedPortal.copy(
@@ -2880,12 +3061,8 @@ fun CinemoraRoot() {
                     writeStalkerPortals(context, updatedPortals)
                 }
 
-                val moviesSnapshot = catalog
-                val privateSnapshot = adultCatalog
                 val saved = withContext(Dispatchers.IO) {
-                    runCatching {
-                        saveCatalogCache(context, moviesSnapshot, updated, privateSnapshot)
-                    }.isSuccess
+                    runCatching { saveIptvCatalogCache(context, updated) }.isSuccess
                 }
                 val updatedCount = successfulM3u.size + successfulMag.size
                 val failedCount = failedM3u.size + failedMag.size
@@ -2970,22 +3147,18 @@ fun CinemoraRoot() {
                     result.onSuccess { imported ->
                         updateStalkerPortalStatus(portal.id, "تم الاتصال", imported.size)
                         channelCatalog = mergeChannelEntries(channelCatalog, imported)
-                            .filterNot { deletionKey(it) in deletedCatalogKeys }
-                        val moviesSnapshot = catalog
-                        val channelsSnapshot = channelCatalog
-                        val privateSnapshot = adultCatalog
+                            .filterNot { deletionKey(it) in deletedIptvKeys }
                         val saved = withContext(Dispatchers.IO) {
-                            runCatching {
-                                saveCatalogCache(context, moviesSnapshot, channelsSnapshot, privateSnapshot)
-                            }.isSuccess
+                            runCatching { saveIptvCatalogCache(context, channelCatalog) }.isSuccess
                         }
                         channelRefreshMessage = if (saved) {
                             "تم الاتصال ببوابة ${portal.name} وإضافة ${imported.size} قناة. لم تُعلّم القنوات كعاملة قبل اختبار تشغيلها."
                         } else "تم جلب قنوات البوابة، لكن تعذر حفظها محلياً."
                     }.onFailure { error ->
-                        updateStalkerPortalStatus(portal.id, "تعذر الاتصال", null)
-                        channelRefreshMessage = "حُفظت بيانات بوابة MAG، لكن تعذر جلب القنوات: " +
-                            (error.message ?: "تحقق من البوابة وعنوان MAC وتفعيل الجهاز لدى المزود.")
+                        val reason = error.message?.take(220)
+                            ?: "تحقق من البوابة وعنوان MAC وتفعيل الجهاز لدى المزود."
+                        updateStalkerPortalStatus(portal.id, "تعذر الاتصال: $reason", null)
+                        channelRefreshMessage = "حُفظت بيانات بوابة MAG، لكن تعذر جلب القنوات: $reason"
                     }
                 }
                 true
@@ -3003,28 +3176,39 @@ fun CinemoraRoot() {
         }
         scope.launch {
             withContext(Dispatchers.IO) {
-                saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
+                saveIptvCatalogCache(context, channelCatalog)
             }
         }
     }
     val removePlaylist: (String) -> Unit = { value ->
-        val sourceToRemove = customPlaylistSourceName(value)
-        val legacyIndex = customPlaylistUrls.indexOf(value) + 1
-        val updated = customPlaylistUrls.filterNot { it == value }
-        customPlaylistUrls = updated
-        playlistPrefs.writePlaylistUrls("urls", updated)
-        catalog = catalog.filterNot {
-            it.source == sourceToRemove || it.source == "قائمة مضافة $legacyIndex"
+        val localFile = value.startsWith("ملف محلي •")
+        val matchedUrl = customPlaylistUrls.firstOrNull {
+            it == value || customPlaylistSourceName(it) == value
         }
-        newCatalogItems = newCatalogItems.filterNot {
-            it.source == sourceToRemove || it.source == "قائمة مضافة $legacyIndex"
+        val legacyIndex = matchedUrl?.let { customPlaylistUrls.indexOf(it) + 1 }
+        if (matchedUrl != null) {
+            val updated = customPlaylistUrls.filterNot { it == matchedUrl }
+            customPlaylistUrls = updated
+            playlistPrefs.writePlaylistUrls("urls", updated)
         }
+        if (localFile) {
+            localMovieFiles = localMovieFiles.filterNot { it == value }
+            playlistPrefs.edit().putStringSet("local_files", localMovieFiles.toSet()).apply()
+        }
+        val sourceNames = buildSet {
+            add(value)
+            matchedUrl?.let { add(customPlaylistSourceName(it)) }
+            legacyIndex?.let { add("قائمة مضافة $it") }
+        }
+        m3uCatalog = m3uCatalog.filterNot { it.source in sourceNames }
+        newCatalogItems = newCatalogItems.filterNot { it.source in sourceNames }
         scope.launch {
-            withContext(Dispatchers.IO) {
-                runCatching { saveCatalogCache(context, catalog, channelCatalog, adultCatalog) }
+            val saved = withContext(Dispatchers.IO) {
+                runCatching { saveM3uCatalogCache(context, m3uCatalog) }.isSuccess
             }
+            m3uMessage = if (saved) "تم حذف قائمة M3U المحددة ومحتوياتها المحفوظة فقط."
+                else "حُذفت القائمة من الشاشة، لكن تعذر تحديث التخزين المحلي."
         }
-        loadCatalog()
     }
     val removeChannelPlaylist: (String) -> Unit = { value ->
         val matchedUrl = channelPlaylistUrls.firstOrNull {
@@ -3037,6 +3221,10 @@ fun CinemoraRoot() {
             channelPlaylistUrls = updated
             channelPrefs.writePlaylistUrls("urls", updated)
         }
+        if (value.startsWith("ملف محلي •")) {
+            localChannelFiles = localChannelFiles.filterNot { it == value }
+            channelPrefs.edit().putStringSet("local_files", localChannelFiles.toSet()).apply()
+        }
         val sourcesToRemove = buildSet {
             add(sourceToRemove)
             if (legacyIndex != null) add("قائمة قنوات مضافة $legacyIndex")
@@ -3044,7 +3232,7 @@ fun CinemoraRoot() {
         channelCatalog = channelCatalog.filterNot { it.source in sourcesToRemove }
         scope.launch {
             withContext(Dispatchers.IO) {
-                runCatching { saveCatalogCache(context, catalog, channelCatalog, adultCatalog) }
+                runCatching { saveIptvCatalogCache(context, channelCatalog) }
             }
         }
     }
@@ -3063,19 +3251,45 @@ fun CinemoraRoot() {
     LaunchedEffect(Unit) {
         val cached = withContext(Dispatchers.IO) { readCatalogCache(context) }
         if (cached != null) {
-            catalog = cached.movies.map { entry ->
+            val normalizedLegacyMovies = cached.movies.map { entry ->
                 val legacyIndex = Regex("^قائمة مضافة (\\d+)$")
                     .matchEntire(entry.source)?.groupValues?.getOrNull(1)?.toIntOrNull()?.minus(1)
                 val matchingUrl = legacyIndex?.let { customPlaylistUrls.getOrNull(it) }
                 if (matchingUrl != null) entry.copy(source = customPlaylistSourceName(matchingUrl))
                 else entry
-            }.filterNot {
-                deletionKey(it) in deletedCatalogKeys || it.category == LEGACY_REMOVED_MATURE_CATEGORY ||
-                    it.category == "الأعمال الناضجة +18"
             }
-            channelCatalog = cached.channels.filterNot { deletionKey(it) in deletedCatalogKeys }
+            val isManagedM3uEntry: (CatalogEntry) -> Boolean = { entry ->
+                entry.source.startsWith("ملف محلي •") ||
+                    entry.source.startsWith("قائمة مضافة ") ||
+                    customPlaylistUrls.any { customPlaylistSourceName(it) == entry.source }
+            }
+            val migratedM3u = normalizedLegacyMovies.filter(isManagedM3uEntry)
+                .filterNot { deletionKey(it) in deletedM3uKeys || deletionKey(it) in deletedCatalogKeys }
+            val publicMovies = normalizedLegacyMovies.filterNot(isManagedM3uEntry)
+                .filterNot {
+                    deletionKey(it) in deletedCatalogKeys ||
+                        it.category == LEGACY_REMOVED_MATURE_CATEGORY ||
+                        it.category == "الأعمال الناضجة +18"
+                }
+            val independentM3u = withContext(Dispatchers.IO) { readM3uCatalogCache(context) }
+            m3uCatalog = mergeCatalogEntries(independentM3u, migratedM3u)
+                .filterNot { deletionKey(it) in deletedM3uKeys }
+            catalog = publicMovies
+            val independentIptv = withContext(Dispatchers.IO) { readIptvCatalogCache(context) }
+            channelCatalog = (independentIptv ?: cached.channels)
+                .filterNot { deletionKey(it) in deletedIptvKeys }
             adultCatalog = cached.mature.filterNot { deletionKey(it) in deletedCatalogKeys }
             newCatalogItems = catalog.filter { catalogKey(it) in newCatalogKeys }
+            if (migratedM3u.isNotEmpty() || (independentIptv == null && cached.channels.isNotEmpty())) {
+                withContext(Dispatchers.IO) {
+                    saveM3uCatalogCache(context, m3uCatalog)
+                    saveIptvCatalogCache(context, channelCatalog)
+                    saveCatalogCache(context, catalog, emptyList(), adultCatalog)
+                }
+            }
+        } else {
+            m3uCatalog = withContext(Dispatchers.IO) { readM3uCatalogCache(context) }
+            channelCatalog = withContext(Dispatchers.IO) { readIptvCatalogCache(context).orEmpty() }
         }
         // WorkManager is a background convenience; its initialization must not
         // prevent the already-cached library screen from opening.
@@ -3195,6 +3409,10 @@ fun CinemoraRoot() {
                 }
             },
             catalogItems = catalog,
+            m3uItems = m3uCatalog,
+            m3uRefreshing = m3uRefreshing,
+            m3uMessage = m3uMessage,
+            onRefreshM3uPlaylists = refreshM3uPlaylists,
             newCatalogItems = newCatalogItems,
             channelItems = channelCatalog,
             privateItems = adultCatalog,
@@ -3243,22 +3461,41 @@ fun CinemoraRoot() {
             onDeleteCatalogItem = { entry ->
                 val playbackKey = catalogKey(entry)
                 val key = deletionKey(entry)
-                deletedCatalogKeys = deletedCatalogKeys + key
-                deletedPrefs.edit().putStringSet("keys", deletedCatalogKeys.toMutableSet()).apply()
-                catalog = catalog.filterNot { deletionKey(it) == key }
-                newCatalogItems = newCatalogItems.filterNot { deletionKey(it) == key }
-                channelCatalog = channelCatalog.filterNot { deletionKey(it) == key }
-                adultCatalog = adultCatalog.filterNot { deletionKey(it) == key }
-                scope.launch {
-                    val saved = withContext(Dispatchers.IO) {
-                        runCatching {
-                            saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
-                        }.isSuccess
+                when {
+                    m3uCatalog.any { catalogKey(it) == playbackKey } -> {
+                        deletedM3uKeys = deletedM3uKeys + key
+                        m3uDeletedPrefs.edit().putStringSet("keys", deletedM3uKeys.toMutableSet()).apply()
+                        m3uCatalog = m3uCatalog.filterNot { deletionKey(it) == key }
+                        scope.launch {
+                            val saved = withContext(Dispatchers.IO) {
+                                runCatching { saveM3uCatalogCache(context, m3uCatalog) }.isSuccess
+                            }
+                            if (!saved) m3uMessage = "تعذر حفظ حذف عنصر M3U محلياً."
+                        }
                     }
-                    if (!saved) {
-                        val deleteError = "تعذر حفظ الحذف محلياً؛ تحقق من مساحة التخزين."
-                        if (entry.contentType == "قناة") channelRefreshMessage = deleteError
-                        else catalogError = deleteError
+                    channelCatalog.any { catalogKey(it) == playbackKey } -> {
+                        deletedIptvKeys = deletedIptvKeys + key
+                        iptvDeletedPrefs.edit().putStringSet("keys", deletedIptvKeys.toMutableSet()).apply()
+                        channelCatalog = channelCatalog.filterNot { deletionKey(it) == key }
+                        scope.launch {
+                            val saved = withContext(Dispatchers.IO) {
+                                runCatching { saveIptvCatalogCache(context, channelCatalog) }.isSuccess
+                            }
+                            if (!saved) channelRefreshMessage = "تعذر حفظ حذف عنصر IPTV محلياً."
+                        }
+                    }
+                    else -> {
+                        deletedCatalogKeys = deletedCatalogKeys + key
+                        deletedPrefs.edit().putStringSet("keys", deletedCatalogKeys.toMutableSet()).apply()
+                        catalog = catalog.filterNot { deletionKey(it) == key }
+                        newCatalogItems = newCatalogItems.filterNot { deletionKey(it) == key }
+                        adultCatalog = adultCatalog.filterNot { deletionKey(it) == key }
+                        scope.launch {
+                            val saved = withContext(Dispatchers.IO) {
+                                runCatching { saveCatalogCache(context, catalog, emptyList(), adultCatalog) }.isSuccess
+                            }
+                            if (!saved) catalogError = "تعذر حفظ الحذف محلياً؛ تحقق من مساحة التخزين."
+                        }
                     }
                 }
                 playbackStatuses.remove(playbackKey)
@@ -3285,25 +3522,35 @@ private fun SmartFilmDiscoveryScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
+    var appliedQuery by rememberSaveable { mutableStateOf("") }
     var descriptionMode by rememberSaveable { mutableStateOf(false) }
     var onlyPlayable by rememberSaveable { mutableStateOf(false) }
     var deepResults by remember { mutableStateOf(emptyList<DeepScoutResult>()) }
     var deepLoading by remember { mutableStateOf(false) }
     var deepMessage by remember { mutableStateOf<String?>(null) }
-    val normalized = remember(query) { normalizeDiscoveryText(query) }
-    val results = remember(items, normalized, onlyPlayable, playbackStatuses) {
+    var inAppPageUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(query) {
+        kotlinx.coroutines.delay(280L)
+        appliedQuery = query
+    }
+    val normalized = remember(appliedQuery) { normalizeDiscoveryText(appliedQuery) }
+    val indexedItems = remember(items) {
         items.asSequence()
             .filter { it.contentType == "فيلم" || it.contentType == "فيلم قصير" }
-            .filter { entry ->
-                normalized.isBlank() ||
-                    normalizeDiscoveryText(entry.title).contains(normalized) ||
-                    normalizeDiscoveryText(entry.category).contains(normalized) ||
-                    normalizeDiscoveryText(entry.author.orEmpty()).contains(normalized) ||
-                    normalizeDiscoveryText(entry.year.orEmpty()).contains(normalized) ||
-                    normalizeDiscoveryText(entry.language.orEmpty()).contains(normalized) ||
-                    normalizeDiscoveryText(entry.country.orEmpty()).contains(normalized) ||
-                    normalizeDiscoveryText(entry.source).contains(normalized)
-            }
+            .map { entry ->
+                val searchableText = normalizeDiscoveryText(
+                    listOf(
+                        entry.title, entry.category, entry.author.orEmpty(), entry.year.orEmpty(),
+                        entry.language.orEmpty(), entry.country.orEmpty(), entry.source
+                    ).joinToString(" ")
+                )
+                entry to searchableText
+            }.toList()
+    }
+    val results = remember(indexedItems, normalized, onlyPlayable, playbackStatuses) {
+        indexedItems.asSequence()
+            .filter { (_, text) -> normalized.isBlank() || text.contains(normalized) }
+            .map { it.first }
             .filter { !onlyPlayable || playbackStatuses[catalogKey(it)] == "working" }
             .distinctBy { catalogKey(it) }
             .take(100)
@@ -3344,14 +3591,19 @@ private fun SmartFilmDiscoveryScreen(
                         Pair(combined, listOf(archive.size, commons.size, peerTube.size, knowledge.size, web.size))
                     }
                 }
-                deepResults = searchReport.first
+                val freshResults = searchReport.first
                 val counts = searchReport.second
                 val sourceSummary = "الأرشيف ${counts[0]} • Commons ${counts[1]} • PeerTube ${counts[2]} • Wikidata ${counts[3]} • الويب والسحابة ${counts[4]}"
+                if (freshResults.isNotEmpty()) deepResults = freshResults
                 val playableCount = deepResults.count { it.playableEntry != null }
-                deepMessage = if (deepResults.isEmpty()) {
-                    "لم تظهر نتائج لهذه العبارة. $sourceSummary. جرّب الاسم الأصلي أو اسم المخرج أو الممثل."
+                deepMessage = if (freshResults.isEmpty()) {
+                    if (deepResults.isNotEmpty()) {
+                        "لم يُعثر على نتائج جديدة لهذه المحاولة؛ احتُفظ بالنتائج السابقة وعددها ${deepResults.size}. $sourceSummary."
+                    } else {
+                        "لم تظهر نتائج لهذه العبارة. $sourceSummary. جرّب الاسم الأصلي أو اسم المخرج أو الممثل."
+                    }
                 } else {
-                    "اكتمل البحث في الفهارس وصفحات الويب العامة: ${deepResults.size} نتيجة؛ ${playableCount} نتيجة يمكن تجربة فتحها داخل CINEMORA. $sourceSummary. نتائج التخزين السحابي صفحات اكتشاف وليست تأكيداً لصلاحية الملف أو الوصول."
+                    "اكتمل البحث في الفهارس وصفحات الويب العامة: ${freshResults.size} نتيجة؛ ${playableCount} نتيجة يمكن تجربة فتحها داخل CINEMORA. $sourceSummary. نتائج التخزين السحابي صفحات اكتشاف وليست تأكيداً لصلاحية الملف أو الوصول."
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
@@ -3367,7 +3619,7 @@ private fun SmartFilmDiscoveryScreen(
         val uri = Uri.parse(baseUrl).buildUpon()
             .appendQueryParameter("q", terms)
             .build()
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+        inAppPageUrl = uri.toString()
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -3497,13 +3749,13 @@ private fun SmartFilmDiscoveryScreen(
         }
 
         DeepScoutExtensionsPanel(
-        query = query,
-        descriptionMode = descriptionMode,
-        onDescriptionModeChange = { descriptionMode = it }
-    )
+            query = appliedQuery,
+            descriptionMode = descriptionMode,
+            onDescriptionModeChange = { descriptionMode = it }
+        )
 
-    if (deepMessage != null) {
-            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF211E19))) {
+        if (deepMessage != null) {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF211E19))) {
                 Text(deepMessage.orEmpty(), modifier = Modifier.padding(12.dp), color = Gold,
                     fontSize = 10.sp, lineHeight = 16.sp)
             }
@@ -3531,7 +3783,7 @@ private fun SmartFilmDiscoveryScreen(
                         OutlinedButton(
                             onClick = {
                                 runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(result.pageUrl)))
+                                    inAppPageUrl = result.pageUrl
                                 }
                             },
                             modifier = Modifier.weight(1f),
@@ -3543,7 +3795,44 @@ private fun SmartFilmDiscoveryScreen(
             }
         }
 
-        FreeRomanceSourcesPanel(query = query, onPlay = onPlay)
+        if (inAppPageUrl != null) {
+            BackHandler(enabled = true) { inAppPageUrl = null }
+            AlertDialog(
+                onDismissRequest = { inAppPageUrl = null },
+                title = {
+                    Text("متصفح CINEMORA", color = Ivory, fontWeight = FontWeight.Bold)
+                },
+                text = {
+                    AndroidView(
+                        modifier = Modifier.fillMaxWidth().height(560.dp),
+                        factory = { viewContext ->
+                            WebView(viewContext).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.loadsImagesAutomatically = true
+                                settings.mediaPlaybackRequiresUserGesture = false
+                                settings.javaScriptCanOpenWindowsAutomatically = false
+                                webViewClient = WebViewClient()
+                                webChromeClient = WebChromeClient()
+                                loadUrl(inAppPageUrl.orEmpty())
+                            }
+                        },
+                        update = { webView ->
+                            val target = inAppPageUrl.orEmpty()
+                            if (target.isNotBlank() && webView.url != target) webView.loadUrl(target)
+                        }
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { inAppPageUrl = null }) {
+                        Text("العودة إلى النتائج", color = Gold)
+                    }
+                },
+                containerColor = Panel
+            )
+        }
+
+        FreeRomanceSourcesPanel(query = appliedQuery, onPlay = onPlay)
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("نتائج المكتبة", color = Ivory, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -3795,7 +4084,7 @@ private fun searchInternetArchiveFilms(rawQuery: String): List<DeepScoutResult> 
         .take(100)
     if (clean.length < 2) return emptyList()
     val safeQuery = clean.replace("\\", " ").replace("\"", " ")
-    val descriptionKeywords = clean.split(Regex("""\s+"""))
+    val descriptionKeywords = clean.split(Regex("""\\s+"""))
         .filter { token ->
             token.length >= 3 && token.lowercase(Locale.ROOT) !in setOf(
                 "the", "and", "with", "from", "that", "this", "about", "film", "movie",
@@ -3806,7 +4095,7 @@ private fun searchInternetArchiveFilms(rawQuery: String): List<DeepScoutResult> 
         .take(6)
         .joinToString(" ")
         .replace("\\", " ").replace("\"", " ")
-    val query = if (descriptionKeywords.isNotBlank() && clean.split(Regex("""\s+""")).size >= 5) {
+    val query = if (descriptionKeywords.isNotBlank() && clean.split(Regex("""\\s+""")).size >= 5) {
         """mediatype:movies AND (title:"$safeQuery" OR description:"$safeQuery" OR description:"$descriptionKeywords")"""
     } else {
         """mediatype:movies AND (title:"$safeQuery" OR description:"$safeQuery")"""
@@ -4202,6 +4491,10 @@ private fun CinemoraHomeScreen(
     validationMessage: String?,
     onPlay: () -> Unit,
     catalogItems: List<CatalogEntry>,
+    m3uItems: List<CatalogEntry>,
+    m3uRefreshing: Boolean,
+    m3uMessage: String?,
+    onRefreshM3uPlaylists: () -> Unit,
     newCatalogItems: List<CatalogEntry>,
     channelItems: List<CatalogEntry>,
     privateItems: List<CatalogEntry>,
@@ -4453,6 +4746,10 @@ private fun CinemoraHomeScreen(
                 selectedShelf = selectedShelf,
                 onShelfSelected = { selectedShelf = it },
                 items = catalogItems,
+                m3uItems = m3uItems,
+                m3uRefreshing = m3uRefreshing,
+                m3uMessage = m3uMessage,
+                onRefreshM3uPlaylists = onRefreshM3uPlaylists,
                 newItems = newCatalogItems,
                 channels = channelItems,
                 privateItems = privateItems,
@@ -4545,7 +4842,7 @@ private fun CinemoraHomeScreen(
                                 listOf(
                                     "مكتبتي" to "مكتبتي",
                                     "المفضلة" to "المفضلة",
-                                    "التلفزيون" to "القنوات",
+                                    "IPTV والاشتراكات" to "القنوات",
                                     "إدارة قوائم M3U" to "إدارة M3U",
                                                 "وصل حديثاً" to "القائمة الجديدة"
                                 ).forEach { (label, destination) ->
@@ -4631,6 +4928,10 @@ private fun CatalogSection(
     selectedShelf: String,
     onShelfSelected: (String) -> Unit,
     items: List<CatalogEntry>,
+    m3uItems: List<CatalogEntry>,
+    m3uRefreshing: Boolean,
+    m3uMessage: String?,
+    onRefreshM3uPlaylists: () -> Unit,
     newItems: List<CatalogEntry>,
     channels: List<CatalogEntry>,
     privateItems: List<CatalogEntry>,
@@ -4688,8 +4989,8 @@ private fun CatalogSection(
     var selectedChannelSource by rememberSaveable { mutableStateOf("الكل") }
     var selectedCustomPlaylistSource by rememberSaveable { mutableStateOf("الكل") }
     val channelSourceOptions = remember(channels) { channels.map { it.source }.distinct().sorted() }
-    val customPlaylistSourceOptions = remember(customPlaylistUrls) {
-        customPlaylistUrls.map(::customPlaylistSourceName).distinct()
+    val customPlaylistSourceOptions = remember(customPlaylistUrls, m3uItems) {
+        (customPlaylistUrls.map(::customPlaylistSourceName) + m3uItems.map { it.source }).distinct()
     }
     LaunchedEffect(customPlaylistSourceOptions) {
         if (selectedCustomPlaylistSource != "الكل" &&
@@ -5013,17 +5314,14 @@ private fun CatalogSection(
     }
 
     val shelfItems = when (selectedShelf) {
-        "إدارة M3U" -> emptyList()
+        "إدارة M3U" -> if (selectedCustomPlaylistSource == "الكل") m3uItems
+            else m3uItems.filter { it.source == selectedCustomPlaylistSource }
         "المفضلة" -> favoriteEntries
         "القائمة الجديدة" -> newItems.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) }
         "الأفلام" -> items.filter {
-            it.contentType == "فيلم" && !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) &&
-                (selectedCustomPlaylistSource == "الكل" || it.source == selectedCustomPlaylistSource)
+            it.contentType == "فيلم" && !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
         }
-        "المسلسلات" -> items.filter {
-            it.contentType == "مسلسل" &&
-                (selectedCustomPlaylistSource == "الكل" || it.source == selectedCustomPlaylistSource)
-        }
+        "المسلسلات" -> items.filter { it.contentType == "مسلسل" }
         "القنوات" -> if (selectedChannelSource == "الكل") channels
             else channels.filter { it.source == selectedChannelSource }
         "القسم الخاص" -> if (privateShelfUnlocked) privateItems else emptyList()
@@ -5196,7 +5494,7 @@ private fun CatalogSection(
         if (selectedShelf == "الأفلام" || selectedShelf == "المكتبة" ||
             selectedShelf == "المسلسلات" || selectedShelf == "مكتبتي" || selectedShelf == "المفضلة" ||
             selectedShelf == "القسم الخاص" || selectedShelf == "القنوات" ||
-            selectedShelf == "القائمة الجديدة") {
+            selectedShelf == "القائمة الجديدة" || selectedShelf == "إدارة M3U") {
             Card(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -5252,6 +5550,7 @@ private fun CatalogSection(
                         "الأفلام" -> listOf("الكل", "أفلام")
                         "المسلسلات" -> listOf("الكل", "مسلسلات")
                         "القنوات" -> listOf("الكل", "قنوات")
+                        "إدارة M3U" -> listOf("الكل", "أفلام", "مسلسلات")
                         "القسم الخاص" -> listOf("الكل", "أفلام", "مسلسلات", "مكتبات")
                         else -> listOf("الكل", "أفلام", "مسلسلات", "قنوات", "مكتبات")
                     }
@@ -5320,7 +5619,22 @@ private fun CatalogSection(
                 }
             }
         }
-        if (selectedShelf == "القنوات") {
+        if (selectedShelf == "إدارة M3U") {
+            Button(
+                onClick = onRefreshM3uPlaylists,
+                enabled = !m3uRefreshing,
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
+            ) {
+                Text(if (m3uRefreshing) "جارٍ تحديث قوائم M3U…" else "تحديث قوائم M3U")
+            }
+            Text(
+                "هذا الإجراء يحدّث قوائم الأفلام والمسلسلات M3U فقط، ولا يحدّث المكتبة العامة أو اشتراكات IPTV.",
+                color = Muted, fontSize = 10.sp, lineHeight = 15.sp
+            )
+            if (m3uMessage != null) Text(m3uMessage, color = Color(0xFFFFB0A8), fontSize = 12.sp, lineHeight = 18.sp)
+        } else if (selectedShelf == "القنوات") {
             Button(
                 onClick = { onRefreshChannelPlaylists(true) },
                 enabled = !channelRefreshing,
@@ -5364,58 +5678,6 @@ private fun CatalogSection(
         }
         if (isResolving) {
             Text("جارٍ تجهيز روابط التشغيل داخل المشغّل…", color = Gold, fontSize = 12.sp)
-        }
-
-        if (selectedShelf == "الأفلام" || selectedShelf == "المسلسلات") {
-            if (customPlaylistSourceOptions.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("مكتبات M3U المستقلة", color = Gold,
-                        fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        FilterChip(
-                            selected = selectedCustomPlaylistSource == "الكل",
-                            onClick = { selectedCustomPlaylistSource = "الكل"; page = 0 },
-                            label = { Text("الكل", maxLines = 1) }
-                        )
-                        customPlaylistSourceOptions.forEach { source ->
-                            val count = items.count {
-                                it.source == source &&
-                                    (selectedShelf != "الأفلام" || it.contentType == "فيلم") &&
-                                    (selectedShelf != "المسلسلات" || it.contentType == "مسلسل")
-                            }
-                            FilterChip(
-                                selected = selectedCustomPlaylistSource == source,
-                                onClick = { selectedCustomPlaylistSource = source; page = 0 },
-                                label = { Text("$source ($count)", maxLines = 1) }
-                            )
-                        }
-                    }
-                    if (selectedCustomPlaylistSource != "الكل") {
-                        val selectedUrl = customPlaylistUrls.firstOrNull {
-                            customPlaylistSourceName(it) == selectedCustomPlaylistSource
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "عناصر هذه القائمة: " + items.count { it.source == selectedCustomPlaylistSource },
-                                color = Muted, fontSize = 10.sp, modifier = Modifier.weight(1f)
-                            )
-                            if (selectedUrl != null) {
-                                TextButton(onClick = {
-                                    onRemovePlaylist(selectedUrl)
-                                    selectedCustomPlaylistSource = "الكل"
-                                    page = 0
-                                }) {
-                                    Text("حذف هذه القائمة", color = Color(0xFFFF9B91), fontSize = 11.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
 
         if (selectedShelf == "إدارة M3U") {
@@ -5463,26 +5725,43 @@ private fun CatalogSection(
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
                     ) { Text("اختيار ملف M3U من الهاتف") }
                     Text(
-                        "اشتراكات الأفلام: $customPlaylistCount • اشتراكات القنوات: ${channelPlaylistUrls.size} • القوائم الخاصة: ${privatePlaylistUrls.size}",
+                        "قوائم M3U للأفلام والمسلسلات: $customPlaylistCount • الملفات المحلية: ${localMovieFiles.size}",
                         color = Muted, fontSize = 10.sp, lineHeight = 16.sp
                     )
+                    if (customPlaylistSourceOptions.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text("تصفية حسب قائمة M3U", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FilterChip(
+                                    selected = selectedCustomPlaylistSource == "الكل",
+                                    onClick = { selectedCustomPlaylistSource = "الكل"; page = 0 },
+                                    label = { Text("كل القوائم", maxLines = 1) }
+                                )
+                                customPlaylistSourceOptions.forEach { source ->
+                                    val count = m3uItems.count { it.source == source }
+                                    FilterChip(
+                                        selected = selectedCustomPlaylistSource == source,
+                                        onClick = { selectedCustomPlaylistSource = source; page = 0 },
+                                        label = { Text("$source ($count)", maxLines = 1) }
+                                    )
+                                }
+                            }
+                        }
+                    }
                     SavedLocalFilesPanel(
                         title = "ملفات M3U المستوردة من الهاتف • أفلام",
                         sources = localMovieFiles,
-                        items = items,
-                        onBrowse = { source -> selectedCustomPlaylistSource = source; onShelfSelected("الأفلام"); page = 0 }
-                    )
-                    SavedLocalFilesPanel(
-                        title = "ملفات M3U المستوردة من الهاتف • قنوات",
-                        sources = localChannelFiles,
-                        items = channels,
-                        onBrowse = { source -> selectedChannelSource = source; onShelfSelected("القنوات"); page = 0 }
-                    )
-                    SavedLocalFilesPanel(
-                        title = "ملفات M3U المستوردة من الهاتف • خاص",
-                        sources = localPrivateFiles,
-                        items = privateItems,
-                        onBrowse = { source -> onShelfSelected("الخاص"); page = 0 }
+                        items = m3uItems,
+                        onBrowse = { source ->
+                            selectedCustomPlaylistSource = source
+                            onShelfSelected("إدارة M3U")
+                            page = 0
+                        },
+                        onRemove = onRemovePlaylist
                     )
                     SavedPlaylistsPanel(
                         title = "قوائم الأفلام والمسلسلات",
@@ -5490,24 +5769,9 @@ private fun CatalogSection(
                         onRemove = onRemovePlaylist,
                         onBrowse = { url ->
                             selectedCustomPlaylistSource = customPlaylistSourceName(url)
-                            onShelfSelected("الأفلام")
+                            onShelfSelected("إدارة M3U")
                             page = 0
                         }
-                    )
-                    SavedPlaylistsPanel(
-                        title = "قوائم القنوات واشتراكات IPTV",
-                        urls = channelPlaylistUrls,
-                        onRemove = onRemoveChannelPlaylist,
-                        onBrowse = { url ->
-                            selectedChannelSource = channelPlaylistSourceName(url)
-                            onShelfSelected("القنوات")
-                            page = 0
-                        }
-                    )
-                    SavedPlaylistsPanel(
-                        title = "القوائم الخاصة",
-                        urls = privatePlaylistUrls,
-                        onRemove = onRemovePrivatePlaylist
                     )
                 }
             }
@@ -5520,7 +5784,7 @@ private fun CatalogSection(
                 colors = CardDefaults.cardColors(containerColor = Panel)
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("تلفزيون سينيمورا", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text("IPTV • إدارة الاشتراكات والبوابات", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Text("قوائمك المستقلة • اختر ملفاً لعرض قنواته وحدها", color = Ivory,
                         fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     Row(
@@ -5911,16 +6175,17 @@ private fun CatalogSection(
         if (exportMessage != null) {
             Text(exportMessage, color = Gold, fontSize = 11.sp)
         }
-        if (selectedShelf != "إدارة M3U" && shelfItems.isEmpty()) {
+        if (shelfItems.isEmpty()) {
             Text(
                 when (selectedShelf) {
-                    "القنوات" -> "لا توجد قنوات في هذا التبويب بعد. حدّث قائمة IPTV أو أضف قائمة قنوات خاصة بك."
+                    "إدارة M3U" -> "لا توجد عناصر في قوائم M3U بعد. أضف قائمة أو استورد ملفاً ثم حدّث قوائم M3U."
+                    "القنوات" -> "لا توجد قنوات في هذا التبويب بعد. حدّث اشتراكات IPTV أو أضف قائمة قنوات خاصة بك."
                     "القسم الخاص" -> "القسم الخاص فارغ. أضف قائمة M3U تملك حق استخدامها ثم حدّث المصادر."
                     else -> "حمّل المصادر لعرض الأعمال المتاحة."
                 },
                 color = Muted, fontSize = 12.sp
             )
-        } else if (selectedShelf != "إدارة M3U") {
+        } else {
             if (selectedShelf == "القائمة الجديدة" && newItems.isNotEmpty()) {
                 OutlinedButton(
                     onClick = onClearNewItems,
@@ -6340,7 +6605,8 @@ private fun SavedLocalFilesPanel(
     title: String,
     sources: List<String>,
     items: List<CatalogEntry>,
-    onBrowse: (String) -> Unit
+    onBrowse: (String) -> Unit,
+    onRemove: ((String) -> Unit)? = null
 ) {
     if (sources.isEmpty()) return
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -6365,6 +6631,11 @@ private fun SavedLocalFilesPanel(
                     }
                     TextButton(onClick = { onBrowse(source) }) {
                         Text("فتح القائمة", color = Gold, fontSize = 10.sp)
+                    }
+                    if (onRemove != null) {
+                        TextButton(onClick = { onRemove(source) }) {
+                            Text("حذف", color = Color(0xFFFF9B91), fontSize = 10.sp)
+                        }
                     }
                 }
             }
