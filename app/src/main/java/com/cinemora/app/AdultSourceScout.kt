@@ -52,7 +52,9 @@ private data class AdultSourceSpec(
 private data class AdultSearchHit(
     val title: String,
     val url: String,
-    val source: AdultSourceSpec
+    val source: AdultSourceSpec,
+    val productionYear: Int? = null,
+    val durationSeconds: Long? = null
 )
 
 /*
@@ -102,6 +104,8 @@ internal fun AdultSourceScoutPanel(query: String) {
     var expanded by remember { mutableStateOf(true) }
     var adultConfirmed by remember { mutableStateOf(false) }
     var searchText by remember(query) { mutableStateOf(query) }
+    var yearFrom by remember { mutableStateOf("1990") }
+    var yearTo by remember { mutableStateOf("1999") }
     var results by remember { mutableStateOf(emptyList<AdultSearchHit>()) }
     var searching by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
@@ -173,20 +177,49 @@ internal fun AdultSourceScoutPanel(query: String) {
                             label = { Text("عنوان الفيلم أو كلمات البحث") },
                             placeholder = { Text("اكتب عنواناً أو كلمات مفتاحية") }
                         )
+                        Text("فلتر سنة الإنتاج • افتراضياً 1990–1999",
+                            color = Color(0xFFE0A0A8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = yearFrom,
+                                onValueChange = { yearFrom = it.filter(Char::isDigit).take(4) },
+                                modifier = Modifier.weight(1f), singleLine = true, label = { Text("من سنة") }
+                            )
+                            OutlinedTextField(
+                                value = yearTo,
+                                onValueChange = { yearTo = it.filter(Char::isDigit).take(4) },
+                                modifier = Modifier.weight(1f), singleLine = true, label = { Text("إلى سنة") }
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("1980" to "1989", "1990" to "1999", "2000" to "2009").forEach { range ->
+                                OutlinedButton(
+                                    onClick = { yearFrom = range.first; yearTo = range.second },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("${range.first}–${range.second}", fontSize = 9.sp) }
+                            }
+                        }
                         Button(
                             onClick = {
+                                val from = yearFrom.toIntOrNull()
+                                val to = yearTo.toIntOrNull()
                                 if (searching || searchText.trim().length < 2) return@Button
+                                if (from == null || to == null || from !in 1888..2100 || to !in 1888..2100 || from > to) {
+                                    status = "أدخل نطاق سنوات صحيحاً: من 1888 إلى 2100، وسنة البداية لا تتجاوز النهاية."
+                                    return@Button
+                                }
                                 searching = true
-                                status = "يجري البحث في فهارس المواقع العامة…"
+                                status = "يجري البحث عن أعمال سنة إنتاجها بين $from و$to…"
                                 scope.launch {
                                     try {
                                         results = withTimeout(35000L) {
-                                            searchAdultSourcePages(searchText.trim())
+                                            searchAdultSourcePages(searchText.trim(), from, to)
                                         }
                                         status = if (results.isEmpty()) {
-                                            "لم تُعثر على نتائج عامة مفهرسة. قد يمنع الموقع الفهرسة أو يتطلب الدخول."
+                                            "لم تُعثر على نتائج عامة مفهرسة ضمن سنوات الإنتاج $from–$to. قد يمنع الموقع الفهرسة أو يتطلب الدخول."
                                         } else {
-                                            "عُثر على ${results.size} نتيجة عامة. الروابط قد تتطلب تحقق عمر أو حساباً أو اشتراكاً."
+                                            val confirmed = results.count { it.productionYear != null }
+                                            "عُثر على ${results.size} نتيجة؛ تم التعرف على سنة الإنتاج في $confirmed منها. النتائج التي لا تعرض سنة إنتاج تبقى بحاجة إلى تحقق يدوي."
                                         }
                                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                         throw cancelled
@@ -223,6 +256,15 @@ internal fun AdultSourceScoutPanel(query: String) {
                                             fontWeight = FontWeight.Bold)
                                         Text(hit.title, color = Color(0xFFF4E9EC), fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            hit.productionYear?.let { "سنة الإنتاج: $it" } ?: "سنة الإنتاج: غير مؤكدة — يلزم التحقق",
+                                            color = Color(0xFFC9B5BB), fontSize = 9.sp
+                                        )
+                                        Text(
+                                            hit.durationSeconds?.let { "مدة الفيديو: ${formatVideoDuration(it)}" }
+                                                ?: "مدة الفيديو: غير متاحة في نتيجة الفهرسة",
+                                            color = Color(0xFFC9B5BB), fontSize = 9.sp
+                                        )
                                         Text(hit.source.access, color = Color(0xFFC9B5BB), fontSize = 9.sp)
                                         OutlinedButton(
                                             onClick = { pendingOpen = hit },
@@ -280,7 +322,11 @@ internal fun AdultSourceScoutPanel(query: String) {
     }
 }
 
-private suspend fun searchAdultSourcePages(rawQuery: String): List<AdultSearchHit> = coroutineScope {
+private suspend fun searchAdultSourcePages(
+    rawQuery: String,
+    productionYearFrom: Int,
+    productionYearTo: Int
+): List<AdultSearchHit> = coroutineScope {
     val clean = rawQuery
         .replace(Regex("""[^\u0600-\u06FF\p{L}\p{N}\s'-]"""), " ")
         .replace(Regex("""\s+"""), " ")
@@ -291,60 +337,147 @@ private suspend fun searchAdultSourcePages(rawQuery: String): List<AdultSearchHi
     val searchable = adultSourceCatalogue.filter { !it.domain.isNullOrBlank() }
     val batches = searchable.chunked(6)
     batches.map { batch ->
-        async(Dispatchers.IO) { fetchAdultSourceBatch(clean, batch) }
-    }.awaitAll().flatten().distinctBy { it.url }.take(50)
+        async(Dispatchers.IO) { fetchAdultSourceBatch(clean, batch, productionYearFrom, productionYearTo) }
+    }.awaitAll().flatten()
+        .filter { it.productionYear == null || it.productionYear in productionYearFrom..productionYearTo }
+        .distinctBy { it.url }
+        .sortedWith(compareBy<AdultSearchHit> { it.productionYear == null }.thenByDescending { it.productionYear ?: 0 })
+        .take(50)
 }
 
 private fun fetchAdultSourceBatch(
     term: String,
-    sources: List<AdultSourceSpec>
+    sources: List<AdultSourceSpec>,
+    productionYearFrom: Int,
+    productionYearTo: Int
 ): List<AdultSearchHit> {
-    val siteQuery = sources.joinToString(" OR ") { "site:${it.domain}" }
-    val query = "\"$term\" ($siteQuery)"
-    val endpoint = "https://html.duckduckgo.com/html/?q=" + URLEncoder.encode(query, "UTF-8")
-    val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-        connectTimeout = 6500
-        readTimeout = 8500
-        instanceFollowRedirects = true
-        setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
-        setRequestProperty("Accept", "text/html")
+    val siteQuery = sources.joinToString(" OR ") { "site:" + it.domain }
+    val yearQuery = if (productionYearTo - productionYearFrom <= 30) {
+        (productionYearFrom..productionYearTo).joinToString(" OR ") { "\"$it\"" }
+    } else {
+        "\"$productionYearFrom..$productionYearTo\""
     }
-    try {
-        if (connection.responseCode !in 200..299) return emptyList()
-        val html = connection.inputStream.bufferedReader(Charsets.UTF_8).use {
-            it.readText().take(900_000)
+    val query = "\"" + term + "\" (" + siteQuery + ") (" + yearQuery + ")"
+    val encoded = URLEncoder.encode(query, "UTF-8")
+    val endpoints = listOf(
+        "https://html.duckduckgo.com/html/?q=" + encoded,
+        "https://lite.duckduckgo.com/lite/?q=" + encoded,
+        "https://www.bing.com/search?q=" + encoded,
+        "https://search.brave.com/search?q=" + encoded
+    )
+    fun decodeHtml(value: String): String = android.text.Html.fromHtml(
+        value, android.text.Html.FROM_HTML_MODE_COMPACT
+    ).toString().trim()
+    fun unwrap(raw: String): String {
+        val decoded = decodeHtml(raw)
+        val uri = runCatching { Uri.parse(decoded) }.getOrNull() ?: return decoded
+        if (uri.host.orEmpty().lowercase(Locale.ROOT).endsWith("duckduckgo.com")) {
+            return uri.getQueryParameter("uddg") ?: uri.getQueryParameter("url") ?: decoded
         }
-        val linkPattern = Regex(
-            """(?is)<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>"""
-        )
-        return linkPattern.findAll(html).mapNotNull { match ->
-            var href = match.groupValues[1]
-            if (href.startsWith("//")) href = "https:$href"
-            val unwrapped = runCatching {
-                val parsed = Uri.parse(href)
-                if (parsed.host.orEmpty().contains("duckduckgo.com")) {
-                    parsed.getQueryParameter("uddg") ?: parsed.getQueryParameter("url") ?: href
-                } else href
-            }.getOrDefault(href)
-            if (!isApprovedAdultSourceUrl(unwrapped)) return@mapNotNull null
-            val uri = Uri.parse(unwrapped)
-            val host = uri.host.orEmpty().lowercase(Locale.ROOT)
-            val source = sources.firstOrNull { spec ->
-                val domain = spec.domain.orEmpty().lowercase(Locale.ROOT)
-                host == domain || host.endsWith(".$domain")
-            } ?: return@mapNotNull null
-            val title = android.text.Html.fromHtml(
-                match.groupValues[2],
-                android.text.Html.FROM_HTML_MODE_COMPACT
-            ).toString().replace(Regex("""\s+"""), " ").trim().take(180)
-            if (title.isBlank()) return@mapNotNull null
-            AdultSearchHit(title, uri.toString(), source)
-        }.toList()
-    } finally {
-        connection.disconnect()
+        return decoded
+    }
+    val queryTerms = term.lowercase(Locale.ROOT).split(Regex("[^\\p{L}\\p{N}]+"))
+        .filter { it.length >= 2 }.toSet()
+    for (endpoint in endpoints) {
+        val attempt = runCatching {
+            val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 4500
+                readTimeout = 5500
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36")
+                setRequestProperty("Accept", "text/html,application/xhtml+xml")
+                setRequestProperty("Accept-Language", "en-US,en;q=0.8")
+            }
+            try {
+                val status = connection.responseCode
+                if (status !in 200..299) return@runCatching emptyList<AdultSearchHit>()
+                val html = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().take(900_000) }
+                val anchors = mutableListOf<Pair<String, String>>()
+                val ddg = Regex("""(?is)<a\b(?=[^>]*\bclass=["'][^"']*result__a[^"']*["'])[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""")
+                ddg.findAll(html).forEach { anchors += it.groupValues[1] to it.groupValues[2] }
+                val bing = Regex("""(?is)<li\b(?=[^>]*\bclass=["'][^"']*b_algo[^"']*["'])[^>]*>.*?<h2[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""")
+                bing.findAll(html).forEach { anchors += it.groupValues[1] to it.groupValues[2] }
+                anchors.mapNotNull { (rawHref, rawTitle) ->
+                    val href = unwrap(rawHref)
+                    val uri = runCatching { Uri.parse(href) }.getOrNull() ?: return@mapNotNull null
+                    val host = uri.host.orEmpty().lowercase(Locale.ROOT)
+                    if (uri.scheme != "https" || host.isBlank()) return@mapNotNull null
+                    val source = sources.firstOrNull { spec ->
+                        val domain = spec.domain.orEmpty().lowercase(Locale.ROOT)
+                        host == domain || host.endsWith("." + domain)
+                    } ?: return@mapNotNull null
+                    if (!isSpecificAdultContentUrl(href)) return@mapNotNull null
+                    val title = decodeHtml(rawTitle).replace(Regex("\\s+"), " ").trim().take(180)
+                    if (title.isBlank()) return@mapNotNull null
+                    val overlaps = queryTerms.count { title.lowercase(Locale.ROOT).contains(it) }
+                    if (queryTerms.isNotEmpty() && overlaps == 0) return@mapNotNull null
+                    val yearText = title + " " + uri.path.orEmpty()
+                    val productionYear = Regex("""(?<!\d)(18[89]\d|19\d{2}|20\d{2}|2100)(?!\d)""")
+                        .find(yearText)?.value?.toIntOrNull()
+                    if (productionYear != null && productionYear !in productionYearFrom..productionYearTo) return@mapNotNull null
+                    // Search engines often expose duration in the result snippet or structured text near the link.
+                    // Keep it nullable rather than guessing when the index provides no reliable duration.
+                    val hrefIndex = html.indexOf(rawHref).takeIf { it >= 0 } ?: 0
+                    val nearbyText = html.substring(
+                        (hrefIndex - 900).coerceAtLeast(0),
+                        (hrefIndex + rawHref.length + 1400).coerceAtMost(html.length)
+                    )
+                    val durationSeconds = parseVideoDuration(decodeHtml(nearbyText))
+                    AdultSearchHit(title, uri.toString(), source, productionYear, durationSeconds)
+                }.distinctBy { it.url }.toList()
+            } finally { connection.disconnect() }
+        }
+        val results = attempt.getOrDefault(emptyList())
+        if (results.isNotEmpty()) return results
+    }
+    return emptyList()
+}
+
+
+/** Parses common indexed video-duration formats; returns null when no duration is present. */
+private fun parseVideoDuration(raw: String): Long? {
+    val text = raw.replace(Regex("""\s+"""), " ")
+    val clock = Regex("""(?<!\d)(\d{1,2}):(\d{2})(?::(\d{2}))?(?!\d)""")
+        .find(text)
+    if (clock != null) {
+        val a = clock.groupValues[1].toLongOrNull() ?: return null
+        val b = clock.groupValues[2].toLongOrNull() ?: return null
+        val c = clock.groupValues[3].toLongOrNull()
+        return if (c != null) a * 3600 + b * 60 + c else a * 60 + b
+    }
+
+    val hours = Regex("""(\d+)\s*(?:h|hr|hrs|hour|hours|ساعة|ساعات)""", RegexOption.IGNORE_CASE)
+        .find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+    val minutes = Regex("""(\d+)\s*(?:m|min|mins|minute|minutes|دقيقة|دقائق)""", RegexOption.IGNORE_CASE)
+        .find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+    val seconds = Regex("""(\d+)\s*(?:s|sec|secs|second|seconds|ثانية|ثواني)""", RegexOption.IGNORE_CASE)
+        .find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+    val total = hours * 3600 + minutes * 60 + seconds
+    return total.takeIf { it > 0 }
+}
+
+private fun formatVideoDuration(totalSeconds: Long): String {
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return when {
+        hours > 0 && seconds > 0 -> "${hours}س ${minutes}د ${seconds}ث"
+        hours > 0 -> "${hours}س ${minutes}د"
+        minutes > 0 && seconds > 0 -> "${minutes}د ${seconds}ث"
+        minutes > 0 -> "${minutes} دقيقة"
+        else -> "${seconds} ثانية"
     }
 }
 
+private fun isSpecificAdultContentUrl(rawUrl: String): Boolean {
+    val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return false
+    if (uri.scheme != "https" || uri.host.isNullOrBlank()) return false
+    val segments = uri.path.orEmpty().trim('/').lowercase(Locale.ROOT).split('/').filter { it.isNotBlank() }
+    if (segments.isEmpty()) return false
+    val generic = setOf("video", "videos", "category", "categories", "search", "tag", "tags", "channel", "channels", "user", "users", "model", "models", "pornstar", "pornstars", "latest", "popular", "new", "top", "browse", "home")
+    if (segments.size == 1 && segments.first() in generic) return false
+    return segments.size >= 2 || segments.first() !in generic
+}
 private fun isApprovedAdultSourceUrl(rawUrl: String): Boolean {
     val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return false
     if (uri.scheme != "https") return false
