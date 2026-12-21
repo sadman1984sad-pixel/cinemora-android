@@ -436,8 +436,8 @@ private fun fetchAdultSourceBatch(
 
 /** Parses common indexed video-duration formats; returns null when no duration is present. */
 private fun parseVideoDuration(raw: String): Long? {
-    val text = raw.replace(Regex("""\\s+"""), " ")
-    val clock = Regex("""(?<!\\d)(\\d{1,2}):(\\d{2})(?::(\\d{2}))?(?!\\d)""")
+    val text = raw.replace(Regex("""\s+"""), " ")
+    val clock = Regex("""(?<!\d)(\d{1,2}):(\d{2})(?::(\d{2}))?(?!\d)""")
         .find(text)
     if (clock != null) {
         val a = clock.groupValues[1].toLongOrNull() ?: return null
@@ -446,11 +446,11 @@ private fun parseVideoDuration(raw: String): Long? {
         return if (c != null) a * 3600 + b * 60 + c else a * 60 + b
     }
 
-    val hours = Regex("""(\\d+)\\s*(?:h|hr|hrs|hour|hours|ساعة|ساعات)""", RegexOption.IGNORE_CASE)
+    val hours = Regex("""(\d+)\s*(?:h|hr|hrs|hour|hours|ساعة|ساعات)""", RegexOption.IGNORE_CASE)
         .find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
-    val minutes = Regex("""(\\d+)\\s*(?:m|min|mins|minute|minutes|دقيقة|دقائق)""", RegexOption.IGNORE_CASE)
+    val minutes = Regex("""(\d+)\s*(?:m|min|mins|minute|minutes|دقيقة|دقائق)""", RegexOption.IGNORE_CASE)
         .find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
-    val seconds = Regex("""(\\d+)\\s*(?:s|sec|secs|second|seconds|ثانية|ثواني)""", RegexOption.IGNORE_CASE)
+    val seconds = Regex("""(\d+)\s*(?:s|sec|secs|second|seconds|ثانية|ثواني)""", RegexOption.IGNORE_CASE)
         .find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
     val total = hours * 3600 + minutes * 60 + seconds
     return total.takeIf { it > 0 }
