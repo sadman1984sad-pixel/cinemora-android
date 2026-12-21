@@ -1302,7 +1302,15 @@ fun CinemoraPlayerScreen(
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         if (expandedVideo) {
-            Box(Modifier.fillMaxSize().background(Color.Black)) {
+            Box(
+                Modifier.fillMaxSize().background(Color.Black)
+                    .pointerInteropFilter { event ->
+                        if (isChannelPlayback && event.actionMasked == MotionEvent.ACTION_UP) {
+                            channelQueueVisible = !channelQueueVisible
+                        }
+                        false
+                    }
+            ) {
                 CinemoraPlaybackSurface(
                     player = player,
                     youtubeVideoId = youtubeVideoId,
