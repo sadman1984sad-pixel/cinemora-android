@@ -372,12 +372,37 @@ private fun fetchStalkerPortalChannels(
     val allChannelsResponse = runCatching {
         stalkerRequest(portal, "itv", "get_all_channels", token, apiUrl = apiUrl)
     }.getOrNull()
-    var channelArray = stalkerDataArray(allChannelsResponse ?: org.json.JSONObject())
+    val initialChannelArray = stalkerDataArray(allChannelsResponse ?: org.json.JSONObject())
         ?.takeIf { it.length() > 0 }
+    val initialPayload = allChannelsResponse?.let(::stalkerPayloadObject) ?: org.json.JSONObject()
+    val initialAdvertisedTotal = maxOf(
+        initialPayload.optInt("total_items", 0),
+        initialPayload.optInt("total", 0),
+        initialPayload.optInt("count", 0),
+        allChannelsResponse?.optInt("total_items", 0) ?: 0,
+        allChannelsResponse?.optInt("total", 0) ?: 0
+    )
+    var channelArray = initialChannelArray
 
-    if (channelArray == null) {
+    // Some providers return only the first page from get_all_channels. If a total is
+    // advertised, or no bulk response is returned, complete the list through paging.
+    if (channelArray == null ||
+        (initialAdvertisedTotal > 0 && channelArray.length() < initialAdvertisedTotal)
+    ) {
         val collected = linkedMapOf<String, org.json.JSONObject>()
+        initialChannelArray?.let { firstPage ->
+            for (index in 0 until firstPage.length()) {
+                val item = firstPage.optJSONObject(index) ?: continue
+                val id = item.optString("id").ifBlank { item.optString("ch_id") }
+                val command = item.optString("cmd").ifBlank { item.optString("url") }
+                val name = item.optString("name").ifBlank { item.optString("title") }
+                val key = id.ifBlank { command + "|" + name }
+                if (key.isNotBlank()) collected[key] = item
+            }
+        }
         for (page in 1..250) {
+            if (initialAdvertisedTotal > 0 && collected.size >= initialAdvertisedTotal) break
+            if (collected.size >= 50000) break
             val pageResponse = runCatching {
                 stalkerRequest(
                     portal, "itv", "get_ordered_list", token,
@@ -398,15 +423,17 @@ private fun fetchStalkerPortalChannels(
                     addedThisPage++
                 }
             }
-            if (addedThisPage == 0 || collected.size >= 50000) break
+            if (addedThisPage == 0) break
             val payload = stalkerPayloadObject(pageResponse)
             val advertisedTotal = maxOf(
+                initialAdvertisedTotal,
                 payload.optInt("total_items", 0),
                 payload.optInt("total", 0),
-                payload.optInt("count", 0)
+                payload.optInt("count", 0),
+                pageResponse.optInt("total_items", 0),
+                pageResponse.optInt("total", 0)
             )
             if (advertisedTotal > 0 && collected.size >= advertisedTotal) break
-            if (pageArray.length() < 10) break
         }
         channelArray = if (collected.isEmpty()) null else org.json.JSONArray().apply {
             collected.values.forEach { put(it) }
