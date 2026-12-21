@@ -8,6 +8,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.ui.viewinterop.AndroidView
 import android.provider.OpenableColumns
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -3522,6 +3526,7 @@ private fun SmartFilmDiscoveryScreen(
     var deepResults by remember { mutableStateOf(emptyList<DeepScoutResult>()) }
     var deepLoading by remember { mutableStateOf(false) }
     var deepMessage by remember { mutableStateOf<String?>(null) }
+    var inAppPageUrl by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(query) {
         kotlinx.coroutines.delay(280L)
         appliedQuery = query
@@ -3607,7 +3612,7 @@ private fun SmartFilmDiscoveryScreen(
         val uri = Uri.parse(baseUrl).buildUpon()
             .appendQueryParameter("q", terms)
             .build()
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+        inAppPageUrl = uri.toString()
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -3771,7 +3776,7 @@ private fun SmartFilmDiscoveryScreen(
                         OutlinedButton(
                             onClick = {
                                 runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(result.pageUrl)))
+                                    inAppPageUrl = result.pageUrl
                                 }
                             },
                             modifier = Modifier.weight(1f),
@@ -3781,6 +3786,43 @@ private fun SmartFilmDiscoveryScreen(
                     }
                 }
             }
+        }
+
+        if (inAppPageUrl != null) {
+            BackHandler(enabled = true) { inAppPageUrl = null }
+            AlertDialog(
+                onDismissRequest = { inAppPageUrl = null },
+                title = {
+                    Text("متصفح CINEMORA", color = Ivory, fontWeight = FontWeight.Bold)
+                },
+                text = {
+                    AndroidView(
+                        modifier = Modifier.fillMaxWidth().height(560.dp),
+                        factory = { viewContext ->
+                            WebView(viewContext).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.loadsImagesAutomatically = true
+                                settings.mediaPlaybackRequiresUserGesture = false
+                                settings.javaScriptCanOpenWindowsAutomatically = false
+                                webViewClient = WebViewClient()
+                                webChromeClient = WebChromeClient()
+                                loadUrl(inAppPageUrl.orEmpty())
+                            }
+                        },
+                        update = { webView ->
+                            val target = inAppPageUrl.orEmpty()
+                            if (target.isNotBlank() && webView.url != target) webView.loadUrl(target)
+                        }
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { inAppPageUrl = null }) {
+                        Text("العودة إلى النتائج", color = Gold)
+                    }
+                },
+                containerColor = Panel
+            )
         }
 
         FreeRomanceSourcesPanel(query = appliedQuery, onPlay = onPlay)
