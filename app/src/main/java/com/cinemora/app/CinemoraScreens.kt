@@ -2850,11 +2850,19 @@ fun CinemoraRoot() {
                     .filterNot { deletionKey(it) in deletedCatalogKeys }
                 channelCatalog = updated
 
-                successfulMag.forEach { pair ->
-                    updateStalkerPortalStatus(pair.first.id, "تم الاتصال", pair.second.getOrDefault(emptyList()).size)
-                }
-                failedMag.forEach { pair ->
-                    updateStalkerPortalStatus(pair.first.id, "تعذر الاتصال", null)
+                magResults.forEach { pair ->
+                    val portal = pair.first
+                    val status = if (pair.second.isSuccess) "تم الاتصال" else "تعذر الاتصال"
+                    val fetchedCount = pair.second.getOrNull()?.size
+                    val updatedPortals = stalkerPortals.map { savedPortal ->
+                        if (savedPortal.id == portal.id) savedPortal.copy(
+                            connectionStatus = status,
+                            fetchedChannelCount = fetchedCount,
+                            lastCheckedAt = System.currentTimeMillis()
+                        ) else savedPortal
+                    }
+                    stalkerPortals = updatedPortals
+                    writeStalkerPortals(context, updatedPortals)
                 }
 
                 val moviesSnapshot = catalog
