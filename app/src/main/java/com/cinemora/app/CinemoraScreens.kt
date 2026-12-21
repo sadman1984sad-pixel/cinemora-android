@@ -3047,7 +3047,8 @@ fun CinemoraRoot() {
 
                 magResults.forEach { pair ->
                     val portal = pair.first
-                    val status = if (pair.second.isSuccess) "تم الاتصال" else "تعذر الاتصال"
+                    val status = if (pair.second.isSuccess) "تم الاتصال" else
+                        "تعذر الاتصال: " + (pair.second.exceptionOrNull()?.message?.take(180) ?: "خطأ غير معروف")
                     val fetchedCount = pair.second.getOrNull()?.size
                     val updatedPortals = stalkerPortals.map { savedPortal ->
                         if (savedPortal.id == portal.id) savedPortal.copy(
@@ -3154,9 +3155,10 @@ fun CinemoraRoot() {
                             "تم الاتصال ببوابة ${portal.name} وإضافة ${imported.size} قناة. لم تُعلّم القنوات كعاملة قبل اختبار تشغيلها."
                         } else "تم جلب قنوات البوابة، لكن تعذر حفظها محلياً."
                     }.onFailure { error ->
-                        updateStalkerPortalStatus(portal.id, "تعذر الاتصال", null)
-                        channelRefreshMessage = "حُفظت بيانات بوابة MAG، لكن تعذر جلب القنوات: " +
-                            (error.message ?: "تحقق من البوابة وعنوان MAC وتفعيل الجهاز لدى المزود.")
+                        val reason = error.message?.take(220)
+                            ?: "تحقق من البوابة وعنوان MAC وتفعيل الجهاز لدى المزود."
+                        updateStalkerPortalStatus(portal.id, "تعذر الاتصال: $reason", null)
+                        channelRefreshMessage = "حُفظت بيانات بوابة MAG، لكن تعذر جلب القنوات: $reason"
                     }
                 }
                 true
@@ -3589,14 +3591,19 @@ private fun SmartFilmDiscoveryScreen(
                         Pair(combined, listOf(archive.size, commons.size, peerTube.size, knowledge.size, web.size))
                     }
                 }
-                deepResults = searchReport.first
+                val freshResults = searchReport.first
                 val counts = searchReport.second
                 val sourceSummary = "الأرشيف ${counts[0]} • Commons ${counts[1]} • PeerTube ${counts[2]} • Wikidata ${counts[3]} • الويب والسحابة ${counts[4]}"
+                if (freshResults.isNotEmpty()) deepResults = freshResults
                 val playableCount = deepResults.count { it.playableEntry != null }
-                deepMessage = if (deepResults.isEmpty()) {
-                    "لم تظهر نتائج لهذه العبارة. $sourceSummary. جرّب الاسم الأصلي أو اسم المخرج أو الممثل."
+                deepMessage = if (freshResults.isEmpty()) {
+                    if (deepResults.isNotEmpty()) {
+                        "لم يُعثر على نتائج جديدة لهذه المحاولة؛ احتُفظ بالنتائج السابقة وعددها ${deepResults.size}. $sourceSummary."
+                    } else {
+                        "لم تظهر نتائج لهذه العبارة. $sourceSummary. جرّب الاسم الأصلي أو اسم المخرج أو الممثل."
+                    }
                 } else {
-                    "اكتمل البحث في الفهارس وصفحات الويب العامة: ${deepResults.size} نتيجة؛ ${playableCount} نتيجة يمكن تجربة فتحها داخل CINEMORA. $sourceSummary. نتائج التخزين السحابي صفحات اكتشاف وليست تأكيداً لصلاحية الملف أو الوصول."
+                    "اكتمل البحث في الفهارس وصفحات الويب العامة: ${freshResults.size} نتيجة؛ ${playableCount} نتيجة يمكن تجربة فتحها داخل CINEMORA. $sourceSummary. نتائج التخزين السحابي صفحات اكتشاف وليست تأكيداً لصلاحية الملف أو الوصول."
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
