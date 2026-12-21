@@ -3823,6 +3823,11 @@ private fun SmartFilmDiscoveryScreen(
             ) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(result.title, color = Ivory, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(
+                        "سنة الإنتاج: " + (result.year ?: "غير محددة من المصدر") + " • " +
+                            (result.durationSeconds?.let { "المدة: " + formatDiscoveryDuration(it) } ?: "المدة: غير متاحة في الفهرس"),
+                        color = Gold, fontSize = 9.sp
+                    )
                     Text(result.description, color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
                     Text(result.source + (result.licenseUrl?.let { " • بيانات الترخيص متاحة" } ?: ""),
                         color = Gold, fontSize = 9.sp)
