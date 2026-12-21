@@ -1,0 +1,4 @@
+<resources>
+    <!-- Referenced by the on-demand speech feature module manifest. -->
+    <string name="speechpack_title">CINEMORA Smart Translation</string>
+</resources>
