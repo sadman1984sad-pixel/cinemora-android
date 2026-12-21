@@ -17,7 +17,7 @@ on:
       - "fix/**"
 
 concurrency:
-  group: cinemora-android-${{ github.ref }}
+  group: cinemora-android-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -51,7 +51,21 @@ jobs:
           gradle-version: "9.6.0"
 
       - name: Compile the on-demand speech module and build APK + App Bundle
-        run: gradle --no-daemon --stacktrace :speechpack:assembleDebug :app:assembleDebug :app:bundleDebug
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            echo "Gradle build attempt ${attempt}/3"
+            if gradle --no-daemon --stacktrace :speechpack:assembleDebug :app:assembleDebug :app:bundleDebug; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "Gradle build failed after three attempts."
+              exit 1
+            fi
+            echo "Build failed; retrying after a short pause to recover from transient repository throttling."
+            sleep $((attempt * 20))
+          done
 
       - name: Verify base APK size
         run: |
