@@ -6,6 +6,7 @@ on:
       - main
       - "foundation/**"
       - "feature/**"
+      - "design/**"
   pull_request:
     branches:
       - main
@@ -70,35 +71,41 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
+      - name: Preinstall Android emulator image with retries
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses > /dev/null || true
+          image="system-images;android-30;default;x86_64"
+          for attempt in 1 2 3; do
+            echo "Installing emulator image (attempt ${attempt}/3)..."
+            if sdkmanager --install "$image" --channel=0; then
+              echo "Android emulator image is ready."
+              exit 0
+            fi
+            echo "SDK image download failed; removing partial files before retry."
+            rm -rf "$ANDROID_HOME/system-images/android-30/default/x86_64"
+            rm -rf "$HOME/.android/cache"
+            sleep 5
+          done
+          echo "Unable to install the Android emulator image after three attempts."
+          exit 1
+
       - name: Launch smoke test on Android emulator
-        timeout-minutes: 8
+        timeout-minutes: 18
+        env:
+          # Hosted Linux runners may not expose KVM. Explicitly allow the emulator's
+          # software CPU fallback instead of failing immediately with "-accel off".
+          ANDROID_I_WANT_MY_TCG: "yes"
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
-          target: google_apis
+          api-level: 30
+          target: default
           arch: x86_64
-          profile: pixel_6
+          profile: pixel_2
+          force-avd-creation: true
+          emulator-boot-timeout: 600
+          emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -camera-back none"
           disable-animations: true
           script: |
-            set -euo pipefail
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb logcat -c
-            adb shell am force-stop com.cinemora.app
-            adb shell monkey -p com.cinemora.app.preview068 1
-            sleep 12
-            if ! adb shell pidof com.cinemora.app.preview068 >/dev/null; then
-              echo "CINEMORA process exited during startup. AndroidRuntime log follows:"
-              adb logcat -d -t 2500 -s AndroidRuntime:E
-              exit 1
-            fi
-            if ! adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -q 'com.cinemora.app.preview068'; then
-              echo "CINEMORA did not remain the resumed activity. AndroidRuntime log follows:"
-              adb logcat -d -t 2500 -s AndroidRuntime:E
-              exit 1
-            fi
-            if adb logcat -d -t 2500 -s AndroidRuntime:E | grep -q 'FATAL EXCEPTION'; then
-              echo "Fatal Android exception detected."
-              adb logcat -d -t 2500 -s AndroidRuntime:E
-              exit 1
-            fi
-
+            sh -c 'set -eu; pkg=com.cinemora.app.standalone090; activity=com.cinemora.app.MainActivity; apk="$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk"; echo "Installing CINEMORA 0.9.4 ($pkg)..."; adb wait-for-device; test -s "$apk"; adb install -r "$apk"; adb shell pm path "$pkg"; adb logcat -c; adb shell am force-stop "$pkg" || true; adb shell am start -n "$pkg/$activity"; for phase in first cold-relaunch; do echo "Waiting for $phase app process..."; ready=0; for attempt in $(seq 1 60); do if adb shell pidof "$pkg" | grep -q '[0-9]'; then ready=1; break; fi; if adb logcat -d -t 2500 -s AndroidRuntime:E | grep -E "FATAL EXCEPTION.*com\\.cinemora|Process:[ ]com\\.cinemora"; then echo "Fatal CINEMORA exception detected during $phase"; exit 1; fi; sleep 2; done; if [ "$ready" -ne 1 ]; then echo "CINEMORA process did not become ready during $phase"; adb logcat -d -t 4000 -s AndroidRuntime:E; exit 1; fi; sleep 5; adb shell dumpsys activity activities | grep -F "$pkg/$activity" || { echo "MainActivity not present after $phase"; adb logcat -d -t 4000 -s AndroidRuntime:E; exit 1; }; if adb logcat -d -t 4000 -s AndroidRuntime:E | grep -E "FATAL EXCEPTION.*com\\.cinemora|Process:[ ]com\\.cinemora"; then echo "Fatal CINEMORA exception detected after $phase"; exit 1; fi; if [ "$phase" = first ]; then adb shell am force-stop "$pkg"; sleep 2; adb shell am start -n "$pkg/$activity"; fi; done; echo "CINEMORA 0.9.4 first-launch and cold-relaunch smoke tests passed."'

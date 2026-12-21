@@ -4,9 +4,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.util.AtomicFile
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
+import android.provider.OpenableColumns
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.layout.ContentScale
@@ -52,14 +57,20 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import java.util.Locale
+import java.util.UUID
 
-private val Ink = Color(0xFF090A0E)
-private val Panel = Color(0xFF171920)
-private val Gold = Color(0xFFD8B77A)
-private val Ivory = Color(0xFFF3F0E9)
-private val Muted = Color(0xFFAAA7A0)
-private val Border = Color(0xFF34343B)
+private val Ink = Color(0xFF070B12)
+private val Panel = Color(0xFF111A26)
+private val Gold = Color(0xFFC6A66F)
+private val Ivory = Color(0xFFEEF2F7)
+private val Muted = Color(0xFF9AA8B8)
+private val Border = Color(0xFF293647)
 
 // Preferences may outlive several app versions. Read them defensively so a
 // legacy value with a different type cannot crash the launcher during composition.
@@ -68,6 +79,389 @@ private fun SharedPreferences.readStringSet(key: String): Set<String> =
 
 private fun SharedPreferences.readString(key: String): String =
     runCatching { getString(key, "").orEmpty() }.getOrDefault("")
+
+private const val PLAYLIST_SECRET_PREFIX = "cinemora:v1:"
+private const val PLAYLIST_KEY_ALIAS = "cinemora_playlist_urls_v1"
+
+private fun playlistEncryptionKey(): SecretKey {
+    val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    (keyStore.getKey(PLAYLIST_KEY_ALIAS, null) as? SecretKey)?.let { return it }
+    val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+    generator.init(
+        KeyGenParameterSpec.Builder(
+            PLAYLIST_KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true)
+            .build()
+    )
+    return generator.generateKey()
+}
+
+private fun encryptPlaylistUrl(value: String): String {
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.ENCRYPT_MODE, playlistEncryptionKey())
+    val payload = cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+    return PLAYLIST_SECRET_PREFIX + Base64.encodeToString(payload, Base64.NO_WRAP)
+}
+
+private fun decryptPlaylistUrl(value: String): String {
+    require(value.startsWith(PLAYLIST_SECRET_PREFIX))
+    val packed = Base64.decode(value.removePrefix(PLAYLIST_SECRET_PREFIX), Base64.NO_WRAP)
+    require(packed.size > 12) { "بيانات الاشتراك المحفوظة غير مكتملة." }
+    val iv = packed.copyOfRange(0, 12)
+    val payload = packed.copyOfRange(12, packed.size)
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.DECRYPT_MODE, playlistEncryptionKey(), GCMParameterSpec(128, iv))
+    return String(cipher.doFinal(payload), Charsets.UTF_8)
+}
+
+private fun SharedPreferences.readPlaylistUrls(key: String): List<String> {
+    val stored = readStringSet(key)
+    val decoded = stored.mapNotNull { item ->
+        if (item.startsWith(PLAYLIST_SECRET_PREFIX)) {
+            runCatching { decryptPlaylistUrl(item) }.getOrNull()
+        } else item
+    }.distinct()
+    if (stored.any { !it.startsWith(PLAYLIST_SECRET_PREFIX) }) {
+        runCatching {
+            edit().putStringSet(key, decoded.map(::encryptPlaylistUrl).toSet()).apply()
+        }
+    }
+    return decoded
+}
+
+private fun SharedPreferences.writePlaylistUrls(key: String, values: List<String>) {
+    edit().putStringSet(key, values.distinct().map(::encryptPlaylistUrl).toSet()).apply()
+}
+
+private fun readSavedPlaylistUrls(context: Context, preferencesName: String): List<String> =
+    context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE).readPlaylistUrls("urls")
+
+private data class StalkerPortalSubscription(
+    val id: String,
+    val name: String,
+    val portalUrl: String,
+    val macAddress: String,
+    val serialNumber: String = "",
+    val deviceId: String = "",
+    val signature: String = "",
+    val username: String = "",
+    val password: String = "",
+    val serverUrl: String = "",
+    val epgUrl: String = "",
+    val expirationDate: String = "",
+    val advertisedChannelCount: Int? = null,
+    val sourceLabel: String = "إضافة يدوية",
+    val connectionStatus: String = "لم يتم التحقق",
+    val fetchedChannelCount: Int? = null,
+    val lastCheckedAt: Long? = null
+)
+
+private fun StalkerPortalSubscription.toJsonString(): String =
+    org.json.JSONObject().put("id", id).put("name", name)
+        .put("portalUrl", portalUrl).put("macAddress", macAddress)
+        .put("serialNumber", serialNumber).put("deviceId", deviceId)
+        .put("signature", signature).put("username", username)
+        .put("password", password).put("serverUrl", serverUrl)
+        .put("epgUrl", epgUrl).put("expirationDate", expirationDate)
+        .put("advertisedChannelCount", advertisedChannelCount)
+        .put("sourceLabel", sourceLabel).put("connectionStatus", connectionStatus)
+        .put("fetchedChannelCount", fetchedChannelCount).put("lastCheckedAt", lastCheckedAt)
+        .toString()
+
+private fun parseStalkerPortalSubscription(raw: String): StalkerPortalSubscription? =
+    runCatching {
+        val json = org.json.JSONObject(raw)
+        StalkerPortalSubscription(
+            id = json.getString("id"),
+            name = json.optString("name", "بوابة MAG"),
+            portalUrl = json.getString("portalUrl"),
+            macAddress = json.getString("macAddress"),
+            serialNumber = json.optString("serialNumber"),
+            deviceId = json.optString("deviceId"),
+            signature = json.optString("signature"),
+            username = json.optString("username"),
+            password = json.optString("password"),
+            serverUrl = json.optString("serverUrl"),
+            epgUrl = json.optString("epgUrl"),
+            expirationDate = json.optString("expirationDate"),
+            advertisedChannelCount = if (json.has("advertisedChannelCount") &&
+                !json.isNull("advertisedChannelCount")) json.optInt("advertisedChannelCount") else null,
+            sourceLabel = json.optString("sourceLabel", "إضافة يدوية"),
+            connectionStatus = json.optString("connectionStatus", "لم يتم التحقق"),
+            fetchedChannelCount = if (json.has("fetchedChannelCount") &&
+                !json.isNull("fetchedChannelCount")) json.optInt("fetchedChannelCount") else null,
+            lastCheckedAt = if (json.has("lastCheckedAt") &&
+                !json.isNull("lastCheckedAt")) json.optLong("lastCheckedAt") else null
+        )
+    }.getOrNull()
+
+private fun readStalkerPortals(context: Context): List<StalkerPortalSubscription> =
+    context.getSharedPreferences("cinemora-stalker-portals", Context.MODE_PRIVATE)
+        .readPlaylistUrls("portals")
+        .mapNotNull(::parseStalkerPortalSubscription)
+
+private fun writeStalkerPortals(context: Context, portals: List<StalkerPortalSubscription>) {
+    context.getSharedPreferences("cinemora-stalker-portals", Context.MODE_PRIVATE)
+        .writePlaylistUrls("portals", portals.map(StalkerPortalSubscription::toJsonString))
+}
+
+private fun isValidStalkerPortal(raw: String): Boolean {
+    val uri = runCatching { Uri.parse(raw.trim()) }.getOrNull() ?: return false
+    return uri.scheme?.lowercase(Locale.ROOT) in setOf("http", "https") &&
+        !uri.host.isNullOrBlank() && uri.userInfo.isNullOrBlank()
+}
+
+private fun normalizeMacAddress(raw: String): String? {
+    val normalized = raw.trim().replace('-', ':').uppercase(Locale.ROOT)
+    return normalized.takeIf { Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$").matches(it) }
+}
+
+private fun stalkerApiCandidates(portal: StalkerPortalSubscription): List<String> {
+    val base = portal.portalUrl.trim().trimEnd('/')
+    require(isValidStalkerPortal(base)) { "عنوان بوابة MAG غير صالح." }
+    val uri = Uri.parse(base)
+    val path = uri.path.orEmpty().trimEnd('/')
+    require(path.split('/').none { it == ".." }) { "مسار البوابة غير صالح." }
+    if (path.endsWith("/server/load.php", true) || path.endsWith("/portal.php", true)) {
+        return listOf(base)
+    }
+    val origin = "${uri.scheme}://${uri.encodedAuthority}"
+    return linkedSetOf(
+        "$base/server/load.php",
+        "$origin/stalker_portal/server/load.php",
+        "$origin/server/load.php",
+        "$origin/c/server/load.php",
+        "$origin/portal.php"
+    ).toList()
+}
+
+private fun stalkerReferer(portal: StalkerPortalSubscription): String {
+    val uri = Uri.parse(portal.portalUrl)
+    val path = uri.path.orEmpty().trimEnd('/')
+    val base = portal.portalUrl.trimEnd('/')
+    return if (path.endsWith("/c", true)) "$base/" else "$base/c/"
+}
+
+private fun stalkerRequest(
+    portal: StalkerPortalSubscription,
+    type: String,
+    action: String,
+    token: String? = null,
+    extra: Map<String, String> = emptyMap(),
+    apiUrl: String = stalkerApiCandidates(portal).first()
+): org.json.JSONObject {
+    val builder = Uri.parse(apiUrl).buildUpon()
+        .appendQueryParameter("type", type)
+        .appendQueryParameter("action", action)
+        .appendQueryParameter("mac", portal.macAddress)
+        .appendQueryParameter("JsHttpRequest", "1-xml")
+    if (portal.serialNumber.isNotBlank()) builder.appendQueryParameter("sn", portal.serialNumber)
+    if (portal.deviceId.isNotBlank()) {
+        builder.appendQueryParameter("device_id", portal.deviceId)
+        builder.appendQueryParameter("device_id2", portal.deviceId)
+    }
+    if (portal.signature.isNotBlank()) builder.appendQueryParameter("signature", portal.signature)
+    extra.forEach { (key, value) -> builder.appendQueryParameter(key, value) }
+    val connection = (URL(builder.build().toString()).openConnection() as HttpURLConnection).apply {
+        connectTimeout = 12000
+        readTimeout = 20000
+        instanceFollowRedirects = true
+        requestMethod = "GET"
+        setRequestProperty(
+            "User-Agent",
+            "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG254 stbapp ver: 2 rev: 250 Safari/533.3"
+        )
+        setRequestProperty("X-User-Agent", "Model: MAG254; Link: Ethernet")
+        setRequestProperty("Referer", stalkerReferer(portal))
+        setRequestProperty(
+            "Cookie",
+            "mac=${portal.macAddress}; stb_lang=en; timezone=UTC"
+        )
+        if (!portal.serialNumber.isBlank()) setRequestProperty("X-Serial-Number", portal.serialNumber)
+        if (!portal.deviceId.isBlank()) setRequestProperty("X-Device-ID", portal.deviceId)
+        if (!portal.signature.isBlank()) setRequestProperty("X-Device-Signature", portal.signature)
+        if (!token.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $token")
+        setRequestProperty("Accept", "application/json, text/plain, */*")
+    }
+    return try {
+        val status = connection.responseCode
+        val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+        val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        require(status in 200..299) {
+            "بوابة MAG أعادت HTTP $status. تحقق من عنوان البوابة وتفعيل عنوان MAC لدى المزود."
+        }
+        require(body.length <= 8 * 1024 * 1024) { "استجابة بوابة MAG أكبر من الحد المسموح." }
+        runCatching { org.json.JSONObject(body) }.getOrElse {
+            error("استجابة بوابة MAG ليست JSON صالحاً؛ تحقق من مسار /server/load.php.")
+        }
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private fun stalkerPayloadObject(root: org.json.JSONObject): org.json.JSONObject {
+    val js = root.opt("js")
+    return when (js) {
+        is org.json.JSONObject -> js
+        is String -> runCatching { org.json.JSONObject(js) }.getOrDefault(root)
+        else -> root
+    }
+}
+
+private fun stalkerDataArray(root: org.json.JSONObject): org.json.JSONArray? {
+    val payload = stalkerPayloadObject(root)
+    val direct = payload.opt("data")
+    if (direct is org.json.JSONArray) return direct
+    if (direct is org.json.JSONObject) {
+        direct.optJSONArray("data")?.let { return it }
+        direct.optJSONArray("items")?.let { return it }
+        direct.optJSONArray("channels")?.let { return it }
+    }
+    payload.optJSONArray("items")?.let { return it }
+    payload.optJSONArray("channels")?.let { return it }
+    root.optJSONArray("data")?.let { return it }
+    return null
+}
+
+private data class StalkerPortalSession(val apiUrl: String, val token: String)
+
+private fun stalkerHandshake(portal: StalkerPortalSubscription): StalkerPortalSession {
+    var lastError: Throwable? = null
+    stalkerApiCandidates(portal).forEach { endpoint ->
+        val result = runCatching {
+            val response = stalkerRequest(portal, "stb", "handshake", apiUrl = endpoint)
+            val payload = stalkerPayloadObject(response)
+            val token = payload.optString("token", response.optString("token")).trim()
+            require(token.isNotBlank()) { "لم تُصدر هذه الواجهة رمز جلسة." }
+            StalkerPortalSession(endpoint, token)
+        }
+        if (result.isSuccess) return result.getOrThrow()
+        lastError = result.exceptionOrNull()
+    }
+    throw IllegalStateException(
+        "تعذر إنشاء جلسة MAG. تحقق من مسار portal وفعالية MAC لدى المزود. " +
+            (lastError?.message ?: "")
+    )
+}
+
+private fun fetchStalkerPortalChannels(
+    portal: StalkerPortalSubscription
+): List<CatalogEntry> {
+    val session = stalkerHandshake(portal)
+    val token = session.token
+    val apiUrl = session.apiUrl
+    // A valid session and profile check distinguishes an authorized MAG portal from a normal web page.
+    stalkerRequest(portal, "stb", "get_profile", token, apiUrl = apiUrl)
+    val genresResponse = runCatching {
+        stalkerRequest(portal, "itv", "get_genres", token, apiUrl = apiUrl)
+    }.getOrNull()
+    val genres = mutableMapOf<String, String>()
+    stalkerDataArray(genresResponse ?: org.json.JSONObject())?.let { array ->
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val id = item.optString("id")
+            val title = item.optString("title").ifBlank { item.optString("name") }
+            if (id.isNotBlank() && title.isNotBlank()) genres[id] = title
+        }
+    }
+
+    val allChannelsResponse = runCatching {
+        stalkerRequest(portal, "itv", "get_all_channels", token, apiUrl = apiUrl)
+    }.getOrNull()
+    val channelArray = stalkerDataArray(allChannelsResponse ?: org.json.JSONObject())
+        ?: stalkerDataArray(
+            stalkerRequest(
+                portal, "itv", "get_ordered_list", token,
+                mapOf("genre" to "0", "p" to "1"), apiUrl
+            )
+        )
+        ?: error("تم الاتصال ببوابة MAG لكن لم تُرجع قائمة قنوات مفهومة.")
+
+    val result = mutableListOf<CatalogEntry>()
+    for (i in 0 until channelArray.length()) {
+        val item = channelArray.optJSONObject(i) ?: continue
+        val channelId = item.optString("id").ifBlank { item.optString("ch_id") }
+        val title = item.optString("name").ifBlank { item.optString("title") }.trim()
+        val command = item.optString("cmd").ifBlank { item.optString("url") }.trim()
+        if (channelId.isBlank() || title.isBlank() || command.isBlank()) continue
+        val genreId = item.optString("tv_genre_id").ifBlank { item.optString("genre_id") }
+        val genre = genres[genreId] ?: item.optString("genre").ifBlank { "قنوات متنوعة" }
+        val logo = item.optString("logo").ifBlank { item.optString("icon") }.takeIf {
+            it.startsWith("https://") || it.startsWith("http://")
+        }
+        val number = item.optString("number").takeIf { it.isNotBlank() && it != "0" }
+        val marker = Uri.Builder().scheme("cinemora-stalker").authority("play")
+            .appendQueryParameter("subscription", portal.id)
+            .appendQueryParameter("channel_id", channelId)
+            .appendQueryParameter("cmd", command)
+            .build().toString()
+        result += CatalogEntry(
+            title = if (number == null) title else "$number • $title",
+            category = genre,
+            contentType = "قناة",
+            language = null,
+            year = null,
+            logoUrl = logo,
+            streamUrls = listOf(marker),
+            source = "MAG / Stalker Portal • ${portal.name}",
+            country = null
+        )
+    }
+    require(result.isNotEmpty()) {
+        "نجح الاتصال ببوابة MAG لكن لم تُرجع قنوات ذات معرفات وروابط تشغيل."
+    }
+    return result
+}
+
+private data class StalkerPlaybackSource(
+    val url: String,
+    val requestHeaders: Map<String, String>
+)
+
+private fun resolveStalkerPlaybackUrl(context: Context, marker: String): StalkerPlaybackSource {
+    val uri = Uri.parse(marker)
+    val subscriptionId = uri.getQueryParameter("subscription").orEmpty()
+    val command = uri.getQueryParameter("cmd").orEmpty()
+    require(subscriptionId.isNotBlank() && command.isNotBlank()) {
+        "بيانات قناة MAG المحفوظة غير مكتملة."
+    }
+    val portal = readStalkerPortals(context).firstOrNull { it.id == subscriptionId }
+        ?: error("اشتراك MAG غير موجود. أعد إضافة البوابة من قسم التلفزيون.")
+    val session = stalkerHandshake(portal)
+    val response = stalkerRequest(
+        portal,
+        "itv",
+        "create_link",
+        session.token,
+        mapOf("cmd" to command, "series" to "", "forced_storage" to "", "disable_ad" to "0"),
+        session.apiUrl
+    )
+    val payload = stalkerPayloadObject(response)
+    val raw = sequenceOf(
+        payload.optString("cmd"),
+        payload.optString("url"),
+        payload.optString("link"),
+        response.optString("cmd")
+    ).firstOrNull { it.startsWith("http://") || it.startsWith("https://") || it.startsWith("ffmpeg ") }
+        ?: error("لم تُصدر بوابة MAG رابط بث للقناة. تحقق من صلاحية الاشتراك والجهاز لدى المزود.")
+    val cleaned = raw.removePrefix("ffmpeg ").trim().trim('"', '\'')
+    val match = Regex("https?://[^\\s\\\"']+").find(cleaned)?.value
+        ?: error("صيغة رابط البث الصادر من بوابة MAG غير مدعومة.")
+    val scheme = Uri.parse(match).scheme
+    require(scheme == "http" || scheme == "https") { "رابط بث MAG ليس HTTP/HTTPS." }
+    return StalkerPlaybackSource(
+        url = match,
+        requestHeaders = mapOf(
+            "User-Agent" to "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG254 stbapp ver: 2 rev: 250 Safari/533.3",
+            "Cookie" to "mac=${portal.macAddress}; stb_lang=en; timezone=UTC",
+            "Referer" to portal.portalUrl
+        )
+    )
+}
 
 private fun SharedPreferences.readLong(key: String): Long =
     runCatching { getLong(key, 0L) }.getOrDefault(0L)
@@ -792,25 +1186,26 @@ private fun catalogEntryFromJson(value: org.json.JSONObject): CatalogEntry? {
     val urls = value.optJSONArray("streamUrls") ?: return null
     if (title.isBlank() || urls.length() == 0) return null
     val streams = (0 until urls.length()).mapNotNull { index ->
-        urls.optString(index).takeIf { it.startsWith("http://") || it.startsWith("https://") }
+        urls.optString(index).takeIf { stream ->
+            stream.startsWith("http://") || stream.startsWith("https://") ||
+                stream.startsWith("cinemora-stalker://play")
+        }
     }
     if (streams.isEmpty()) return null
     fun nullable(key: String) = value.optString(key).takeIf { it.isNotBlank() && it != "null" }
-    return restoreVintageShelfEntry(
-        CatalogEntry(
-            title = title,
-            category = value.optString("category", "متنوع"),
-            contentType = value.optString("contentType", "فيلم"),
-            language = nullable("language"),
-            year = nullable("year"),
-            logoUrl = nullable("logoUrl"),
-            streamUrls = streams,
-            source = value.optString("source", "محفوظ محلياً"),
-            license = nullable("license"),
-            author = nullable("author"),
-            ageRating = nullable("ageRating"),
-            country = nullable("country")
-        )
+    return CatalogEntry(
+        title = title,
+        category = value.optString("category", "متنوع"),
+        contentType = value.optString("contentType", "فيلم"),
+        language = nullable("language"),
+        year = nullable("year"),
+        logoUrl = nullable("logoUrl"),
+        streamUrls = streams,
+        source = value.optString("source", "محفوظ محلياً"),
+        license = nullable("license"),
+        author = nullable("author"),
+        ageRating = nullable("ageRating"),
+        country = nullable("country")
     )
 }
 
@@ -1001,9 +1396,7 @@ private fun enrichWithImdaM18(
     if (officialRating.isNullOrBlank()) entry
     else entry.copy(
         // Keep the dedicated Vintage shelf label; otherwise the standalone tab becomes empty.
-        category = if (entry.category == VINTAGE_MATURE_CATEGORY)
-            VINTAGE_MATURE_CATEGORY
-        else "الأعمال الناضجة +18",
+        category = "الأعمال الناضجة +18",
         ageRating = officialRating
     )
 }
@@ -1015,121 +1408,14 @@ private data class PlaylistSource(
     val categoryOverride: String? = null,
     val allowLicensedArchive: Boolean = false
 )
-private const val VINTAGE_MATURE_CATEGORY = "Vintage 18+ • السينما الناضجة الكلاسيكية"
-
-private val VINTAGE_MATURE_CATALOG = listOf(
-    CatalogEntry(
-        title = "Últimas imágenes del naufragio (1989) • آخر صور الغرق",
-        category = VINTAGE_MATURE_CATEGORY,
-        contentType = "فيلم",
-        language = "الإسبانية",
-        year = "1989",
-        logoUrl = "https://img.rtve.es/v/6677892/square/?h=400",
-        streamUrls = listOf("https://www.rtve.es/play/videos/cine-de-siempre/ultimas-imagenes-naufragio/6677892/"),
-        source = "RTVE Play • صفحة بث رسمية",
-        author = "Eliseo Subiela",
-        ageRating = "18+ (تصنيف RTVE الإسباني)",
-        country = "الأرجنتين"
-    ),
-    CatalogEntry(
-        title = "Dios los cría (1991)",
-        category = VINTAGE_MATURE_CATEGORY,
-        contentType = "فيلم",
-        language = "الإسبانية",
-        year = "1991",
-        logoUrl = "https://img.rtve.es/v/6672916/square/?h=400",
-        streamUrls = listOf("https://www.rtve.es/play/videos/cine-de-siempre/dios-cria/6672916/"),
-        source = "RTVE Play • صفحة بث رسمية",
-        author = "Fernando Ayala",
-        ageRating = "18+ (تصنيف RTVE الإسباني)",
-        country = "الأرجنتين"
-    ),
-    CatalogEntry(
-        title = "Siete mil días juntos (1994)",
-        category = VINTAGE_MATURE_CATEGORY,
-        contentType = "فيلم",
-        language = "الإسبانية",
-        year = "1994",
-        logoUrl = "https://img.rtve.es/v/5747665/square/?h=400",
-        streamUrls = listOf("https://www.rtve.es/play/videos/cine-de-siempre/siete-mil-dias-juntos/5747665/"),
-        source = "RTVE Play • صفحة بث رسمية",
-        author = "Fernando Fernán Gómez",
-        ageRating = "18+ (تصنيف RTVE الإسباني)",
-        country = "إسبانيا"
-    ),
-    CatalogEntry(
-        title = "Night Journey (1977) • 야행",
-        category = VINTAGE_MATURE_CATEGORY,
-        contentType = "فيلم",
-        language = "الكورية",
-        year = "1977",
-        logoUrl = "https://img.youtube.com/vi/DnrgRbIL6bY/hqdefault.jpg",
-        streamUrls = listOf("https://www.youtube.com/watch?v=DnrgRbIL6bY"),
-        source = "Korean Film Archive • قناة رسمية",
-        author = "Kim Soo-yong",
-        ageRating = "19+ (كوريا الجنوبية)",
-        country = "كوريا الجنوبية"
-    ),
-    CatalogEntry(
-        title = "A Student Boarder (1966) • 하숙생",
-        category = VINTAGE_MATURE_CATEGORY,
-        contentType = "فيلم",
-        language = "الكورية",
-        year = "1966",
-        logoUrl = "https://img.youtube.com/vi/UmQfRqau3yg/hqdefault.jpg",
-        streamUrls = listOf("https://www.youtube.com/watch?v=UmQfRqau3yg"),
-        source = "Korean Film Archive • قناة رسمية",
-        author = "Jeong Jin-woo",
-        ageRating = "19+ (كوريا الجنوبية)",
-        country = "كوريا الجنوبية"
-    ),
-    CatalogEntry(
-        title = "Between the Knees (1984) • 무릎과 무릎 사이",
-        category = VINTAGE_MATURE_CATEGORY,
-        contentType = "فيلم",
-        language = "الكورية",
-        year = "1984",
-        logoUrl = "https://img.youtube.com/vi/LJIzKFtcM0I/hqdefault.jpg",
-        streamUrls = listOf("https://www.youtube.com/watch?v=LJIzKFtcM0I"),
-        source = "Korean Cultural Center • مصدر رسمي",
-        author = "Lee Jang-ho",
-        ageRating = "19+ (كوريا الجنوبية)",
-        country = "كوريا الجنوبية"
-    ),
-    CatalogEntry(
-        title = "The Pollen of Flowers (1972) • 화분",
-        category = VINTAGE_MATURE_CATEGORY,
-        contentType = "فيلم",
-        language = "الكورية",
-        year = "1972",
-        logoUrl = "https://img.youtube.com/vi/jLvJBBHSRaw/hqdefault.jpg",
-        streamUrls = listOf("https://www.youtube.com/watch?v=jLvJBBHSRaw"),
-        source = "Korean Film Archive • قناة رسمية",
-        author = "Ha Gil-jong",
-        ageRating = "19+ (كوريا الجنوبية)",
-        country = "كوريا الجنوبية"
-    )
-)
-
-private fun restoreVintageShelfEntry(entry: CatalogEntry): CatalogEntry {
-    val reference = VINTAGE_MATURE_CATALOG.firstOrNull { candidate ->
-        candidate.streamUrls.any { it in entry.streamUrls } ||
-            normalizeFilmTitle(candidate.title) == normalizeFilmTitle(entry.title)
-    } ?: return entry
-
-    // Migrate old cache rows whose Vintage category was replaced by the generic 18+ label.
-    return entry.copy(
-        category = VINTAGE_MATURE_CATEGORY,
-        ageRating = entry.ageRating?.takeIf(::isConfirmed18Rating) ?: reference.ageRating,
-        country = entry.country?.takeIf(String::isNotBlank) ?: reference.country
-    )
-}
+private const val LEGACY_REMOVED_MATURE_CATEGORY = "Vintage 18+ • السينما الناضجة الكلاسيكية"
 
 private data class FullCatalogLoad(
     val regularResults: List<Pair<String, Result<List<CatalogEntry>>>>,
     val channelResults: List<Pair<String, Result<List<CatalogEntry>>>>,
     val adultResults: List<Pair<String, Result<List<CatalogEntry>>>>,
     val commonsItems: List<CatalogEntry>,
+    val peerTubeItems: List<CatalogEntry>,
     val diagnostic: String?
 )
 
@@ -1178,129 +1464,19 @@ private fun isExplicitAdultMetadata(title: String, metadata: String): Boolean {
 
 private val PLAYLIST_SOURCES = listOf(
     PlaylistSource(
-        "Nexonic • الأفلام والوسائط المفتوحة",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/media/all.m3u",
+        "Nexonic • الأفلام المجانية المرخّصة",
+        "https://nexonic-technologies.github.io/nexonic-iptv/playlists/vod/movies.m3u",
         "فيلم"
     ),
     PlaylistSource(
-        "Nexonic VOD • الرومانسية",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/romance.m3u",
-        "فيلم", categoryOverride = "الرومانسية والدراما", allowLicensedArchive = true
+        "Nexonic • المسلسلات المجانية المرخّصة",
+        "https://nexonic-technologies.github.io/nexonic-iptv/playlists/vod/series.m3u",
+        "مسلسل"
     ),
     PlaylistSource(
-        "Nexonic VOD • الدراما",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/drama.m3u",
-        "فيلم", categoryOverride = "الرومانسية والدراما", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الخيال العلمي",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/scifi.m3u",
-        "فيلم", categoryOverride = "الخيال العلمي والفانتازيا", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الرعب",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/horror.m3u",
-        "فيلم", categoryOverride = "الرعب والغموض", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • رعب وخيال علمي",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/scifi-horror.m3u",
-        "فيلم", categoryOverride = "الرعب والغموض", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الغموض",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/mystery.m3u",
-        "فيلم", categoryOverride = "الرعب والغموض", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الكوميديا",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/comedy.m3u",
-        "فيلم", categoryOverride = "الكوميديا", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • المغامرات",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/adventure.m3u",
-        "فيلم", categoryOverride = "أكشن ومغامرات", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الرسوم المتحركة",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/animation.m3u",
-        "فيلم", categoryOverride = "أنيميشن وأنمي", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الجريمة",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/crime.m3u",
-        "فيلم", categoryOverride = "الجريمة والتحقيق", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الأفلام الوثائقية",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/documentary.m3u",
-        "فيلم", categoryOverride = "أفلام وثائقية", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • العائلة",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/family.m3u",
-        "فيلم", categoryOverride = "أفلام عائلية", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الأفلام الموسيقية",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/musical.m3u",
-        "فيلم", categoryOverride = "أفلام موسيقية", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الفيلم نوار",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/noir.m3u",
-        "فيلم", categoryOverride = "فيلم نوار", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الأفلام القصيرة",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/short.m3u",
-        "فيلم", categoryOverride = "أفلام قصيرة", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الحروب",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/war.m3u",
-        "فيلم", categoryOverride = "أفلام الحروب", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الغرب الأمريكي",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/western.m3u",
-        "فيلم", categoryOverride = "الغرب الأمريكي", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • الأفلام الصامتة",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/genres/silent.m3u",
-        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • كلاسيكيات العشرينيات",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1920s.m3u",
-        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • كلاسيكيات الثلاثينيات",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1930s.m3u",
-        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • كلاسيكيات الأربعينيات",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1940s.m3u",
-        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • كلاسيكيات الخمسينيات",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1950s.m3u",
-        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • كلاسيكيات الستينيات",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1960s.m3u",
-        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
-    ),
-    PlaylistSource(
-        "Nexonic VOD • كلاسيكيات السبعينيات",
-        "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/vod/decades/1970s.m3u",
-        "فيلم", categoryOverride = "الكلاسيكيات والأفلام القديمة", allowLicensedArchive = true
+        "Nexonic • الوسائط والأفلام المفتوحة",
+        "https://nexonic-technologies.github.io/nexonic-iptv/playlists/media/all.m3u",
+        "فيلم"
     )
 )
 
@@ -1311,11 +1487,232 @@ private fun digestPin(pin: String): String =
 
 private fun isValidPlaylistUrl(raw: String): Boolean {
     val value = raw.trim()
-    val uri = runCatching { Uri.parse(value) }.getOrNull()
-    val path = uri?.path.orEmpty().lowercase(Locale.ROOT)
-    return uri != null && uri.scheme == "https" && !uri.host.isNullOrBlank() &&
-        (path.endsWith(".m3u") || path.endsWith(".m3u8")) &&
-        !isBlockedArchiveUrl(value)
+    val uri = runCatching { Uri.parse(value) }.getOrNull() ?: return false
+    val scheme = uri.scheme?.lowercase(Locale.ROOT)
+    val path = uri.path.orEmpty().lowercase(Locale.ROOT)
+    val queryNames = uri.queryParameterNames.map { it.lowercase(Locale.ROOT) }.toSet()
+    val regularM3u = path.endsWith(".m3u") || path.endsWith(".m3u8")
+    val xtreamGetPhp = path.endsWith("/get.php") &&
+        "username" in queryNames && "password" in queryNames &&
+        !uri.getQueryParameter("username").isNullOrBlank() &&
+        !uri.getQueryParameter("password").isNullOrBlank()
+    return scheme in setOf("https", "http") && !uri.host.isNullOrBlank() &&
+        (regularM3u || xtreamGetPhp) && !isBlockedArchiveUrl(value)
+}
+
+// Stable, non-secret playlist identities. Never expose credentials in labels.
+private fun customPlaylistSourceName(url: String): String {
+    val clean = url.trim()
+    val host = Uri.parse(clean).host.orEmpty().ifBlank { "مصدر" }
+    val fingerprint = MessageDigest.getInstance("SHA-256")
+        .digest(clean.toByteArray(Charsets.UTF_8))
+        .take(5)
+        .joinToString("") { "%02x".format(it) }
+    return "مكتبة • $host • $fingerprint"
+}
+
+private fun channelPlaylistSourceName(url: String): String {
+    val clean = url.trim()
+    val host = Uri.parse(clean).host.orEmpty().ifBlank { "مصدر" }
+    val fingerprint = MessageDigest.getInstance("SHA-256")
+        .digest(clean.toByteArray(Charsets.UTF_8))
+        .take(5)
+        .joinToString("") { "%02x".format(it) }
+    return "اشتراك • $host • $fingerprint"
+}
+
+private fun mergeChannelEntries(vararg groups: List<CatalogEntry>): List<CatalogEntry> {
+    val merged = LinkedHashMap<String, CatalogEntry>()
+    groups.forEach { group ->
+        group.forEach { entry ->
+            if (entry.streamUrls.isNotEmpty()) {
+                val key = entry.source + "|" + entry.streamUrls.first()
+                if (!merged.containsKey(key)) merged[key] = entry
+            }
+        }
+    }
+    return merged.values.toList()
+}
+
+
+private data class ParsedMagSubscription(
+    val portalUrl: String,
+    val macAddress: String,
+    val username: String = "",
+    val password: String = "",
+    val serverUrl: String = "",
+    val epgUrl: String = "",
+    val expirationDate: String = "",
+    val advertisedChannelCount: Int? = null,
+    val serialNumber: String = "",
+    val deviceId: String = "",
+    val signature: String = "",
+    val name: String = ""
+)
+
+private data class SmartSubscriptionPaste(
+    val urls: List<String>,
+    val playlistUrls: List<String>,
+    val portalUrl: String?,
+    val macAddress: String?,
+    val hasPortalLabel: Boolean,
+    val serverUrl: String?,
+    val username: String?,
+    val password: String?,
+    val epgUrl: String?,
+    val unrecognizedUrls: List<String>,
+    val magSubscriptions: List<ParsedMagSubscription>
+)
+
+private fun parseSmartSubscriptionPaste(raw: String): SmartSubscriptionPaste {
+    // Normalize text copied from provider dashboards and Android clipboard sources.
+    val input = raw
+        .replace("\uFEFF", "")
+        .replace("\u200B", "")
+        .replace('\u00A0', ' ')
+        .replace("\r\n", "\n")
+        .replace('\r', '\n')
+        .replace("&amp;", "&")
+        .replace(Regex("(?i)(:\\s*)/(https?://)"), "$1$2")
+
+    val urls = Regex("https?://[^\\s<>\\\"'\\x60]+", RegexOption.IGNORE_CASE)
+        .findAll(input)
+        .map { it.value.trim().trimEnd('.', ',', ';', ':', ')', ']', '،', '؛') }
+        .filter { it.isNotBlank() }
+        .distinct()
+        .toList()
+
+    val serverUrl = Regex(
+        "(?im)^\\s*(?:your\\s+)?(?:server\\s+)?url\\s*[:=：]\\s*(https?://[^\\s<>\\\"']+)"
+    ).find(input)?.groupValues?.getOrNull(1)
+        ?.trim()?.trimEnd('.', ',', ';', ':', ')', ']', '،', '؛')
+
+    val portalPattern = Regex(
+        "(?im)^\\s*(?:(?:your\\s+)?mag\\s+)?portal(?:\\s+url)?\\s*[:=：]?\\s*/{0,3}\\s*(https?://[^\\s<>\\\"']+)"
+    )
+    val portalMatches = portalPattern.findAll(input).toList()
+    val portalUrl = portalMatches.firstOrNull()?.groupValues?.getOrNull(1)
+        ?.trim()?.trimStart('/')?.trimEnd('.', ',', ';', ':', ')', ']', '،', '؛')
+    val batchLabel = input.lineSequence().map { it.trim() }.firstOrNull { line ->
+        line.isNotBlank() && !line.contains("://") &&
+            normalizeMacAddress(line.removePrefix("MAC Addr:").trim()) == null &&
+            !Regex("(?i)^(?:portal|mac(?:\\s*addr(?:ess)?)?|exp(?:iration)?|expiry|channels?|serial|device|signature)\\b")
+                .containsMatchIn(line)
+    }?.trimEnd(':', '：').orEmpty()
+
+    val username = Regex(
+        "(?im)^\\s*(?:your\\s+)?username\\s*[:=：]\\s*([^\\s]+)"
+    ).find(input)?.groupValues?.getOrNull(1)?.trim()
+
+    val password = Regex(
+        "(?im)^\\s*(?:your\\s+)?password\\s*[:=：]\\s*([^\\s]+)"
+    ).find(input)?.groupValues?.getOrNull(1)?.trim()
+
+    val epgUrl = Regex(
+        "(?im)^\\s*(?:epg(?:\\s+url)?|xmltv(?:\\s+url)?)\\s*[:=：]\\s*(https?://[^\\s<>\\\"']+)"
+    ).find(input)?.groupValues?.getOrNull(1)
+        ?.trim()?.trimEnd('.', ',', ';', ':', ')', ']', '،', '؛')
+        ?: urls.firstOrNull {
+            runCatching { Uri.parse(it).path.orEmpty().endsWith("/xmltv.php", true) }
+                .getOrDefault(false)
+        }
+
+    val macPattern = Regex(
+        "(?im)^\\s*(?:(?:mac(?:\\s*addr(?:ess)?)?|عنوان\\s*mac)\\s*[:=：]\\s*)?([0-9A-F]{2}(?:[:-][0-9A-F]{2}){5})\\s*$",
+        RegexOption.IGNORE_CASE
+    )
+    val macMatches = macPattern.findAll(input).toList()
+    val macAddress = macMatches.firstOrNull()?.groupValues?.getOrNull(1)
+
+    val explicitPlaylists = urls.filter(::isValidPlaylistUrl)
+    val generatedXtreamPlaylist = if (
+        explicitPlaylists.isEmpty() &&
+        !serverUrl.isNullOrBlank() &&
+        !username.isNullOrBlank() &&
+        !password.isNullOrBlank()
+    ) {
+        runCatching {
+            val server = Uri.parse(serverUrl.trim().trimEnd('/'))
+            require(server.scheme?.lowercase(Locale.ROOT) in setOf("http", "https"))
+            require(!server.host.isNullOrBlank())
+            server.buildUpon()
+                .appendPath("get.php")
+                .appendQueryParameter("username", username)
+                .appendQueryParameter("password", password)
+                .appendQueryParameter("type", "m3u_plus")
+                .appendQueryParameter("output", "mpegts")
+                .build()
+                .toString()
+        }.getOrNull()?.takeIf(::isValidPlaylistUrl)
+    } else null
+
+    val playlistUrls = (explicitPlaylists + listOfNotNull(generatedXtreamPlaylist)).distinct()
+    val auxiliaryUrls = (
+        listOfNotNull(serverUrl, portalUrl, epgUrl) +
+            portalMatches.mapNotNull { it.groupValues.getOrNull(1) }
+        ).toSet()
+    val unrecognized = urls.filter { it !in playlistUrls && it !in auxiliaryUrls }
+
+    val inferredMagPortal = if (macMatches.isNotEmpty()) {
+        urls.firstOrNull(::isValidStalkerPortal)
+            ?: urls.firstOrNull { candidate ->
+                candidate.endsWith("/c", true) || candidate.endsWith("/c/", true)
+            }?.takeIf(::isValidStalkerPortal)
+    } else null
+
+    fun labelled(block: String, pattern: String): String =
+        Regex(pattern, setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
+            .find(block)?.groupValues?.getOrNull(1)?.trim()
+            ?.trimEnd('.', ',', ';', ':', ')', ']', '،', '؛').orEmpty()
+
+    val magSubscriptions = macMatches.mapIndexedNotNull { index, match ->
+        val normalizedMac = normalizeMacAddress(match.groupValues[1]) ?: return@mapIndexedNotNull null
+        val nextMacStart = macMatches.getOrNull(index + 1)?.range?.first ?: input.length
+        val block = input.substring(match.range.last + 1, nextMacStart)
+        val portalBeforeMac = portalMatches.lastOrNull { it.range.first < match.range.first }
+            ?.groupValues?.getOrNull(1)?.trim()?.trimStart('/')
+            ?.trimEnd('.', ',', ';', ':', ')', ']', '،', '؛')
+            .orEmpty().ifBlank { inferredMagPortal.orEmpty() }
+        val resolvedPortal = portalBeforeMac.takeIf(::isValidStalkerPortal)
+            ?: return@mapIndexedNotNull null
+
+        val accountUser = labelled(block, "^\\s*(?:your\\s+)?username\\s*[:=：]\\s*([^\\s]+)")
+            .ifBlank { username.orEmpty() }
+        val accountPassword = labelled(block, "^\\s*(?:your\\s+)?password\\s*[:=：]\\s*([^\\s]+)")
+            .ifBlank { password.orEmpty() }
+        val accountServer = labelled(block,
+            "^\\s*(?:your\\s+)?(?:server\\s+)?url\\s*[:=：]\\s*(https?://[^\\s<>\\\"']+)")
+            .ifBlank { serverUrl.orEmpty() }
+        val expiry = labelled(block,
+            "^\\s*(?:exp(?:iration)?(?:\\s*date)?|expiry|valid\\s+until|expires?|تاريخ\\s*الانتهاء|تاريخ\\s*الصلاحية)\\s*[:=：]?\\s*([^\\r\\n]+)")
+        val channelCount = labelled(block,
+            "^\\s*(?:channels?(?:\\s*count)?|number\\s+of\\s+channels|عدد\\s*القنوات)\\s*[:=#-：]?\\s*([\\d,]{1,8})")
+            .replace(",", "").toIntOrNull()
+        val accountEpg = labelled(block,
+            "^\\s*(?:epg(?:\\s+url)?|xmltv(?:\\s+url)?)\\s*[:=：]\\s*(https?://[^\\s<>\\\"']+)")
+            .ifBlank { epgUrl.orEmpty() }
+        val serial = labelled(block, "^\\s*(?:serial(?:\\s+number)?|sn)\\s*[:=：]\\s*([^\\s]+)")
+        val device = labelled(block, "^\\s*(?:device\\s*id|device_id)\\s*[:=：]\\s*([^\\s]+)")
+        val signatureValue = labelled(block, "^\\s*(?:signature|device\\s*signature)\\s*[:=：]\\s*([^\\s]+)")
+        ParsedMagSubscription(
+            portalUrl = resolvedPortal, macAddress = normalizedMac,
+            username = accountUser, password = accountPassword, serverUrl = accountServer,
+            epgUrl = accountEpg, expirationDate = expiry, advertisedChannelCount = channelCount,
+            serialNumber = serial, deviceId = device, signature = signatureValue,
+            name = if (batchLabel.isBlank()) "MAG • " + (index + 1)
+                else if (macMatches.size > 1) batchLabel + " • " + (index + 1)
+                else batchLabel
+        )
+    }.distinctBy { it.portalUrl.trimEnd('/') + "|" + it.macAddress }
+
+    return SmartSubscriptionPaste(
+        urls = urls, playlistUrls = playlistUrls,
+        portalUrl = magSubscriptions.firstOrNull()?.portalUrl ?: portalUrl,
+        macAddress = magSubscriptions.firstOrNull()?.macAddress ?: macAddress,
+        hasPortalLabel = portalMatches.isNotEmpty() || magSubscriptions.isNotEmpty(),
+        serverUrl = serverUrl, username = username, password = password, epgUrl = epgUrl,
+        unrecognizedUrls = unrecognized, magSubscriptions = magSubscriptions
+    )
 }
 
 private fun isBlockedArchiveUrl(value: String): Boolean {
@@ -1772,9 +2169,6 @@ private fun matchesCinematicSection(entry: CatalogEntry, section: String): Boole
         "الغرب الأمريكي" -> includes(label, "western", "غرب أمريكي")
         "أفلام قصيرة" -> includes(label, "short film", "shorts", "قصير", "قصيرة")
         "فيلم نوار" -> includes(label, "film noir", "noir", "نوار")
-        "الأعمال الناضجة +18" ->
-            isConfirmed18Rating(entry.ageRating) &&
-                !isExplicitAdultMetadata(entry.title, entry.category)
         "Lesbian / Sapphic" ->
             includes(entry.title, "lesbian", "sapphic", "wlw", "queer women") ||
                 includes(entry.category, "lesbian", "sapphic", "wlw", "queer women") ||
@@ -1785,8 +2179,8 @@ private fun matchesCinematicSection(entry: CatalogEntry, section: String): Boole
                 includes(entry.source, "lesbian", "sapphic", "wlw")) &&
                 (isConfirmed18Rating(entry.ageRating) ||
                     isExplicitAdultMetadata(entry.title, entry.category))
-        VINTAGE_MATURE_CATEGORY ->
-            entry.category == VINTAGE_MATURE_CATEGORY &&
+        LEGACY_REMOVED_MATURE_CATEGORY ->
+            entry.category == LEGACY_REMOVED_MATURE_CATEGORY &&
                 isConfirmed18Rating(entry.ageRating) &&
                 !isExplicitAdultMetadata(entry.title, entry.category)
         else -> entry.category == section
@@ -1898,15 +2292,31 @@ private fun fetchPlaylistEntries(
         val response = connection.responseCode
         if (response !in 200..299) error("HTTP " + response)
         connection.inputStream.bufferedReader(Charsets.UTF_8).use { input ->
-            parseM3u(
-                input.readText(),
+            val playlistText = input.readText()
+            require(playlistText.length <= 32 * 1024 * 1024) {
+                "حجم قائمة IPTV أكبر من الحد المسموح."
+            }
+            require(playlistText.trimStart().removePrefix("\uFEFF").startsWith("#EXTM3U", true)) {
+                "استجابة الخادم ليست قائمة M3U. تحقق من بيانات الاشتراك أو رابط get.php."
+            }
+            val entries = parseM3u(
+                playlistText,
                 source.name,
                 source.defaultType,
                 includeExplicit,
                 source.categoryOverride,
                 source.allowLicensedArchive
             )
+            require(entries.isNotEmpty()) {
+                "لم تُرجع القائمة أي قنوات أو عناصر قابلة للاستيراد. تحقق من صلاحية الاشتراك."
+            }
+            entries
         }
+    } catch (error: java.net.UnknownHostException) {
+        throw IllegalStateException(
+            "تعذر الوصول إلى خادم قائمة القنوات عبر DNS. تحقق من اسم الخادم أو شبكة الهاتف أو DNS؛ بقيت القوائم المحفوظة دون حذف.",
+            error
+        )
     } finally {
         connection.disconnect()
     }
@@ -1924,19 +2334,17 @@ class CinemoraCatalogRefreshWorker(
         val deletedKeys = context.getSharedPreferences("cinemora-deleted-catalog", Context.MODE_PRIVATE)
             .readStringSet("keys")
 
-        val customUrls = context.getSharedPreferences("cinemora-custom-playlists", Context.MODE_PRIVATE)
-            .readStringSet("urls").toList()
-        val channelUrls = context.getSharedPreferences("cinemora-channel-playlists", Context.MODE_PRIVATE)
-            .readStringSet("urls").toList()
-        val matureUrls = context.getSharedPreferences("cinemora-private-playlists", Context.MODE_PRIVATE)
-            .readStringSet("urls").toList()
+        val customUrls = readSavedPlaylistUrls(context, "cinemora-custom-playlists")
+        val channelUrls = readSavedPlaylistUrls(context, "cinemora-channel-playlists")
+        val matureUrls = readSavedPlaylistUrls(context, "cinemora-private-playlists")
+        val stalkerPortals = readStalkerPortals(context)
 
         val customSources = customUrls.distinct().mapIndexed { index, url ->
             val type = if (includes(url, "series", "shows", "مسلسلات")) "مسلسل" else "فيلم"
-            PlaylistSource("قائمة مضافة " + (index + 1), url, type)
+            PlaylistSource(customPlaylistSourceName(url), url, type)
         }
         val channelSources = CHANNEL_PLAYLIST_SOURCES + channelUrls.distinct().mapIndexed { index, url ->
-            PlaylistSource("قائمة قنوات مضافة " + (index + 1), url, "قناة")
+            PlaylistSource(channelPlaylistSourceName(url), url, "قناة")
         }
         val matureSources = matureUrls.distinct().mapIndexed { index, url ->
             PlaylistSource("قائمة خاصة " + (index + 1), url, "فيلم")
@@ -1946,11 +2354,12 @@ class CinemoraCatalogRefreshWorker(
         val channelResults = fetchCatalogSources(channelSources)
         val matureResults = fetchCatalogSources(matureSources, includeExplicit = true)
         val commons = withContext(Dispatchers.IO) { loadWikimediaPublicDomainFilms() }
+        val peerTubeItems = discoverPeerTubeFeatureFilms()
         val imdaRatings = withContext(Dispatchers.IO) { loadImdaM18Ratings(context) }
 
         val previous = readCatalogCache(context) ?: PersistedCatalog(emptyList(), emptyList(), emptyList())
         val freshRegular = enrichWithImdaM18(
-            OPEN_FILM_CATALOG + VINTAGE_MATURE_CATALOG + commons.items +
+            OPEN_FILM_CATALOG + commons.items + peerTubeItems +
                 regularResults.filter { it.second.isSuccess }.flatMap { it.second.getOrDefault(emptyList()) },
             imdaRatings
         )
@@ -1959,21 +2368,29 @@ class CinemoraCatalogRefreshWorker(
                 .flatMap { it.second.getOrDefault(emptyList()) },
             imdaRatings
         ).filter { isConfirmed18Rating(it.ageRating) && !isExplicitAdultMetadata(it.title, it.category) }
+        val freshStalkerChannels = withContext(Dispatchers.IO) {
+            stalkerPortals.flatMap { portal ->
+                runCatching { fetchStalkerPortalChannels(portal) }.getOrDefault(emptyList())
+            }
+        }
         val freshChannels = channelResults.filter { it.second.isSuccess }
-            .flatMap { it.second.getOrDefault(emptyList()) }
+            .flatMap { it.second.getOrDefault(emptyList()) } + freshStalkerChannels
         val freshMature = matureResults.filter { it.second.isSuccess }
             .flatMap { it.second.getOrDefault(emptyList()) }
 
         val movies = mergeCatalogEntries(previous.movies, freshRegular, verifiedMature)
             .filter { !isExplicitAdultMetadata(it.title, it.category) }
             .filterNot { deletionKey(it) in deletedKeys }
-        val channels = mergeCatalogEntries(previous.channels, freshChannels)
+        val refreshedChannelSources = channelResults.filter { it.second.isSuccess }.map { it.first } +
+            freshStalkerChannels.map { it.source }
+        val preservedChannels = previous.channels.filterNot { it.source in refreshedChannelSources }
+        val channels = mergeChannelEntries(preservedChannels, freshChannels)
             .filterNot { deletionKey(it) in deletedKeys }
         val mature = mergeCatalogEntries(previous.mature, freshMature, SAPPHIC_FREE_CATALOG)
             .filterNot { deletionKey(it) in deletedKeys }
 
         val succeeded = (regularResults + channelResults + matureResults).any { it.second.isSuccess } ||
-            commons.items.isNotEmpty()
+            freshStalkerChannels.isNotEmpty() || commons.items.isNotEmpty() || peerTubeItems.isNotEmpty()
         if (!succeeded) return Result.retry()
 
         saveCatalogCache(context, movies, channels, mature)
@@ -1987,9 +2404,8 @@ class CinemoraCatalogRefreshWorker(
 @Composable
 fun CinemoraRoot() {
     val context = LocalContext.current
-    // Hydrate the saved library synchronously before the first screen composition.
-    // Network refresh is deliberately started later and must never gate initial display.
-    val startupCatalogCache = remember(context) { readCatalogCache(context) }
+    // Never parse the potentially large catalog JSON on the main thread.
+    // The disk cache is restored asynchronously below, after Compose can draw the home screen.
     val statusPrefs = remember(context) {
         context.getSharedPreferences("cinemora-playback-status", Context.MODE_PRIVATE)
     }
@@ -2002,11 +2418,17 @@ fun CinemoraRoot() {
     val deletedPrefs = remember(context) {
         context.getSharedPreferences("cinemora-deleted-catalog", Context.MODE_PRIVATE)
     }
+    val favoritesPrefs = remember(context) {
+        context.getSharedPreferences("cinemora-favorites", Context.MODE_PRIVATE)
+    }
     val channelPrefs = remember(context) {
         context.getSharedPreferences("cinemora-channel-playlists", Context.MODE_PRIVATE)
     }
     val adultPrefs = remember(context) {
         context.getSharedPreferences("cinemora-private-playlists", Context.MODE_PRIVATE)
+    }
+    val stalkerPrefs = remember(context) {
+        context.getSharedPreferences("cinemora-stalker-portals", Context.MODE_PRIVATE)
     }
     val privacyPrefs = remember(context) {
         context.getSharedPreferences("cinemora-private-access", Context.MODE_PRIVATE)
@@ -2017,13 +2439,25 @@ fun CinemoraRoot() {
         }
     }
     var customPlaylistUrls by remember(playlistPrefs) {
-        mutableStateOf(playlistPrefs.readStringSet("urls").toList())
+        mutableStateOf(playlistPrefs.readPlaylistUrls("urls"))
     }
     var channelPlaylistUrls by remember(channelPrefs) {
-        mutableStateOf(channelPrefs.readStringSet("urls").toList())
+        mutableStateOf(channelPrefs.readPlaylistUrls("urls"))
     }
     var adultPlaylistUrls by remember(adultPrefs) {
-        mutableStateOf(adultPrefs.readStringSet("urls").toList())
+        mutableStateOf(adultPrefs.readPlaylistUrls("urls"))
+    }
+    var localMovieFiles by remember(playlistPrefs) {
+        mutableStateOf(playlistPrefs.readStringSet("local_files").toList().sorted())
+    }
+    var localChannelFiles by remember(channelPrefs) {
+        mutableStateOf(channelPrefs.readStringSet("local_files").toList().sorted())
+    }
+    var localPrivateFiles by remember(adultPrefs) {
+        mutableStateOf(adultPrefs.readStringSet("local_files").toList().sorted())
+    }
+    var stalkerPortals by remember(stalkerPrefs) {
+        mutableStateOf(readStalkerPortals(context))
     }
     var adultPinHash by remember(privacyPrefs) {
         mutableStateOf(privacyPrefs.readString("pin_hash"))
@@ -2035,29 +2469,47 @@ fun CinemoraRoot() {
     var deletedCatalogKeys by remember(deletedPrefs) {
         mutableStateOf(deletedPrefs.readStringSet("keys"))
     }
+    var favoriteCatalogKeys by remember(favoritesPrefs) {
+        mutableStateOf(favoritesPrefs.readStringSet("keys"))
+    }
     var pendingExport by remember { mutableStateOf("") }
+    var localImportTarget by remember { mutableStateOf("movies") }
     var exportMessage by rememberSaveable { mutableStateOf<String?>(null) }
 
     var streamUrl by rememberSaveable { mutableStateOf("") }
     var selectedTitle by rememberSaveable { mutableStateOf("مصدر مباشر") }
     var selectedUrls by remember { mutableStateOf(emptyList<String>()) }
+    var selectedChannelQueue by remember { mutableStateOf(emptyList<CatalogEntry>()) }
+    var selectedChannelIndex by remember { mutableIntStateOf(0) }
+    var selectedRequestHeaders by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var selectedDiagnostic by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedCatalogKey by rememberSaveable { mutableStateOf<String?>(null) }
     var resolvingCatalogItem by remember { mutableStateOf(false) }
     var showPlayer by rememberSaveable { mutableStateOf(false) }
+    // Keep PIN authorization in the root while the player temporarily replaces the home screen.
+    // This state is intentionally not saveable, so process recreation still requires the PIN.
+    var privateShelfUnlocked by remember { mutableStateOf(false) }
     var validationMessage by rememberSaveable { mutableStateOf<String?>(null) }
-    var catalog by remember(context) {
-        mutableStateOf(startupCatalogCache?.movies.orEmpty())
-    }
-    var channelCatalog by remember(context) {
-        mutableStateOf(startupCatalogCache?.channels.orEmpty())
-    }
-    var adultCatalog by remember(context) {
-        mutableStateOf(startupCatalogCache?.mature.orEmpty())
-    }
+    var catalog by remember(context) { mutableStateOf(emptyList<CatalogEntry>()) }
+    var channelCatalog by remember(context) { mutableStateOf(emptyList<CatalogEntry>()) }
+    var adultCatalog by remember(context) { mutableStateOf(emptyList<CatalogEntry>()) }
     var loading by remember { mutableStateOf(false) }
+    var channelRefreshing by remember { mutableStateOf(false) }
     var catalogError by remember { mutableStateOf<String?>(null) }
+    var libraryRefreshWarning by remember { mutableStateOf<String?>(null) }
+    var channelRefreshMessage by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val favoriteEntries = remember(catalog, channelCatalog, favoriteCatalogKeys) {
+        (catalog + channelCatalog).distinctBy(::catalogKey)
+            .filter { catalogKey(it) in favoriteCatalogKeys }
+    }
+    val toggleFavorite: (CatalogEntry) -> Unit = { entry ->
+        val key = catalogKey(entry)
+        val updated = if (key in favoriteCatalogKeys) favoriteCatalogKeys - key
+            else favoriteCatalogKeys + key
+        favoriteCatalogKeys = updated
+        favoritesPrefs.edit().putStringSet("keys", updated.toMutableSet()).apply()
+    }
     // Keep the home/library navigation and active filters alive while the player is shown.
     val homeStateHolder = rememberSaveableStateHolder()
 
@@ -2079,12 +2531,131 @@ fun CinemoraRoot() {
         }
     }
 
+
+    val localPlaylistImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (!uris.isNullOrEmpty()) {
+            val target = localImportTarget
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val imported = mutableListOf<CatalogEntry>()
+                        val importedFileSources = mutableListOf<String>()
+                        val warnings = mutableListOf<String>()
+                        val chosen = uris.take(25)
+                        chosen.forEach { uri ->
+                            runCatching {
+                                val displayName = context.contentResolver.query(
+                                    uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                                )?.use { cursor ->
+                                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                                } ?: "قائمة M3U"
+                                val raw = context.contentResolver.openInputStream(uri)
+                                    ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                                    ?: error("تعذر قراءة الملف.")
+                                require(raw.length <= 8 * 1024 * 1024) {
+                                    "حجم الملف أكبر من 8 ميغابايت."
+                                }
+                                require(raw.trimStart().removePrefix("\uFEFF").startsWith("#EXTM3U", true)) {
+                                    "الملف ليس قائمة M3U صالحة."
+                                }
+                                val fileFingerprint = MessageDigest.getInstance("SHA-256")
+                                    .digest(raw.toByteArray(Charsets.UTF_8))
+                                    .take(5)
+                                    .joinToString("") { "%02x".format(it) }
+                                val fileSourceName = "ملف محلي • $displayName • $fileFingerprint"
+                                importedFileSources += fileSourceName
+                                val parsed = parseM3u(
+                                    raw, fileSourceName,
+                                    if (target == "channels") "قناة" else "فيلم",
+                                    includeExplicit = target == "private"
+                                ).filter { entry ->
+                                    entry.streamUrls.isNotEmpty() &&
+                                        entry.streamUrls.none(::isBlockedArchiveUrl) &&
+                                        (target == "private" || !isExplicitAdultMetadata(entry.title, entry.category))
+                                }
+                                require(parsed.isNotEmpty()) { "لا توجد عناصر قابلة للاستيراد." }
+                                imported += parsed
+                            }.onFailure { error ->
+                                warnings += (error.message ?: "ملف غير صالح").take(80)
+                            }
+                        }
+                        require(imported.isNotEmpty()) {
+                            warnings.firstOrNull() ?: "لم نعثر على عناصر وروابط صالحة."
+                        }
+                        val warningText = buildString {
+                            append("تمت معالجة ${chosen.size} من ${uris.size} ملفات.")
+                            if (uris.size > chosen.size) append(" تم تجاهل الملفات التي تجاوزت حد 25 ملفاً.")
+                            if (warnings.isNotEmpty()) append(" تعذر استيراد بعض الملفات: ")
+                                .append(warnings.take(3).joinToString("؛ "))
+                        }
+                        val uniqueImported = if (target == "channels") {
+                            imported.distinctBy { it.source + "|" + catalogKey(it) }
+                        } else {
+                            imported.distinctBy { catalogKey(it) }
+                        }
+                        Triple(uniqueImported, warningText, importedFileSources.distinct())
+                    }
+                }
+                result.onSuccess { (imported, warningText, fileSources) ->
+                    when (target) {
+                        "channels" -> {
+                            channelCatalog = mergeChannelEntries(channelCatalog, imported)
+                            localChannelFiles = (localChannelFiles + fileSources).distinct()
+                            channelPrefs.edit().putStringSet("local_files", localChannelFiles.toSet()).apply()
+                        }
+                        "private" -> {
+                            adultCatalog = mergeCatalogEntries(adultCatalog, imported)
+                            localPrivateFiles = (localPrivateFiles + fileSources).distinct()
+                            adultPrefs.edit().putStringSet("local_files", localPrivateFiles.toSet()).apply()
+                        }
+                        else -> {
+                            catalog = mergeCatalogEntries(catalog, imported)
+                            localMovieFiles = (localMovieFiles + fileSources).distinct()
+                            playlistPrefs.edit().putStringSet("local_files", localMovieFiles.toSet()).apply()
+                        }
+                    }
+                    val moviesSnapshot = catalog
+                    val channelsSnapshot = channelCatalog
+                    val privateSnapshot = adultCatalog
+                    val saved = withContext(Dispatchers.IO) {
+                        runCatching {
+                            saveCatalogCache(context, moviesSnapshot, channelsSnapshot, privateSnapshot)
+                        }.isSuccess
+                    }
+                    val importMessage = if (saved) {
+                        "تم استيراد ${imported.size} عنصراً من ${uris.size} ملفات مختارة وحفظها محلياً. $warningText"
+                    } else "تمت قراءة القوائم، لكن تعذر حفظها محلياً."
+                    if (target == "channels") channelRefreshMessage = importMessage
+                    else catalogError = importMessage
+                }.onFailure { error ->
+                    val importError = "تعذر استيراد ملفات M3U: " + (error.message ?: "خطأ في الملفات")
+                    if (target == "channels") channelRefreshMessage = importError
+                    else catalogError = importError
+                }
+            }
+        }
+    }
+
+    val importLocalPlaylist: (String) -> Unit = { target ->
+        localImportTarget = target
+        localPlaylistImportLauncher.launch(arrayOf(
+            "audio/x-mpegurl",
+            "application/x-mpegURL",
+            "application/vnd.apple.mpegurl",
+            "text/plain",
+            "*/*"
+        ))
+    }
+
     val loadCatalog: () -> Unit = {
         scope.launch {
             if (loading) return@launch
             loading = true
             try {
                 catalogError = null
+                libraryRefreshWarning = null
                 // The first refresh can run before Compose has recomposed with the disk cache.
                 // Re-read it here so a failed/offline refresh cannot replace saved lists with an empty state.
                 val cachedBeforeRefresh = withContext(Dispatchers.IO) { readCatalogCache(context) }
@@ -2094,10 +2665,16 @@ fun CinemoraRoot() {
             }
             val allSources = PLAYLIST_SOURCES + customSources
             val channelSources = CHANNEL_PLAYLIST_SOURCES + channelPlaylistUrls.distinct().mapIndexed { index, url ->
-                PlaylistSource("قائمة قنوات مضافة " + (index + 1), url, "قناة")
+                PlaylistSource(channelPlaylistSourceName(url), url, "قناة")
             }
             val adultSources = adultPlaylistUrls.distinct().mapIndexed { index, url ->
                 PlaylistSource("قائمة خاصة " + (index + 1), url, "فيلم")
+            }
+            val stalkerSourceSnapshot = stalkerPortals
+            val stalkerResults = withContext(Dispatchers.IO) {
+                stalkerSourceSnapshot.map { portal ->
+                    portal.name to runCatching { fetchStalkerPortalChannels(portal) }
+                }
             }
             val loadResult = withContext(Dispatchers.IO) {
                 val results = allSources.map { source ->
@@ -2111,7 +2688,11 @@ fun CinemoraRoot() {
                     async { source.name to fetchPlaylistEntries(source, includeExplicit = true) }
                 }.awaitAll()
                 val commons = async { loadWikimediaPublicDomainFilms() }.await()
-                FullCatalogLoad(results, channelResults, adultResults, commons.items, commons.diagnostic)
+                val peerTubeItems = async { discoverPeerTubeFeatureFilms() }.await()
+                FullCatalogLoad(
+                    results, channelResults, adultResults, commons.items,
+                    peerTubeItems, commons.diagnostic
+                )
             }
 
             val results = loadResult.regularResults
@@ -2119,7 +2700,8 @@ fun CinemoraRoot() {
             val m3uEntries = successful.flatMap { it.second.getOrDefault(emptyList()) }
             val imdaRatings = withContext(Dispatchers.IO) { loadImdaM18Ratings(context) }
             val freshEntries = enrichWithImdaM18(
-                OPEN_FILM_CATALOG + VINTAGE_MATURE_CATALOG + loadResult.commonsItems + m3uEntries,
+                OPEN_FILM_CATALOG + loadResult.commonsItems +
+                    loadResult.peerTubeItems + m3uEntries,
                 imdaRatings
             )
             val verifiedMatureEntries = enrichWithImdaM18(
@@ -2135,6 +2717,8 @@ fun CinemoraRoot() {
             )
                 .filter { entry ->
                     entry.streamUrls.isNotEmpty() &&
+                        entry.category != LEGACY_REMOVED_MATURE_CATEGORY &&
+                        entry.category != "الأعمال الناضجة +18" &&
                         !isExplicitAdultMetadata(entry.title, entry.category)
                 }
                 .filterNot { deletionKey(it) in deletedCatalogKeys }
@@ -2151,14 +2735,24 @@ fun CinemoraRoot() {
                 .apply()
             newCatalogItems = merged.filter { catalogKey(it) in updatedNewKeys }
             catalog = merged
-            val anySourceLoaded = (results + loadResult.channelResults + loadResult.adultResults)
-                .any { it.second.isSuccess } || loadResult.commonsItems.isNotEmpty()
+            val anySourceLoaded = (results + loadResult.channelResults + loadResult.adultResults + stalkerResults)
+                .any { it.second.isSuccess } || loadResult.commonsItems.isNotEmpty() ||
+                loadResult.peerTubeItems.isNotEmpty()
             if (anySourceLoaded) {
                 statusPrefs.edit().putLong("last_catalog_refresh", System.currentTimeMillis()).apply()
             }
-            channelCatalog = mergeCatalogEntries(
-                channelCatalog.ifEmpty { cachedBeforeRefresh?.channels.orEmpty() },
+            val refreshedChannelSourceNames =
+                loadResult.channelResults.filter { it.second.isSuccess }.map { it.first } +
+                    stalkerResults.filter { it.second.isSuccess }
+                        .flatMap { it.second.getOrDefault(emptyList()).map { entry -> entry.source } }
+            val oldChannelSnapshot = channelCatalog.ifEmpty { cachedBeforeRefresh?.channels.orEmpty() }
+            val preservedChannelSnapshot =
+                oldChannelSnapshot.filterNot { it.source in refreshedChannelSourceNames }
+            channelCatalog = mergeChannelEntries(
+                preservedChannelSnapshot,
                 loadResult.channelResults.filter { it.second.isSuccess }
+                    .flatMap { it.second.getOrDefault(emptyList()) },
+                stalkerResults.filter { it.second.isSuccess }
                     .flatMap { it.second.getOrDefault(emptyList()) }
             ).filter { entry ->
                 entry.streamUrls.isNotEmpty() && entry.streamUrls.none(::isBlockedArchiveUrl)
@@ -2175,14 +2769,22 @@ fun CinemoraRoot() {
                 saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
             }
 
-            val failedSources = (results + loadResult.channelResults + loadResult.adultResults)
-                .count { !it.second.isSuccess }
+            val allSourceResults = results + loadResult.channelResults + loadResult.adultResults + stalkerResults
+            val failedSourceResults = allSourceResults.filter { !it.second.isSuccess }
+            val failedSources = failedSourceResults.size
             val warnings = mutableListOf<String>()
-            if (failedSources > 0) warnings += "تعذر تحديث " + failedSources + " من القوائم المحفوظة."
+            if (failedSources > 0) {
+                val failedNames = failedSourceResults.take(4).joinToString("، ") { (name, result) ->
+                    val reason = result.exceptionOrNull()?.message?.take(70)
+                    if (reason.isNullOrBlank()) name else "$name ($reason)"
+                }
+                val remainder = if (failedSources > 4) "، و" + (failedSources - 4) + " مصادر أخرى" else ""
+                warnings += "تعذر تحديث $failedSources من المصادر: $failedNames$remainder. بقيت النسخة المحفوظة كما هي."
+            }
             loadResult.diagnostic?.let { warnings += it }
-            catalogError = warnings.takeIf { it.isNotEmpty() }?.joinToString(" ")
+            libraryRefreshWarning = warnings.takeIf { it.isNotEmpty() }?.joinToString(" ")
             } catch (error: Exception) {
-                catalogError = "تعذر إكمال التحديث: " + (error.message ?: "خطأ غير معروف") +
+                libraryRefreshWarning = "تعذر إكمال تحديث المكتبة: " + (error.message ?: "خطأ غير معروف") +
                     ". احتفظنا بالبيانات المحفوظة؛ حاول مرة أخرى عند استقرار الاتصال."
             } finally {
                 loading = false
@@ -2197,21 +2799,118 @@ fun CinemoraRoot() {
         } else {
             val updated = (customPlaylistUrls + value).distinct()
             customPlaylistUrls = updated
-            playlistPrefs.edit().putStringSet("urls", updated.toMutableSet()).apply()
+            playlistPrefs.writePlaylistUrls("urls", updated)
             true
         }
+    }
+    val addChannelPlaylists: (List<String>) -> Int = { rawValues ->
+        val candidates = rawValues.map { it.trim() }
+            .filter(::isValidPlaylistUrl)
+            .distinct()
+        val fresh = candidates.filterNot { it in channelPlaylistUrls }
+        if (fresh.isNotEmpty()) {
+            val updated = (channelPlaylistUrls + fresh).distinct()
+            channelPlaylistUrls = updated
+            channelPrefs.writePlaylistUrls("urls", updated)
+        }
+        fresh.size
     }
     val addChannelPlaylist: (String) -> Boolean = { raw ->
-        val value = raw.trim()
-        if (!isValidPlaylistUrl(value) || channelPlaylistUrls.contains(value)) {
-            false
-        } else {
-            val updated = (channelPlaylistUrls + value).distinct()
-            channelPlaylistUrls = updated
-            channelPrefs.edit().putStringSet("urls", updated.toMutableSet()).apply()
-            true
+        addChannelPlaylists(listOf(raw)) > 0
+    }
+
+    // Refresh personal IPTV subscriptions only; never call movie catalog providers here.
+    val refreshChannelPlaylists: (Boolean) -> Unit = { includeMag ->
+        scope.launch {
+            if (channelRefreshing) return@launch
+            channelRefreshing = true
+            channelRefreshMessage = null
+            try {
+                val m3uSources = channelPlaylistUrls.distinct().map { url ->
+                    PlaylistSource(channelPlaylistSourceName(url), url, "قناة")
+                }
+                val m3uResults = withContext(Dispatchers.IO) {
+                    coroutineScope {
+                        m3uSources.map { source ->
+                            async { source.name to fetchPlaylistEntries(source) }
+                        }.awaitAll()
+                    }
+                }
+                val magSnapshot = if (includeMag) stalkerPortals else emptyList()
+                val magResults = withContext(Dispatchers.IO) {
+                    coroutineScope {
+                        magSnapshot.map { portal ->
+                            async { portal to runCatching { fetchStalkerPortalChannels(portal) } }
+                        }.awaitAll()
+                    }
+                }
+
+                val successfulM3u = m3uResults.filter { it.second.isSuccess }
+                val failedM3u = m3uResults.filterNot { it.second.isSuccess }
+                val successfulMag = magResults.filter { it.second.isSuccess }
+                val failedMag = magResults.filterNot { it.second.isSuccess }
+
+                val cachedChannels = if (channelCatalog.isNotEmpty()) channelCatalog else
+                    withContext(Dispatchers.IO) {
+                        readCatalogCache(context)?.channels.orEmpty()
+                    }
+                val refreshedNames = successfulM3u.map { it.first }.toSet() +
+                    successfulMag.flatMap { pair ->
+                        pair.second.getOrDefault(emptyList()).map { it.source }
+                    }
+                val preserved = cachedChannels.filterNot { it.source in refreshedNames }
+                val freshM3u = successfulM3u.flatMap { it.second.getOrDefault(emptyList()) }
+                val freshMag = successfulMag.flatMap { it.second.getOrDefault(emptyList()) }
+                val updated = mergeChannelEntries(preserved, freshM3u, freshMag)
+                    .filterNot { deletionKey(it) in deletedCatalogKeys }
+                channelCatalog = updated
+
+                magResults.forEach { pair ->
+                    val portal = pair.first
+                    val status = if (pair.second.isSuccess) "تم الاتصال" else "تعذر الاتصال"
+                    val fetchedCount = pair.second.getOrNull()?.size
+                    val updatedPortals = stalkerPortals.map { savedPortal ->
+                        if (savedPortal.id == portal.id) savedPortal.copy(
+                            connectionStatus = status,
+                            fetchedChannelCount = fetchedCount,
+                            lastCheckedAt = System.currentTimeMillis()
+                        ) else savedPortal
+                    }
+                    stalkerPortals = updatedPortals
+                    writeStalkerPortals(context, updatedPortals)
+                }
+
+                val moviesSnapshot = catalog
+                val privateSnapshot = adultCatalog
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching {
+                        saveCatalogCache(context, moviesSnapshot, updated, privateSnapshot)
+                    }.isSuccess
+                }
+                val updatedCount = successfulM3u.size + successfulMag.size
+                val failedCount = failedM3u.size + failedMag.size
+                channelRefreshMessage = when {
+                    !saved -> "تم فحص الاشتراكات، لكن تعذر حفظ القنوات محلياً."
+                    updatedCount == 0 && failedCount == 0 ->
+                        "لا توجد اشتراكات IPTV شخصية محفوظة للتحديث."
+                    updatedCount == 0 ->
+                        "تعذر الاتصال بالاشتراكات المحفوظة؛ بقيت القنوات السابقة كما هي."
+                    failedCount > 0 ->
+                        "تم تحديث " + updatedCount + " اشتراكاً، وتعذر الاتصال بـ " + failedCount +
+                            "؛ احتُفظ ببياناتها السابقة."
+                    else ->
+                        "تم تحديث " + updatedCount + " اشتراكاً وحفظ " +
+                            (freshM3u.size + freshMag.size) + " قناة."
+                }
+            } catch (error: Exception) {
+                channelRefreshMessage = "تعذر تحديث اشتراكات IPTV: " +
+                    (error.message ?: "خطأ غير معروف") + "؛ بقيت القنوات المحفوظة كما هي."
+            } finally {
+                channelRefreshing = false
+            }
         }
     }
+
     val addAdultPlaylist: (String) -> Boolean = { raw ->
         val value = raw.trim()
         if (!isValidPlaylistUrl(value) || adultPlaylistUrls.contains(value)) {
@@ -2219,26 +2918,140 @@ fun CinemoraRoot() {
         } else {
             val updated = (adultPlaylistUrls + value).distinct()
             adultPlaylistUrls = updated
-            adultPrefs.edit().putStringSet("urls", updated.toMutableSet()).apply()
+            adultPrefs.writePlaylistUrls("urls", updated)
             true
         }
     }
+    fun updateStalkerPortalStatus(id: String, status: String, fetchedCount: Int?) {
+        val updated = stalkerPortals.map { portal ->
+            if (portal.id == id) portal.copy(
+                connectionStatus = status,
+                fetchedChannelCount = fetchedCount,
+                lastCheckedAt = System.currentTimeMillis()
+            ) else portal
+        }
+        stalkerPortals = updated
+        writeStalkerPortals(context, updated)
+    }
+
+    val addStalkerPortal: (String, String, String, String, String, String, String, String, String, String, String, String, String) -> Boolean =
+        { name, rawPortal, rawMac, serial, device, signature, username, password, serverUrl, epgUrl, expirationDate, countText, sourceLabel ->
+            val portalUrl = rawPortal.trim().trimEnd('/')
+            val normalizedMac = normalizeMacAddress(rawMac)
+            if (!isValidStalkerPortal(portalUrl) || normalizedMac == null ||
+                stalkerPortals.any { it.portalUrl.equals(portalUrl, true) && it.macAddress == normalizedMac }
+            ) {
+                false
+            } else {
+                val portal = StalkerPortalSubscription(
+                    id = UUID.randomUUID().toString(),
+                    name = name.trim().ifBlank { Uri.parse(portalUrl).host.orEmpty() },
+                    portalUrl = portalUrl,
+                    macAddress = normalizedMac,
+                    serialNumber = serial.trim(),
+                    deviceId = device.trim(),
+                    signature = signature.trim(),
+                    username = username.trim(),
+                    password = password.trim(),
+                    serverUrl = serverUrl.trim(),
+                    epgUrl = epgUrl.trim(),
+                    expirationDate = expirationDate.trim(),
+                    advertisedChannelCount = countText.trim().toIntOrNull(),
+                    sourceLabel = sourceLabel.trim().ifBlank { "إضافة يدوية" },
+                    connectionStatus = "جارٍ الاتصال"
+                )
+                val updated = stalkerPortals + portal
+                stalkerPortals = updated
+                writeStalkerPortals(context, updated)
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching { fetchStalkerPortalChannels(portal) }
+                    }
+                    result.onSuccess { imported ->
+                        updateStalkerPortalStatus(portal.id, "تم الاتصال", imported.size)
+                        channelCatalog = mergeChannelEntries(channelCatalog, imported)
+                            .filterNot { deletionKey(it) in deletedCatalogKeys }
+                        val moviesSnapshot = catalog
+                        val channelsSnapshot = channelCatalog
+                        val privateSnapshot = adultCatalog
+                        val saved = withContext(Dispatchers.IO) {
+                            runCatching {
+                                saveCatalogCache(context, moviesSnapshot, channelsSnapshot, privateSnapshot)
+                            }.isSuccess
+                        }
+                        channelRefreshMessage = if (saved) {
+                            "تم الاتصال ببوابة ${portal.name} وإضافة ${imported.size} قناة. لم تُعلّم القنوات كعاملة قبل اختبار تشغيلها."
+                        } else "تم جلب قنوات البوابة، لكن تعذر حفظها محلياً."
+                    }.onFailure { error ->
+                        updateStalkerPortalStatus(portal.id, "تعذر الاتصال", null)
+                        channelRefreshMessage = "حُفظت بيانات بوابة MAG، لكن تعذر جلب القنوات: " +
+                            (error.message ?: "تحقق من البوابة وعنوان MAC وتفعيل الجهاز لدى المزود.")
+                    }
+                }
+                true
+            }
+        }
+    val removeStalkerPortal: (String) -> Unit = { id ->
+        val updated = stalkerPortals.filterNot { it.id == id }
+        stalkerPortals = updated
+        writeStalkerPortals(context, updated)
+        channelCatalog = channelCatalog.filterNot { entry ->
+            entry.streamUrls.any { marker ->
+                Uri.parse(marker).takeIf { it.scheme == "cinemora-stalker" }
+                    ?.getQueryParameter("subscription") == id
+            }
+        }
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
+            }
+        }
+    }
     val removePlaylist: (String) -> Unit = { value ->
+        val sourceToRemove = customPlaylistSourceName(value)
+        val legacyIndex = customPlaylistUrls.indexOf(value) + 1
         val updated = customPlaylistUrls.filterNot { it == value }
         customPlaylistUrls = updated
-        playlistPrefs.edit().putStringSet("urls", updated.toSet()).apply()
+        playlistPrefs.writePlaylistUrls("urls", updated)
+        catalog = catalog.filterNot {
+            it.source == sourceToRemove || it.source == "قائمة مضافة $legacyIndex"
+        }
+        newCatalogItems = newCatalogItems.filterNot {
+            it.source == sourceToRemove || it.source == "قائمة مضافة $legacyIndex"
+        }
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { saveCatalogCache(context, catalog, channelCatalog, adultCatalog) }
+            }
+        }
         loadCatalog()
     }
     val removeChannelPlaylist: (String) -> Unit = { value ->
-        val updated = channelPlaylistUrls.filterNot { it == value }
-        channelPlaylistUrls = updated
-        channelPrefs.edit().putStringSet("urls", updated.toSet()).apply()
-        loadCatalog()
+        val matchedUrl = channelPlaylistUrls.firstOrNull {
+            it == value || channelPlaylistSourceName(it) == value
+        }
+        val legacyIndex = matchedUrl?.let { channelPlaylistUrls.indexOf(it) + 1 }
+        val sourceToRemove = matchedUrl?.let(::channelPlaylistSourceName) ?: value
+        if (matchedUrl != null) {
+            val updated = channelPlaylistUrls.filterNot { it == matchedUrl }
+            channelPlaylistUrls = updated
+            channelPrefs.writePlaylistUrls("urls", updated)
+        }
+        val sourcesToRemove = buildSet {
+            add(sourceToRemove)
+            if (legacyIndex != null) add("قائمة قنوات مضافة $legacyIndex")
+        }
+        channelCatalog = channelCatalog.filterNot { it.source in sourcesToRemove }
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { saveCatalogCache(context, catalog, channelCatalog, adultCatalog) }
+            }
+        }
     }
     val removeAdultPlaylist: (String) -> Unit = { value ->
         val updated = adultPlaylistUrls.filterNot { it == value }
         adultPlaylistUrls = updated
-        adultPrefs.edit().putStringSet("urls", updated.toSet()).apply()
+        adultPrefs.writePlaylistUrls("urls", updated)
         loadCatalog()
     }
     val setAdultPin: (String) -> Unit = { pin ->
@@ -2250,14 +3063,25 @@ fun CinemoraRoot() {
     LaunchedEffect(Unit) {
         val cached = withContext(Dispatchers.IO) { readCatalogCache(context) }
         if (cached != null) {
-            catalog = cached.movies.filterNot { deletionKey(it) in deletedCatalogKeys }
+            catalog = cached.movies.map { entry ->
+                val legacyIndex = Regex("^قائمة مضافة (\\d+)$")
+                    .matchEntire(entry.source)?.groupValues?.getOrNull(1)?.toIntOrNull()?.minus(1)
+                val matchingUrl = legacyIndex?.let { customPlaylistUrls.getOrNull(it) }
+                if (matchingUrl != null) entry.copy(source = customPlaylistSourceName(matchingUrl))
+                else entry
+            }.filterNot {
+                deletionKey(it) in deletedCatalogKeys || it.category == LEGACY_REMOVED_MATURE_CATEGORY ||
+                    it.category == "الأعمال الناضجة +18"
+            }
             channelCatalog = cached.channels.filterNot { deletionKey(it) in deletedCatalogKeys }
             adultCatalog = cached.mature.filterNot { deletionKey(it) in deletedCatalogKeys }
             newCatalogItems = catalog.filter { catalogKey(it) in newCatalogKeys }
         }
         // WorkManager is a background convenience; its initialization must not
         // prevent the already-cached library screen from opening.
-        runCatching { scheduleCatalogRefresh(context) }
+        withContext(Dispatchers.IO) {
+            runCatching { scheduleCatalogRefresh(context) }
+        }
         val lastRefresh = statusPrefs.readLong("last_catalog_refresh")
         val cacheMissing = cached == null || catalog.isEmpty()
         val refreshIsDue = System.currentTimeMillis() - lastRefresh >=
@@ -2265,14 +3089,80 @@ fun CinemoraRoot() {
         if (cacheMissing || refreshIsDue) loadCatalog()
     }
 
+    val playCatalogEntry: (CatalogEntry) -> Unit = { entry ->
+        if (entry.contentType == "قناة") {
+            val sameSource = channelCatalog.filter {
+                it.contentType == "قناة" && it.source == entry.source && it.streamUrls.isNotEmpty()
+            }
+            selectedChannelQueue = sameSource
+            selectedChannelIndex = sameSource.indexOfFirst { catalogKey(it) == catalogKey(entry) }
+                .coerceAtLeast(0)
+        } else {
+            selectedChannelQueue = emptyList()
+            selectedChannelIndex = 0
+        }
+        scope.launch {
+            resolvingCatalogItem = true
+            selectedCatalogKey = catalogKey(entry)
+            val stalkerMarker = entry.streamUrls.firstOrNull {
+                it.startsWith("cinemora-stalker://", true)
+            }
+            val resolution = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (stalkerMarker != null) {
+                        val resolved = resolveStalkerPlaybackUrl(context, stalkerMarker)
+                        Pair(listOf(resolved.url), resolved.requestHeaders)
+                    } else {
+                        Pair(
+                            entry.streamUrls
+                                .filter { it.startsWith("https://") || it.startsWith("http://") }
+                                .filter { !isBlockedArchiveUrl(it) ||
+                                    isAllowedArchiveLicense(entry.license) ||
+                                    (entry.source == "Nexonic Free VOD" && !entry.license.isNullOrBlank()) }
+                                .distinct()
+                                .sortedBy(::playbackUrlPriority),
+                            emptyMap()
+                        )
+                    }
+                }
+            }
+            val candidates = resolution.getOrNull()?.first.orEmpty()
+            selectedUrls = candidates
+            selectedRequestHeaders = resolution.getOrNull()?.second.orEmpty()
+            selectedDiagnostic = when {
+                resolution.isFailure -> resolution.exceptionOrNull()?.message
+                    ?: "تعذر تجهيز رابط التشغيل من المصدر."
+                candidates.isEmpty() -> "لا يتوفر رابط مباشر لهذا العنوان."
+                else -> null
+            }
+            streamUrl = candidates.firstOrNull().orEmpty()
+            selectedTitle = entry.title
+            resolvingCatalogItem = false
+            showPlayer = true
+        }
+    }
+
     if (showPlayer) {
         CinemoraPlayerScreen(
             urls = selectedUrls.ifEmpty { listOf(streamUrl.trim()) },
             title = selectedTitle,
             sourceDiagnostic = selectedDiagnostic,
+            requestHeaders = selectedRequestHeaders,
+            channelPosition = selectedChannelIndex.takeIf { selectedChannelQueue.isNotEmpty() },
+            channelCount = selectedChannelQueue.size,
+            channelTitles = selectedChannelQueue.map { it.title },
+            selectedChannelIndex = selectedChannelIndex,
+            onSelectChannel = { index ->
+                selectedChannelQueue.getOrNull(index)?.let(playCatalogEntry)
+            },
+            onChannelStep = { step ->
+                selectedChannelQueue.getOrNull(selectedChannelIndex + step)?.let(playCatalogEntry)
+            },
             onBack = {
                 showPlayer = false
                 selectedCatalogKey = null
+                selectedChannelQueue = emptyList()
+                selectedChannelIndex = 0
             },
             onPlaybackResult = { succeeded ->
                 selectedCatalogKey?.let { key ->
@@ -2298,6 +3188,7 @@ fun CinemoraRoot() {
                     selectedCatalogKey = null
                     selectedTitle = "مصدر مباشر"
                     selectedUrls = listOf(streamUrl.trim())
+                    selectedRequestHeaders = emptyMap()
                     selectedDiagnostic = null
                     validationMessage = null
                     showPlayer = true
@@ -2308,20 +3199,38 @@ fun CinemoraRoot() {
             channelItems = channelCatalog,
             privateItems = adultCatalog,
             playbackStatuses = playbackStatuses,
+            favoriteEntries = favoriteEntries,
+            favoriteKeys = favoriteCatalogKeys,
+            onToggleFavorite = toggleFavorite,
             customPlaylistCount = customPlaylistUrls.size,
-            channelPlaylistCount = channelPlaylistUrls.size + CHANNEL_PLAYLIST_SOURCES.size,
+            channelPlaylistCount = channelPlaylistUrls.size + CHANNEL_PLAYLIST_SOURCES.size + stalkerPortals.size +
+                channelCatalog.map { it.source }.filter { it.startsWith("ملف محلي •") }.distinct().size,
             privatePlaylistCount = adultPlaylistUrls.size,
+            stalkerPortals = stalkerPortals,
+            onAddStalkerPortal = addStalkerPortal,
+            onRemoveStalkerPortal = removeStalkerPortal,
             customPlaylistUrls = customPlaylistUrls,
             channelPlaylistUrls = channelPlaylistUrls,
             privatePlaylistUrls = adultPlaylistUrls,
+            localMovieFiles = localMovieFiles,
+            localChannelFiles = localChannelFiles,
+            localPrivateFiles = localPrivateFiles,
             privatePinHash = adultPinHash,
+            privateShelfUnlocked = privateShelfUnlocked,
+            onPrivateShelfAccessChanged = { privateShelfUnlocked = it },
             catalogLoading = loading,
             catalogError = catalogError,
+            libraryRefreshWarning = libraryRefreshWarning,
+            channelRefreshMessage = channelRefreshMessage,
+            channelRefreshing = channelRefreshing,
+            onRefreshChannelPlaylists = refreshChannelPlaylists,
             catalogResolving = resolvingCatalogItem,
             onLoadCatalog = loadCatalog,
             onAddPlaylist = addPlaylist,
             onAddChannelPlaylist = addChannelPlaylist,
+            onAddChannelPlaylists = addChannelPlaylists,
             onAddPrivatePlaylist = addAdultPlaylist,
+            onImportLocalPlaylist = importLocalPlaylist,
             onRemovePlaylist = removePlaylist,
             onRemoveChannelPlaylist = removeChannelPlaylist,
             onRemovePrivatePlaylist = removeAdultPlaylist,
@@ -2346,7 +3255,11 @@ fun CinemoraRoot() {
                             saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
                         }.isSuccess
                     }
-                    if (!saved) catalogError = "تعذر حفظ الحذف محلياً؛ تحقق من مساحة التخزين."
+                    if (!saved) {
+                        val deleteError = "تعذر حفظ الحذف محلياً؛ تحقق من مساحة التخزين."
+                        if (entry.contentType == "قناة") channelRefreshMessage = deleteError
+                        else catalogError = deleteError
+                    }
                 }
                 playbackStatuses.remove(playbackKey)
                 statusPrefs.edit().remove(playbackKey).apply()
@@ -2357,27 +3270,7 @@ fun CinemoraRoot() {
                 exportLauncher.launch("CINEMORA-" + entries.size + "-items.m3u")
             },
             exportMessage = exportMessage,
-            onPlayCatalog = { entry ->
-                scope.launch {
-                    resolvingCatalogItem = true
-                    val candidates = entry.streamUrls
-                        .filter { it.startsWith("https://") || it.startsWith("http://") }
-                        .filter { !isBlockedArchiveUrl(it) ||
-                            isAllowedArchiveLicense(entry.license) ||
-                            (entry.source == "Nexonic Free VOD" && !entry.license.isNullOrBlank()) }
-                        .distinct()
-                        .sortedBy(::playbackUrlPriority)
-                    selectedCatalogKey = catalogKey(entry)
-                    selectedUrls = candidates
-                    selectedDiagnostic = if (candidates.isEmpty()) {
-                        "لا يتوفر رابط مباشر لهذا العنوان."
-                    } else null
-                    streamUrl = candidates.firstOrNull().orEmpty()
-                    selectedTitle = entry.title
-                    resolvingCatalogItem = false
-                    showPlayer = true
-                }
-            }
+            onPlayCatalog = playCatalogEntry
         )
         }
     }
@@ -2416,6 +3309,59 @@ private fun SmartFilmDiscoveryScreen(
             .toList()
     }
 
+    fun launchDeepSearch(term: String) {
+        if (term.length < 2 || deepLoading) return
+        deepLoading = true
+        deepMessage = "يجري البحث في الفهارس المفتوحة وصفحات الويب العامة وخدمات التخزين السحابي…"
+        scope.launch {
+            try {
+                val searchReport = kotlinx.coroutines.withTimeout(45000L) {
+                    withContext(Dispatchers.IO) {
+                        val archiveJob = async {
+                            runCatching { searchInternetArchiveFilms(term) }.getOrDefault(emptyList())
+                        }
+                        val commonsJob = async {
+                            runCatching { searchWikimediaCommonsFilms(term) }.getOrDefault(emptyList())
+                        }
+                        val peerTubeJob = async {
+                            runCatching { searchSepiaPeerTubeFilms(term) }.getOrDefault(emptyList())
+                        }
+                        val knowledgeJob = async {
+                            runCatching { searchWikidataFilms(term) }.getOrDefault(emptyList())
+                        }
+                        val webJob = async {
+                            runCatching { searchPublicWebPages(term) }.getOrDefault(emptyList())
+                        }
+                        val archive = archiveJob.await()
+                        val commons = commonsJob.await()
+                        val peerTube = peerTubeJob.await()
+                        val knowledge = knowledgeJob.await()
+                        val web = webJob.await()
+                        val combined = (archive + commons + peerTube + knowledge + web)
+                            .distinctBy { it.pageUrl }
+                            .take(80)
+                        Pair(combined, listOf(archive.size, commons.size, peerTube.size, knowledge.size, web.size))
+                    }
+                }
+                deepResults = searchReport.first
+                val counts = searchReport.second
+                val sourceSummary = "الأرشيف ${counts[0]} • Commons ${counts[1]} • PeerTube ${counts[2]} • Wikidata ${counts[3]} • الويب والسحابة ${counts[4]}"
+                val playableCount = deepResults.count { it.playableEntry != null }
+                deepMessage = if (deepResults.isEmpty()) {
+                    "لم تظهر نتائج لهذه العبارة. $sourceSummary. جرّب الاسم الأصلي أو اسم المخرج أو الممثل."
+                } else {
+                    "اكتمل البحث في الفهارس وصفحات الويب العامة: ${deepResults.size} نتيجة؛ ${playableCount} نتيجة يمكن تجربة فتحها داخل CINEMORA. $sourceSummary. نتائج التخزين السحابي صفحات اكتشاف وليست تأكيداً لصلاحية الملف أو الوصول."
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                deepMessage = "تعذر إكمال البحث حالياً. تحقق من الاتصال ثم أعد المحاولة؛ بقيت مكتبتك المحلية دون تغيير."
+            } finally {
+                deepLoading = false
+            }
+        }
+    }
+
     fun openSearch(baseUrl: String, terms: String) {
         val uri = Uri.parse(baseUrl).buildUpon()
             .appendQueryParameter("q", terms)
@@ -2443,7 +3389,7 @@ private fun SmartFilmDiscoveryScreen(
                     }
                 }
                 Text(
-                    "ابحث في مكتبتك، وفهارس الأفلام المفتوحة، وقواعد المعرفة العامة ومحركات بحث مستقلة. لا نعتمد على Google وحده.",
+                    "ابحث في فهارس الأفلام وصفحات الويب العامة، بما فيها صفحات MediaFire وTeraBox وGoogle Drive وMEGA وDropbox.",
                     color = Muted, fontSize = 11.sp, lineHeight = 17.sp
                 )
                 OutlinedTextField(
@@ -2461,32 +3407,7 @@ private fun SmartFilmDiscoveryScreen(
                     shape = RoundedCornerShape(13.dp)
                 )
                 Button(
-                    onClick = {
-                        val term = query.trim()
-                        if (term.length >= 2 && !deepLoading) {
-                            deepLoading = true
-                            deepMessage = "يجري البحث في فهارس الأرشيف المفتوح وقاعدة Wikidata…"
-                            scope.launch {
-                                val found = withContext(Dispatchers.IO) {
-                                    val archiveJob = async {
-                                        runCatching { searchInternetArchiveFilms(term) }.getOrDefault(emptyList())
-                                    }
-                                    val knowledgeJob = async {
-                                        runCatching { searchWikidataFilms(term) }.getOrDefault(emptyList())
-                                    }
-                                    (archiveJob.await() + knowledgeJob.await())
-                                        .distinctBy { it.pageUrl }.take(24)
-                                }
-                                deepResults = found
-                                deepLoading = false
-                                deepMessage = if (found.isEmpty()) {
-                                    "لم نعثر على سجلات مطابقة في الفهارس المفتوحة. جرّب اسماً بديلاً أو استخدم محركات البحث المستقلة أدناه."
-                                } else {
-                                    "اكتمل البحث متعدد المصادر: ${found.size} سجل. نتائج الأرشيف المرخّص فقط هي التي قد تتضمن تشغيلًا داخل CINEMORA."
-                                }
-                            }
-                        }
-                    },
+                    onClick = { launchDeepSearch(query.trim()) },
                     enabled = query.trim().length >= 2 && !deepLoading,
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink),
@@ -2496,8 +3417,16 @@ private fun SmartFilmDiscoveryScreen(
                         CircularProgressIndicator(Modifier.size(17.dp), color = Ink, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                     }
-                    Text(if (deepLoading) "جارٍ الصيد عبر الفهارس…" else "ابدأ البحث العميق متعدد المصادر",
+                    Text(if (deepLoading) "جارٍ البحث في الويب والفهارس العامة…" else "ابدأ البحث العميق متعدد المصادر",
                         fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                TextButton(
+                    onClick = { launchDeepSearch("feature film") },
+                    enabled = !deepLoading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("استكشف عناوين أفلام مفتوحة دون كتابة اسم", color = Gold,
+                        fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
                 Row(
                     Modifier.fillMaxWidth(),
@@ -2579,7 +3508,7 @@ private fun SmartFilmDiscoveryScreen(
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(result.title, color = Ivory, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     Text(result.description, color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
-                    Text(result.source + (result.licenseUrl?.let { " • رخصة موثقة في سجل المصدر" } ?: ""),
+                    Text(result.source + (result.licenseUrl?.let { " • بيانات الترخيص متاحة" } ?: ""),
                         color = Gold, fontSize = 9.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (result.playableEntry != null) {
@@ -2605,7 +3534,7 @@ private fun SmartFilmDiscoveryScreen(
             }
         }
 
-        FreeRomanceSourcesPanel(query = query)
+        FreeRomanceSourcesPanel(query = query, onPlay = onPlay)
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("نتائج المكتبة", color = Ivory, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -2676,28 +3605,37 @@ private data class FreeFilmProvider(
     val name: String,
     val domain: String,
     val regionNote: String,
-    val browseUrl: String? = null
+    val browseUrl: String
 )
 
 private val FREE_FILM_PROVIDERS = listOf(
     FreeFilmProvider("ABEMA", "abema.tv", "اليابان", "https://abema.tv/video/genre/movie"),
     FreeFilmProvider("Plex", "watch.plex.tv", "دولي", "https://watch.plex.tv/ja/on-demand/category/romance"),
-    FreeFilmProvider("Viki", "viki.com", "مجاني جزئياً"),
+    FreeFilmProvider("Viki", "viki.com", "مجاني جزئياً", "https://www.viki.com/"),
     FreeFilmProvider("iQIYI", "iq.com", "مجاني جزئياً", "https://www.iq.com/movie?lang=en_us"),
-    FreeFilmProvider("WeTV", "wetv.vip", "مجاني جزئياً"),
-    FreeFilmProvider("Mango TV", "mgtv.com", "حسب المنطقة"),
+    FreeFilmProvider("WeTV", "wetv.vip", "مجاني جزئياً", "https://wetv.vip/"),
+    FreeFilmProvider("Mango TV", "mgtv.com", "حسب المنطقة", "https://www.mgtv.com/"),
     FreeFilmProvider("ARTE", "arte.tv", "عناوين عالمية", "https://www.arte.tv/en/videos/cinema/"),
-    FreeFilmProvider("ElectricNOW", "electricnow.tv", "تحقق من المنطقة"),
-    FreeFilmProvider("Tubi", "tubitv.com", "غير مدرج لليابان"),
-    FreeFilmProvider("Kanopy", "kanopy.com", "بطاقة مكتبة"),
-    FreeFilmProvider("Hoopla", "hoopladigital.com", "مكتبة مشاركة"),
-    FreeFilmProvider("Prime Video", "primevideo.com", "حسب متجر الحساب"),
-    FreeFilmProvider("SBS On Demand", "sbs.com.au", "أستراليا فقط")
+    FreeFilmProvider("ElectricNOW", "electricnow.tv", "تحقق من المنطقة", "https://electricnow.tv/"),
+    FreeFilmProvider("Tubi", "tubitv.com", "حسب الدولة", "https://tubitv.com/"),
+    FreeFilmProvider("Kanopy", "kanopy.com", "بطاقة مكتبة", "https://www.kanopy.com/"),
+    FreeFilmProvider("Hoopla", "hoopladigital.com", "مكتبة مشاركة", "https://www.hoopladigital.com/"),
+    FreeFilmProvider("Prime Video", "primevideo.com", "حسب متجر الحساب", "https://www.primevideo.com/"),
+    FreeFilmProvider("SBS On Demand", "sbs.com.au", "أستراليا", "https://www.sbs.com.au/ondemand/"),
+    FreeFilmProvider("JustWatch Japan", "justwatch.com", "دليل التوفر", "https://www.justwatch.com/jp/"),
+    FreeFilmProvider("Pluto TV", "pluto.tv", "مجاني بالإعلانات • حسب الدولة", "https://pluto.tv/"),
+    FreeFilmProvider("Filmzie", "filmzie.com", "أفلام مجانية • حسب المنطقة", "https://filmzie.com/"),
+    FreeFilmProvider("RTVE Play", "rtve.es", "إسبانيا • حقوق إقليمية", "https://www.rtve.es/play/"),
+    FreeFilmProvider("France.tv", "france.tv", "فرنسا • بعض العناوين محجوبة إقليمياً", "https://www.france.tv/"),
+    FreeFilmProvider("TV5MONDEplus", "tv5mondeplus.com", "مجموعة أفلام فرنكوفونية • حسب البلد", "https://www.tv5mondeplus.com/"),
+    FreeFilmProvider("The Roku Channel", "therokuchannel.roku.com", "الولايات المتحدة ومناطق محددة", "https://therokuchannel.roku.com/")
 )
 
 @Composable
-private fun FreeRomanceSourcesPanel(query: String) {
-    val context = LocalContext.current
+private fun FreeRomanceSourcesPanel(
+    query: String,
+    onPlay: (CatalogEntry) -> Unit
+) {
     Card(
         Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -2708,48 +3646,45 @@ private fun FreeRomanceSourcesPanel(query: String) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                "مصادر الدراما الرومانسية المجانية",
+                "مكتبات ومنصات ذات أقسام مجانية",
                 color = Gold, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold
             )
             Text(
-                "اختر منصة للبحث عن العنوان داخل نطاق موقعها. نتائج البحث لا تثبت وحدها أن الفيلم مجاني أو متاح في اليابان؛ افتح صفحة العرض الرسمية للتحقق.",
+                "تُفتح صفحة المنصة داخل CINEMORA لتصفح مكتبتها والبحث من واجهتها الرسمية. وجود العنوان لا يعني أنه مجاني أو متاح في بلدك؛ تحقق من شروط العرض داخل المنصة.",
                 color = Muted, fontSize = 10.sp, lineHeight = 15.sp
             )
-            FREE_FILM_PROVIDERS.chunked(3).forEach { group ->
+            FREE_FILM_PROVIDERS.chunked(2).forEach { group ->
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     group.forEach { provider ->
                         OutlinedButton(
                             onClick = {
-                                val title = query.trim()
-                                val uri = if (title.isBlank() && provider.browseUrl != null) {
-                                    Uri.parse(provider.browseUrl)
-                                } else {
-                                    val terms = if (title.isBlank()) {
-                                        "site:${provider.domain} \"romantic drama\" movie free"
-                                    } else {
-                                        "site:${provider.domain} \"$title\" movie streaming"
-                                    }
-                                    Uri.parse("https://search.brave.com/search")
-                                        .buildUpon()
-                                        .appendQueryParameter("q", terms)
-                                        .build()
-                                }
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-                                }
+                                val term = query.trim()
+                                val entry = CatalogEntry(
+                                    title = if (term.isBlank()) "استعراض مكتبة ${provider.name}"
+                                        else "البحث عن «$term» في ${provider.name}",
+                                    category = "مصادر الدراما الرومانسية",
+                                    contentType = "مصدر",
+                                    language = null,
+                                    year = null,
+                                    logoUrl = null,
+                                    streamUrls = listOf(provider.browseUrl),
+                                    source = "${provider.name} • الصفحة الرسمية • ${provider.regionNote}",
+                                    country = provider.regionNote
+                                )
+                                onPlay(entry)
                             },
                             modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 3.dp, vertical = 5.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 7.dp),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold),
                             border = androidx.compose.foundation.BorderStroke(1.dp, Border)
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
                                     provider.name,
-                                    color = Ivory, fontSize = 9.sp,
+                                    color = Ivory, fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold, maxLines = 1
                                 )
                                 Text(
@@ -2759,31 +3694,21 @@ private fun FreeRomanceSourcesPanel(query: String) {
                             }
                         }
                     }
-                    repeat(3 - group.size) { Spacer(Modifier.weight(1f)) }
+                    repeat(2 - group.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
-            Button(
-                onClick = {
-                    val title = query.trim().ifBlank { "romantic drama" }
-                    val uri = Uri.parse("https://www.justwatch.com/jp/search")
-                        .buildUpon()
-                        .appendQueryParameter("q", title)
-                        .build()
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
-            ) {
-                Text("تحقق من التوفر في اليابان عبر JustWatch", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
             Text(
-                "في JustWatch اختر مرشح «مجاني» أو «مجاني مع إعلانات». بعض الخدمات في القائمة مقيّدة جغرافياً أو تتطلب بطاقة مكتبة؛ ولا يتم تجاوز هذه القيود.",
+                if (query.isBlank()) "اكتب اسم الفيلم ثم افتح المنصة المناسبة وابحث من داخلها."
+                else "ابحث عن «${query.trim()}» داخل المنصة بعد فتح صفحتها الرسمية؛ لا تُعد صفحة المنصة رابط تشغيل مؤكداً.",
+                color = Gold, fontSize = 9.sp, lineHeight = 14.sp
+            )
+            Text(
+                "تعمل هذه الواجهة كمتصفح مدمج للمنصات التي تسمح بعرض صفحاتها داخل التطبيق. إذا منعت المنصة التشغيل المضمّن أو تطلبت DRM/تطبيقها الرسمي، فلن نتجاوز الحماية؛ وقد يلزم فتحها في تطبيقها الرسمي.",
                 color = Muted, fontSize = 9.sp, lineHeight = 14.sp
             )
         }
     }
 }
-
 private fun playbackUrlPriority(rawUrl: String): Int {
     val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return 9
     val path = uri.path.orEmpty().lowercase(Locale.ROOT)
@@ -2829,13 +3754,25 @@ private fun deepScoutJson(url: String): org.json.JSONObject {
         readTimeout = 7000
         instanceFollowRedirects = true
         useCaches = false
-        setRequestProperty("User-Agent", "CINEMORA-Android/0.8.6 (film-discovery)")
+        setRequestProperty("User-Agent", "CINEMORA-Android/0.9.0 (public-film-discovery)")
         setRequestProperty("Accept", "application/json")
     }
     try {
         val code = connection.responseCode
         if (code !in 200..299) error("HTTP $code")
-        val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+            val output = StringBuilder()
+            val buffer = CharArray(8192)
+            while (true) {
+                val count = reader.read(buffer)
+                if (count < 0) break
+                if (output.length + count > 2_000_000) {
+                    error("Discovery response exceeded the 2 MB safety limit")
+                }
+                output.append(buffer, 0, count)
+            }
+            output.toString()
+        }
         return org.json.JSONObject(body)
     } finally {
         connection.disconnect()
@@ -2929,6 +3866,270 @@ private fun searchInternetArchiveFilms(rawQuery: String): List<DeepScoutResult> 
     return results.distinctBy { it.pageUrl }
 }
 
+
+/** Public search-index landing pages only; never bypass provider access controls. */
+private fun searchPublicWebPages(rawQuery: String): List<DeepScoutResult> {
+    val clean = rawQuery.trim().replace(Regex("""[^\p{L}\p{N}\s'-]"""), " ")
+        .replace(Regex("""\s+"""), " ").take(100)
+    if (clean.length < 2) return emptyList()
+    val terms = listOf(
+        "\"$clean\" movie watch",
+        "site:mediafire.com \"$clean\"",
+        "(site:terabox.com OR site:1024terabox.com) \"$clean\"",
+        "(site:drive.google.com OR site:mega.nz OR site:dropbox.com) \"$clean\"",
+        "\"$clean\" film streaming page"
+    )
+    val found = mutableListOf<DeepScoutResult>()
+    for (term in terms) {
+        val endpoint = "https://html.duckduckgo.com/html/?q=" + java.net.URLEncoder.encode(term, "UTF-8")
+        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 6500
+            readTimeout = 8000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+            setRequestProperty("Accept", "text/html")
+        }
+        try {
+            if (connection.responseCode !in 200..299) continue
+            val html = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().take(1_500_000) }
+            val anchorPattern = Regex("""(?is)<a[^>]+class=["'][^"']*result__a[^"']*["'][^>]+href=["']([^"']+)["'][^>]*>(.*?)</a>""")
+            for (match in anchorPattern.findAll(html)) {
+                if (found.size >= 50) break
+                var href = match.groupValues[1]
+                if (href.startsWith("//")) href = "https:$href"
+                if (href.contains("uddg=")) {
+                    href = runCatching {
+                        Uri.parse("https://duckduckgo.com$href").getQueryParameter("uddg") ?: href
+                    }.getOrDefault(href)
+                }
+                val uri = runCatching { Uri.parse(href) }.getOrNull() ?: continue
+                val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+                if (uri.scheme != "https" || host.isBlank() || host.contains("duckduckgo.com") ||
+                    host == "localhost" || host.endsWith(".local") || host.endsWith(".onion") ||
+                    host.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))) continue
+                val title = android.text.Html.fromHtml(match.groupValues[2], android.text.Html.FROM_HTML_MODE_COMPACT)
+                    .toString().replace(Regex("""\s+"""), " ").trim().take(180)
+                if (title.isBlank()) continue
+                val source = when {
+                    host.contains("mediafire") -> "Cloud Media Scout • MediaFire"
+                    host.contains("terabox") || host.contains("1024tera") -> "Cloud Media Scout • TeraBox"
+                    host.contains("drive.google") -> "Cloud Media Scout • Google Drive"
+                    host.contains("mega.nz") -> "Cloud Media Scout • MEGA"
+                    host.contains("dropbox") -> "Cloud Media Scout • Dropbox"
+                    else -> "Deep Scout • فهرس ويب عام"
+                }
+                found += DeepScoutResult(
+                    title = title,
+                    description = "صفحة عامة اكتُشفت عبر فهرس الويب. لم يتم التحقق من وجود فيلم كامل أو صلاحية الوصول.",
+                    year = null,
+                    source = source,
+                    pageUrl = uri.toString(),
+                    playableEntry = null
+                )
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+    return found.distinctBy { it.pageUrl }.take(50)
+}
+
+private fun safePublicHttpsUrl(rawUrl: String): Boolean {
+    val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return false
+    val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+    if (uri.scheme != "https" || host.isBlank()) return false
+    if (host == "localhost" || host.endsWith(".localhost") ||
+        host.endsWith(".local") || host.endsWith(".onion") ||
+        host.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))) return false
+    return true
+}
+
+private fun isOpenPeerTubeLicense(label: String): Boolean {
+    val value = label.lowercase(Locale.ROOT)
+    return value.contains("creative commons") ||
+        value.contains("attribution") ||
+        value.contains("public domain") ||
+        value.contains("cc-by") ||
+        value.contains("cc0")
+}
+
+private fun formatDiscoveryDuration(seconds: Int): String {
+    val safe = seconds.coerceAtLeast(0)
+    val hours = safe / 3600
+    val minutes = (safe % 3600) / 60
+    return if (hours > 0) "${hours}س ${minutes}د" else "${minutes}د"
+}
+
+/**
+ * SepiaSearch is a public index of federated PeerTube videos. NSFW results and
+ * short clips are excluded; only public HTTPS watch pages are returned.
+ */
+private fun searchSepiaPeerTubeFilms(rawQuery: String): List<DeepScoutResult> {
+    val clean = rawQuery.trim()
+        .replace(Regex("""[^\p{L}\p{N}\s'-]"""), " ")
+        .replace(Regex("""\s+"""), " ")
+        .take(100)
+    if (clean.length < 2) return emptyList()
+    val searchUrl = Uri.parse("https://sepiasearch.org/api/v1/search/videos")
+        .buildUpon()
+        .appendQueryParameter("search", clean)
+        .appendQueryParameter("count", "12")
+        .appendQueryParameter("sort", "-match")
+        .appendQueryParameter("nsfw", "false")
+        .appendQueryParameter("isLive", "false")
+        .build().toString()
+    val videos = deepScoutJson(searchUrl).optJSONArray("data") ?: return emptyList()
+    val results = mutableListOf<DeepScoutResult>()
+    for (index in 0 until minOf(videos.length(), 12)) {
+        val video = videos.optJSONObject(index) ?: continue
+        if (video.optBoolean("nsfw", false) || video.optBoolean("isLive", false)) continue
+        val duration = video.optInt("duration", 0)
+        if (duration < 40 * 60) continue
+        val pageUrl = video.optString("url").trim()
+        val title = video.optString("name").trim()
+        if (title.isBlank() || !safePublicHttpsUrl(pageUrl)) continue
+        val licenseLabel = video.optJSONObject("licence")?.optString("label").orEmpty()
+            .ifBlank { "غير معلن" }
+        val openLicense = isOpenPeerTubeLicense(licenseLabel)
+        val account = video.optJSONObject("account")
+        val creator = account?.optString("displayName").orEmpty()
+            .ifBlank { account?.optString("name").orEmpty() }
+        val description = buildList {
+            add("المدة: ${formatDiscoveryDuration(duration)}")
+            if (creator.isNotBlank()) add("الناشر: $creator")
+            add("الترخيص المعلن: $licenseLabel")
+            add("فيديو طويل من شبكة PeerTube؛ لم يُختبر التشغيل حتى الآن.")
+        }.joinToString(" • ")
+        val thumbnailUrl = video.optJSONArray("thumbnails")
+            ?.optJSONObject(0)?.optString("fileUrl").orEmpty()
+            .takeIf { safePublicHttpsUrl(it) }
+        val entry = if (openLicense) CatalogEntry(
+            title = title,
+            category = "أفلام وفيديوهات طويلة مفتوحة",
+            contentType = "فيلم طويل",
+            language = video.optJSONObject("language")?.optString("label"),
+            year = video.optString("publishedAt").take(4).takeIf { it.matches(Regex("""\d{4}""")) },
+            logoUrl = thumbnailUrl,
+            streamUrls = listOf(pageUrl),
+            source = "SepiaSearch / PeerTube • الترخيص المعلن: $licenseLabel",
+            license = null,
+            author = creator.takeIf { it.isNotBlank() }
+        ) else null
+        results += DeepScoutResult(
+            title = title,
+            description = description,
+            year = video.optString("publishedAt").take(4).takeIf { it.matches(Regex("""\d{4}""")) },
+            source = "SepiaSearch • فهرس PeerTube العام",
+            pageUrl = pageUrl,
+            playableEntry = entry
+        )
+    }
+    return results.distinctBy { it.pageUrl }
+}
+
+/**
+ * Wikimedia Commons exposes a MediaWiki search API with machine-readable
+ * media URLs and license metadata. Duration is intentionally not inferred.
+ */
+private fun searchWikimediaCommonsFilms(rawQuery: String): List<DeepScoutResult> {
+    val clean = rawQuery.trim()
+        .replace(Regex("""[^\p{L}\p{N}\s'-]"""), " ")
+        .replace(Regex("""\s+"""), " ")
+        .take(100)
+    if (clean.length < 2) return emptyList()
+    val apiUrl = Uri.parse("https://commons.wikimedia.org/w/api.php")
+        .buildUpon()
+        .appendQueryParameter("action", "query")
+        .appendQueryParameter("format", "json")
+        .appendQueryParameter("formatversion", "2")
+        .appendQueryParameter("generator", "search")
+        .appendQueryParameter("gsrnamespace", "6")
+        .appendQueryParameter("gsrlimit", "10")
+        .appendQueryParameter("gsrsearch", "filetype:video $clean")
+        .appendQueryParameter("prop", "imageinfo")
+        .appendQueryParameter("inprop", "url")
+        .appendQueryParameter("iiprop", "url|extmetadata")
+        .appendQueryParameter("iiextmetadatafilter", "LicenseShortName|LicenseUrl|Artist")
+        .build().toString()
+    val pages = deepScoutJson(apiUrl).optJSONObject("query")?.optJSONArray("pages")
+        ?: return emptyList()
+    val results = mutableListOf<DeepScoutResult>()
+    for (index in 0 until minOf(pages.length(), 10)) {
+        val page = pages.optJSONObject(index) ?: continue
+        val title = page.optString("title").removePrefix("File:").trim()
+        val info = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+        val mediaUrl = info.optString("url").trim()
+        val mediaPath = runCatching { Uri.parse(mediaUrl).path.orEmpty().lowercase(Locale.ROOT) }
+            .getOrDefault("")
+        val extension = mediaPath.substringAfterLast('.', "")
+        if (title.isBlank() || extension !in setOf("webm", "ogv", "mp4", "mov") ||
+            !safePublicHttpsUrl(mediaUrl)) continue
+        val metadata = info.optJSONObject("extmetadata")
+        val shortLicense = metadata?.optJSONObject("LicenseShortName")?.optString("value").orEmpty()
+        val licenseUrl = metadata?.optJSONObject("LicenseUrl")?.optString("value").orEmpty()
+        val licenseSignal = (shortLicense + " " + licenseUrl).lowercase(Locale.ROOT)
+        val openLicense = licenseSignal.contains("public domain") ||
+            licenseSignal.contains("creativecommons.org/licenses/") ||
+            licenseSignal.contains("creativecommons.org/publicdomain/") ||
+            licenseSignal.contains("cc0")
+        if (!openLicense) continue
+        val artist = metadata?.optJSONObject("Artist")?.optString("value").orEmpty()
+            .replace(Regex("<[^>]+>"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        val pageUrl = page.optString("canonicalurl").ifBlank {
+            "https://commons.wikimedia.org/wiki/" +
+                java.net.URLEncoder.encode(page.optString("title"), "UTF-8").replace("+", "_")
+        }
+        if (!safePublicHttpsUrl(pageUrl)) continue
+        val licenseLabel = shortLicense.ifBlank { "ترخيص حر معلن" }
+        val entry = CatalogEntry(
+            title = title,
+            category = "فيديوهات وأعمال أرشيفية مفتوحة",
+            contentType = "فيديو مفتوح",
+            language = null,
+            year = null,
+            logoUrl = null,
+            streamUrls = listOf(mediaUrl, pageUrl),
+            source = "Wikimedia Commons • $licenseLabel",
+            license = licenseUrl.takeIf { it.isNotBlank() },
+            author = artist.takeIf { it.isNotBlank() }
+        )
+        results += DeepScoutResult(
+            title = title,
+            description = buildList {
+                add("ملف فيديو مباشر من Wikimedia Commons")
+                if (artist.isNotBlank()) add("الناشر/المؤلف: $artist")
+                add("الترخيص المعلن: $licenseLabel")
+                add("المدة غير محسومة من بيانات الفهرس؛ قد يكون مقطعاً وليس فيلماً كاملاً.")
+            }.joinToString(" • "),
+            year = null,
+            source = "Wikimedia Commons • فيديو مفتوح",
+            pageUrl = pageUrl,
+            playableEntry = entry,
+            licenseUrl = licenseUrl.takeIf { it.isNotBlank() }
+        )
+    }
+    return results.distinctBy { it.pageUrl }
+}
+
+private suspend fun discoverPeerTubeFeatureFilms(): List<CatalogEntry> = withContext(Dispatchers.IO) {
+    // Query a small spread of public discovery terms once per catalog refresh.
+    val terms = listOf("feature film", "full-length film", "public domain film")
+    val batches = terms.map { term ->
+        async {
+            runCatching { searchSepiaPeerTubeFilms(term) }.getOrDefault(emptyList())
+        }
+    }.awaitAll()
+    batches.flatten()
+        .mapNotNull { it.playableEntry }
+        // Only PeerTube records with a declared open licence and duration >= 40 minutes
+        // are turned into movie-catalog candidates. The licence is creator-declared.
+        .map { it.copy(contentType = "فيلم") }
+        .distinctBy { catalogKey(it) }
+        .take(30)
+}
+
 private fun searchWikidataFilms(rawQuery: String): List<DeepScoutResult> {
     val clean = rawQuery.trim().take(100)
     if (clean.length < 2) return emptyList()
@@ -2981,20 +4182,37 @@ private fun CinemoraHomeScreen(
     channelItems: List<CatalogEntry>,
     privateItems: List<CatalogEntry>,
     playbackStatuses: Map<String, String>,
+    favoriteEntries: List<CatalogEntry>,
+    favoriteKeys: Set<String>,
+    onToggleFavorite: (CatalogEntry) -> Unit,
     customPlaylistCount: Int,
     channelPlaylistCount: Int,
     privatePlaylistCount: Int,
     customPlaylistUrls: List<String>,
     channelPlaylistUrls: List<String>,
     privatePlaylistUrls: List<String>,
+    localMovieFiles: List<String>,
+    localChannelFiles: List<String>,
+    localPrivateFiles: List<String>,
+    stalkerPortals: List<StalkerPortalSubscription>,
+    onAddStalkerPortal: (String, String, String, String, String, String, String, String, String, String, String, String, String) -> Boolean,
+    onRemoveStalkerPortal: (String) -> Unit,
     privatePinHash: String,
+    privateShelfUnlocked: Boolean,
+    onPrivateShelfAccessChanged: (Boolean) -> Unit,
     catalogLoading: Boolean,
     catalogError: String?,
+    libraryRefreshWarning: String?,
+    channelRefreshMessage: String?,
+    channelRefreshing: Boolean,
+    onRefreshChannelPlaylists: (Boolean) -> Unit,
     catalogResolving: Boolean,
     onLoadCatalog: () -> Unit,
     onAddPlaylist: (String) -> Boolean,
     onAddChannelPlaylist: (String) -> Boolean,
+    onAddChannelPlaylists: (List<String>) -> Int,
     onAddPrivatePlaylist: (String) -> Boolean,
+    onImportLocalPlaylist: (String) -> Unit,
     onRemovePlaylist: (String) -> Unit,
     onRemoveChannelPlaylist: (String) -> Unit,
     onRemovePrivatePlaylist: (String) -> Unit,
@@ -3015,20 +4233,50 @@ private fun CinemoraHomeScreen(
                     .padding(horizontal = 18.dp).padding(top = 18.dp, bottom = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("CINEMORA", color = Gold, fontSize = 27.sp,
-                        fontWeight = FontWeight.ExtraBold, letterSpacing = 2.6.sp)
-                    Text("سينما • مسلسلات • عالم بلغتك", color = Muted, fontSize = 11.sp)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "CINEMORA",
+                        color = Ivory,
+                        fontSize = 23.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 2.2.sp
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.width(20.dp).height(1.dp)
+                                .background(Gold)
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text("عالم سينمائي بلغتك", color = Muted, fontSize = 10.sp)
+                    }
                 }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { showDirectTester = !showDirectTester }) {
-                    Text(if (showDirectTester) "إخفاء المصدر" else "مصدر مباشر",
-                        color = Gold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                TextButton(
+                    onClick = { showDirectTester = !showDirectTester },
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        if (showDirectTester) "إخفاء الاختبار" else "اختبار رابط",
+                        color = Muted,
+                        fontSize = 10.sp
+                    )
                 }
-                Surface(color = Color(0xFF29251E), shape = RoundedCornerShape(50.dp)) {
-                    Text("CINEMATIC EDITION", color = Gold, fontSize = 9.sp,
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp))
+                Surface(
+                    color = Panel,
+                    shape = RoundedCornerShape(13.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Border)
+                ) {
+                    Text(
+                        "C",
+                        color = Gold,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                    )
                 }
             }
 
@@ -3069,66 +4317,109 @@ private fun CinemoraHomeScreen(
                 }
             }
 
-            val heroPosterUrl = catalogItems.firstOrNull { !it.logoUrl.isNullOrBlank() }?.logoUrl
+            val heroEntry = catalogItems.firstOrNull {
+                !it.logoUrl.isNullOrBlank() &&
+                    !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
+            } ?: catalogItems.firstOrNull {
+                !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
+            }
             Box(
-                Modifier.fillMaxWidth().height(214.dp).clip(RoundedCornerShape(22.dp))
+                Modifier.fillMaxWidth().height(188.dp).clip(RoundedCornerShape(19.dp))
             ) {
-                if (heroPosterUrl != null) {
+                if (!heroEntry?.logoUrl.isNullOrBlank()) {
                     AsyncImage(
-                        model = heroPosterUrl,
-                        contentDescription = "CINEMORA featured film backdrop",
+                        model = heroEntry?.logoUrl,
+                        contentDescription = heroEntry?.title ?: "CINEMORA featured film",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
                     Box(
                         Modifier.fillMaxSize().background(
-                            Brush.linearGradient(listOf(Color(0xFF6A4920), Color(0xFF29212A), Color(0xFF11131A)))
+                            Brush.linearGradient(
+                                listOf(Color(0xFF26374B), Color(0xFF111B2A), Color(0xFF090F19))
+                            )
                         )
                     )
                 }
                 Box(
                     Modifier.fillMaxSize().background(
-                        Brush.linearGradient(
-                            listOf(Color(0xD90A0B10), Color(0xC9090A0E), Color(0xEE090A0E))
+                        Brush.horizontalGradient(
+                            listOf(Color(0xEE070B12), Color(0xA8070B12), Color(0x55070B12))
                         )
                     )
                 )
                 Column(
-                    Modifier.fillMaxSize().padding(19.dp),
+                    Modifier.fillMaxSize().padding(horizontal = 17.dp, vertical = 15.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("CINEMORA STUDIO", color = Gold, fontSize = 10.sp,
-                                fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp)
-                            Text("YOUR PERSONAL CINEMA", color = Color(0xFFE9D4AD), fontSize = 8.sp,
-                                letterSpacing = 1.2.sp)
-                        }
+                        Text(
+                            "CINEMORA  /  SELECTED",
+                            color = Gold,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.4.sp
+                        )
                         Spacer(Modifier.weight(1f))
-                        Surface(color = Color(0xAA171920), shape = RoundedCornerShape(50.dp)) {
-                            Text("EDITION  0.8.6", color = Gold, fontSize = 9.sp,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+                        Surface(
+                            color = Color(0x99111A26),
+                            shape = RoundedCornerShape(8.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x557F91A8))
+                        ) {
+                            Text(
+                                "اختيار من مكتبتك",
+                                color = Ivory,
+                                fontSize = 9.sp,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                            )
                         }
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Text("عالمك السينمائي يبدأ هنا", color = Ivory,
-                            fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.ExtraBold)
-                        Text("أفلام ومسلسلات مختارة • مكتبتك • ترجمة ذكية", color = Color(0xFFE8D4B1),
-                            fontSize = 11.sp, letterSpacing = 0.1.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            heroEntry?.title ?: "اكتشف عالماً من الحكايات",
+                            color = Ivory,
+                            fontSize = 21.sp,
+                            lineHeight = 27.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 2
+                        )
+                        Text(
+                            listOfNotNull(heroEntry?.year, heroEntry?.category)
+                                .joinToString("  •  ")
+                                .ifBlank { "أفلام ومسلسلات ومكتبتك الخاصة" },
+                            color = Color(0xFFD0D9E4),
+                            fontSize = 10.sp,
+                            maxLines = 1
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Button(
-                                onClick = { selectedShelf = "التتبّع الذكي" },
-                                shape = RoundedCornerShape(50.dp),
-                                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 5.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
-                            ) { Text("صيّاد الأفلام", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
-                            OutlinedButton(
-                                onClick = { selectedShelf = "Vintage 18+" },
-                                shape = RoundedCornerShape(50.dp),
-                                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 5.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Ivory)
-                            ) { Text("Vintage", fontSize = 10.sp) }
+                                onClick = {
+                                    if (heroEntry != null) onPlayCatalog(heroEntry)
+                                    else selectedShelf = "الأفلام"
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 15.dp, vertical = 5.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Gold,
+                                    contentColor = Color(0xFF101722)
+                                )
+                            ) {
+                                Text(
+                                    if (heroEntry != null) "شاهد الآن  ▶" else "اكتشف المكتبة",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            TextButton(
+                                onClick = { selectedShelf = "الأفلام" },
+                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 5.dp)
+                            ) {
+                                Text("استكشف الأفلام", color = Ivory, fontSize = 10.sp)
+                            }
                         }
                     }
                 }
@@ -3142,20 +4433,37 @@ private fun CinemoraHomeScreen(
                 channels = channelItems,
                 privateItems = privateItems,
                 playbackStatuses = playbackStatuses,
+                favoriteEntries = favoriteEntries,
+                favoriteKeys = favoriteKeys,
+                onToggleFavorite = onToggleFavorite,
                 customPlaylistCount = customPlaylistCount,
                 channelPlaylistCount = channelPlaylistCount,
                 privatePlaylistCount = privatePlaylistCount,
                 customPlaylistUrls = customPlaylistUrls,
                 channelPlaylistUrls = channelPlaylistUrls,
                 privatePlaylistUrls = privatePlaylistUrls,
+                localMovieFiles = localMovieFiles,
+                localChannelFiles = localChannelFiles,
+                localPrivateFiles = localPrivateFiles,
+                stalkerPortals = stalkerPortals,
+                onAddStalkerPortal = onAddStalkerPortal,
+                onRemoveStalkerPortal = onRemoveStalkerPortal,
                 privatePinHash = privatePinHash,
+                privateShelfUnlocked = privateShelfUnlocked,
+                onPrivateShelfAccessChanged = onPrivateShelfAccessChanged,
                 isLoading = catalogLoading,
                 error = catalogError,
+                libraryRefreshWarning = libraryRefreshWarning,
+                channelRefreshMessage = channelRefreshMessage,
+                channelRefreshing = channelRefreshing,
+                onRefreshChannelPlaylists = onRefreshChannelPlaylists,
                 isResolving = catalogResolving,
                 onLoad = onLoadCatalog,
                 onAddPlaylist = onAddPlaylist,
                 onAddChannelPlaylist = onAddChannelPlaylist,
+                onAddChannelPlaylists = onAddChannelPlaylists,
                 onAddPrivatePlaylist = onAddPrivatePlaylist,
+                onImportLocalPlaylist = onImportLocalPlaylist,
                 onRemovePlaylist = onRemovePlaylist,
                 onRemoveChannelPlaylist = onRemoveChannelPlaylist,
                 onRemovePrivatePlaylist = onRemovePrivatePlaylist,
@@ -3172,7 +4480,8 @@ private fun CinemoraHomeScreen(
                 modifier = Modifier.fillMaxWidth())
             }
             NavigationBar(
-                containerColor = Panel,
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = Color(0xFF0A111C),
                 contentColor = Gold,
                 tonalElevation = 0.dp
             ) {
@@ -3180,7 +4489,7 @@ private fun CinemoraHomeScreen(
                     Triple("الرئيسية", "⌂", "المكتبة"),
                     Triple("الأفلام", "▣", "الأفلام"),
                     Triple("المسلسلات", "▤", "المسلسلات"),
-                    Triple("مكتبتي", "♡", "مكتبتي")
+                    Triple("صيّاد", "⌕", "التتبّع الذكي")
                 )
                 navItems.forEach { (label, glyph, destination) ->
                     NavigationBarItem(
@@ -3192,7 +4501,7 @@ private fun CinemoraHomeScreen(
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Gold,
                             selectedTextColor = Gold,
-                            indicatorColor = Color(0xFF332A1D),
+                            indicatorColor = Color(0xFF263548),
                             unselectedIconColor = Muted,
                             unselectedTextColor = Muted
                         )
@@ -3200,7 +4509,7 @@ private fun CinemoraHomeScreen(
                 }
                 NavigationBarItem(
                     selected = moreMenuExpanded || selectedShelf in
-                        listOf("التتبّع الذكي", "القنوات", "إدارة M3U", "Vintage 18+", "القائمة الجديدة", "القسم الخاص"),
+                        listOf("القنوات", "إدارة M3U", "القائمة الجديدة", "القسم الخاص", "مكتبتي"),
                     onClick = { moreMenuExpanded = true },
                     icon = {
                         Box {
@@ -3210,11 +4519,11 @@ private fun CinemoraHomeScreen(
                                 onDismissRequest = { moreMenuExpanded = false }
                             ) {
                                 listOf(
-                                    "التتبّع الذكي وصيّاد الأفلام" to "التتبّع الذكي",
+                                    "مكتبتي" to "مكتبتي",
+                                    "المفضلة" to "المفضلة",
                                     "التلفزيون" to "القنوات",
                                     "إدارة قوائم M3U" to "إدارة M3U",
-                                    "Vintage" to "Vintage 18+",
-                                    "وصل حديثاً" to "القائمة الجديدة"
+                                                "وصل حديثاً" to "القائمة الجديدة"
                                 ).forEach { (label, destination) ->
                                     DropdownMenuItem(
                                         text = { Text(label) },
@@ -3302,20 +4611,37 @@ private fun CatalogSection(
     channels: List<CatalogEntry>,
     privateItems: List<CatalogEntry>,
     playbackStatuses: Map<String, String>,
+    favoriteEntries: List<CatalogEntry>,
+    favoriteKeys: Set<String>,
+    onToggleFavorite: (CatalogEntry) -> Unit,
     customPlaylistCount: Int,
     channelPlaylistCount: Int,
     privatePlaylistCount: Int,
     customPlaylistUrls: List<String>,
     channelPlaylistUrls: List<String>,
     privatePlaylistUrls: List<String>,
+    localMovieFiles: List<String>,
+    localChannelFiles: List<String>,
+    localPrivateFiles: List<String>,
+    stalkerPortals: List<StalkerPortalSubscription>,
+    onAddStalkerPortal: (String, String, String, String, String, String, String, String, String, String, String, String, String) -> Boolean,
+    onRemoveStalkerPortal: (String) -> Unit,
     privatePinHash: String,
+    privateShelfUnlocked: Boolean,
+    onPrivateShelfAccessChanged: (Boolean) -> Unit,
     isLoading: Boolean,
     error: String?,
+    libraryRefreshWarning: String?,
+    channelRefreshMessage: String?,
+    channelRefreshing: Boolean,
+    onRefreshChannelPlaylists: (Boolean) -> Unit,
     isResolving: Boolean,
     onLoad: () -> Unit,
     onAddPlaylist: (String) -> Boolean,
     onAddChannelPlaylist: (String) -> Boolean,
+    onAddChannelPlaylists: (List<String>) -> Int,
     onAddPrivatePlaylist: (String) -> Boolean,
+    onImportLocalPlaylist: (String) -> Unit,
     onRemovePlaylist: (String) -> Unit,
     onRemoveChannelPlaylist: (String) -> Unit,
     onRemovePrivatePlaylist: (String) -> Unit,
@@ -3326,6 +4652,7 @@ private fun CatalogSection(
     exportMessage: String?,
     onPlay: (CatalogEntry) -> Unit
 ) {
+    val appContext = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
     var filtersExpanded by rememberSaveable { mutableStateOf(false) }
     var typeFilter by rememberSaveable { mutableStateOf("الكل") }
@@ -3334,9 +4661,275 @@ private fun CatalogSection(
     var countryFilter by rememberSaveable { mutableStateOf("كل الدول") }
     var yearFilter by rememberSaveable { mutableStateOf("كل السنوات") }
     var page by rememberSaveable { mutableIntStateOf(0) }
-    var playlistUrl by rememberSaveable { mutableStateOf("") }
+    var selectedChannelSource by rememberSaveable { mutableStateOf("الكل") }
+    var selectedCustomPlaylistSource by rememberSaveable { mutableStateOf("الكل") }
+    val channelSourceOptions = remember(channels) { channels.map { it.source }.distinct().sorted() }
+    val customPlaylistSourceOptions = remember(customPlaylistUrls) {
+        customPlaylistUrls.map(::customPlaylistSourceName).distinct()
+    }
+    LaunchedEffect(customPlaylistSourceOptions) {
+        if (selectedCustomPlaylistSource != "الكل" &&
+            selectedCustomPlaylistSource !in customPlaylistSourceOptions) {
+            selectedCustomPlaylistSource = "الكل"
+        }
+    }
+    LaunchedEffect(channelSourceOptions) {
+        if (selectedChannelSource != "الكل" && selectedChannelSource !in channelSourceOptions) {
+            selectedChannelSource = "الكل"
+        }
+    }
+    // Subscription URLs can contain credentials. Keep the edit field transient; saved values are encrypted.
+    var playlistUrl by remember { mutableStateOf("") }
     var playlistMessage by rememberSaveable { mutableStateOf<String?>(null) }
-    var showPrivateSection by remember { mutableStateOf(false) }
+    var showHttpWarning by remember { mutableStateOf(false) }
+    var pendingHttpUrl by remember { mutableStateOf<String?>(null) }
+    var pendingHttpTarget by remember { mutableStateOf<String?>(null) }
+    var pendingSmartImport by remember { mutableStateOf<SmartSubscriptionPaste?>(null) }
+    var smartImportText by remember { mutableStateOf("") }
+    var smartImportStatus by remember { mutableStateOf<String?>(null) }
+    var autoLoadAfterSmartImport by remember { mutableStateOf(false) }
+    var lastAutoImportFingerprint by remember { mutableStateOf("") }
+    var xtreamServer by remember { mutableStateOf("") }
+    var xtreamUsername by remember { mutableStateOf("") }
+    var xtreamPassword by remember { mutableStateOf("") }
+    var magPortalName by remember { mutableStateOf("") }
+    var magPortalUrl by remember { mutableStateOf("") }
+    var magMac by remember { mutableStateOf("") }
+    var magSerial by remember { mutableStateOf("") }
+    var magDeviceId by remember { mutableStateOf("") }
+    var magSignature by remember { mutableStateOf("") }
+    var magMessage by remember { mutableStateOf<String?>(null) }
+    var showMagHttpWarning by remember { mutableStateOf(false) }
+
+    fun finishStalkerPortalAdd() {
+        val normalizedMac = normalizeMacAddress(magMac)
+        if (!isValidStalkerPortal(magPortalUrl)) {
+            magMessage = "أدخل عنوان Portal صحيحاً يبدأ بـ http:// أو https://."
+            return
+        }
+        if (normalizedMac == null) {
+            magMessage = "عنوان MAC غير صحيح. استخدم الصيغة 00:1A:79:XX:XX:XX."
+            return
+        }
+        val added = onAddStalkerPortal(
+            magPortalName, magPortalUrl, normalizedMac, magSerial, magDeviceId, magSignature,
+            "", "", "", "", "", "", "إضافة يدوية"
+        )
+        magMessage = if (added) {
+            magPortalName = ""
+            magPortalUrl = ""
+            magMac = ""
+            magSerial = ""
+            magDeviceId = ""
+            magSignature = ""
+            "تم حفظ بوابة MAG مشفّرة. يجري التحقق من جلسة المزود وجلب القنوات."
+        } else "تعذر حفظ البوابة: تحقق من البيانات أو أن البوابة وMAC غير مضافين مسبقاً."
+    }
+
+    fun finishPlaylistAdd(value: String, target: String) {
+        val added = when (target) {
+            "channels" -> onAddChannelPlaylist(value)
+            "private" -> onAddPrivatePlaylist(value)
+            else -> onAddPlaylist(value)
+        }
+        playlistMessage = if (added) {
+            playlistUrl = ""
+            if (value.contains("/get.php", true)) {
+                xtreamUsername = ""
+                xtreamPassword = ""
+            }
+            when (target) {
+                "channels" -> "تم حفظ اشتراك IPTV. اضغط تحديث اشتراكات القنوات لتحميل القنوات."
+                "private" -> "تم حفظ القائمة الخاصة."
+                else -> "تم حفظ قائمة M3U. اضغط تحديث المكتبة لتحميل عناصرها."
+            }
+        } else {
+            val alreadySaved = when (target) {
+                "channels" -> value in channelPlaylistUrls
+                "private" -> value in privatePlaylistUrls
+                else -> value in customPlaylistUrls
+            }
+            if (alreadySaved) {
+                "هذه القائمة محفوظة بالفعل. اخترها من قوائمك المحفوظة أو احذفها قبل إعادة إضافتها."
+            } else if (!isValidPlaylistUrl(value)) {
+                "الرابط غير صالح. يجب أن يكون M3U/M3U8 أو get.php يحتوي username وpassword."
+            } else {
+                "تعذر حفظ القائمة محلياً. تحقق من مساحة التخزين ثم أعد المحاولة."
+            }
+        }
+    }
+
+    fun saveSmartImport(parsed: SmartSubscriptionPaste) {
+        val addedPlaylists = onAddChannelPlaylists(parsed.playlistUrls)
+        val addedMagCount = parsed.magSubscriptions.count { mag ->
+            val hostName = Uri.parse(mag.portalUrl).host.orEmpty()
+            onAddStalkerPortal(
+                mag.name.ifBlank { hostName }, mag.portalUrl, mag.macAddress,
+                mag.serialNumber, mag.deviceId, mag.signature, mag.username,
+                mag.password, mag.serverUrl, mag.epgUrl, mag.expirationDate,
+                mag.advertisedChannelCount?.toString().orEmpty(), "استيراد جماعي • MAG"
+            )
+        }
+        val portalAdded = addedMagCount > 0
+
+        // Keep an EPG source encrypted for the guide integration; do not imply
+        // that an EPG is active until the guide parser actually consumes it.
+        if (!parsed.epgUrl.isNullOrBlank()) {
+            val epgPrefs = appContext.getSharedPreferences("cinemora-epg-sources", Context.MODE_PRIVATE)
+            epgPrefs.writePlaylistUrls("urls", epgPrefs.readPlaylistUrls("urls") + parsed.epgUrl)
+        }
+
+        val summary = buildList {
+            if (addedPlaylists > 0) add("تم حفظ $addedPlaylists قائمة M3U/Xtream مشفّرة")
+            if (portalAdded) add("تم حفظ $addedMagCount اشتراك MAG منفصل، حتى عند تكرار عنوان البوابة")
+            if (parsed.hasPortalLabel && parsed.magSubscriptions.isEmpty()) {
+                add("تم التعرف على Portal لكن لم يُعثر على MAC صالح مرتبط به")
+            }
+            if (!parsed.epgUrl.isNullOrBlank()) add("تم حفظ رابط EPG مشفّراً لربطه بدليل البرامج")
+            if (parsed.unrecognizedUrls.isNotEmpty()) {
+                add("تم تجاهل " + parsed.unrecognizedUrls.size + " روابط إضافية غير مدعومة")
+            }
+            if (addedPlaylists == 0 && !portalAdded) add("لم تُضف اشتراكات جديدة؛ الروابط مكررة أو غير صالحة")
+        }.joinToString(" • ")
+        smartImportStatus = if (addedPlaylists > 0 || portalAdded) {
+            "$summary. يتم تحديث اشتراكات القنوات فقط دون تحديث مكتبة الأفلام."
+        } else {
+            summary
+        }
+        lastAutoImportFingerprint = (
+            parsed.playlistUrls.sorted().joinToString("|") +
+                "|" + parsed.magSubscriptions.map { it.portalUrl + "|" + it.macAddress }.sorted().joinToString("|") +
+                "|" + parsed.epgUrl.orEmpty()
+            ).hashCode().toString()
+        if (addedPlaylists > 0 || portalAdded) {
+            smartImportText = ""
+            // MAG entries are fetched by addStalkerPortal; only refresh M3U/Xtream here.
+            autoLoadAfterSmartImport = addedPlaylists > 0
+        }
+    }
+
+    // Wait for Compose to publish the newly saved list, then refresh only IPTV playlists.
+    LaunchedEffect(autoLoadAfterSmartImport, channelPlaylistCount) {
+        if (!autoLoadAfterSmartImport) return@LaunchedEffect
+        kotlinx.coroutines.delay(350)
+        if (autoLoadAfterSmartImport) {
+            autoLoadAfterSmartImport = false
+            onRefreshChannelPlaylists(false)
+        }
+    }
+
+    LaunchedEffect(smartImportText, selectedShelf) {
+        if (selectedShelf != "القنوات" || smartImportText.isBlank()) return@LaunchedEffect
+        kotlinx.coroutines.delay(1000)
+        val parsed = parseSmartSubscriptionPaste(smartImportText)
+        val validMag = parsed.magSubscriptions.isNotEmpty()
+        val hasImportableItems = parsed.playlistUrls.isNotEmpty() || validMag
+        if (!hasImportableItems) {
+            smartImportStatus = if (parsed.hasPortalLabel && parsed.macAddress.isNullOrBlank()) {
+                "تم التعرف على بوابة MAG، لكن لم يُعثر على MAC Address صالح. أضف MAC مفعّلاً من مزوّد الخدمة."
+            } else {
+                "لم يتم التعرف على اشتراك قابل للاستيراد. تحقق من Portal وMAC Addr أو رابط get.php."
+            }
+            return@LaunchedEffect
+        }
+        val fingerprint = (
+            parsed.playlistUrls.sorted().joinToString("|") +
+                "|" + parsed.magSubscriptions.map { it.portalUrl + "|" + it.macAddress }.sorted().joinToString("|") +
+                "|" + parsed.epgUrl.orEmpty()
+            ).hashCode().toString()
+        if (fingerprint == lastAutoImportFingerprint) return@LaunchedEffect
+        val hasHttp = parsed.urls.any { it.startsWith("http://", true) }
+        if (hasHttp) {
+            val detectedItems = buildList {
+                if (parsed.magSubscriptions.isNotEmpty()) add(parsed.magSubscriptions.size.toString() + " MAG")
+                if (parsed.playlistUrls.isNotEmpty()) add(parsed.playlistUrls.size.toString() + " M3U/Xtream")
+            }.joinToString(" و ")
+            smartImportStatus = "تم التعرف على " + detectedItems + ". أكّد حفظ اتصالات HTTP غير المشفّرة."
+            pendingSmartImport = parsed
+            pendingHttpUrl = null
+            pendingHttpTarget = null
+            showHttpWarning = true
+        } else {
+            saveSmartImport(parsed)
+        }
+    }
+
+    fun requestPlaylistValue(rawValue: String, target: String) {
+        val value = rawValue.trim()
+        if (!isValidPlaylistUrl(value)) {
+            playlistMessage = "الرابط غير صالح. أدخل M3U/M3U8 أو رابط Xtream get.php يتضمن username وpassword."
+        } else if (value.startsWith("http://", true)) {
+            pendingSmartImport = null
+            pendingHttpUrl = value
+            pendingHttpTarget = target
+            showHttpWarning = true
+        } else {
+            finishPlaylistAdd(value, target)
+        }
+    }
+
+    fun requestPlaylistAdd(target: String) = requestPlaylistValue(playlistUrl, target)
+
+    if (showHttpWarning) {
+        AlertDialog(
+            onDismissRequest = {
+                showHttpWarning = false
+                pendingHttpUrl = null
+                pendingHttpTarget = null
+                pendingSmartImport = null
+                smartImportStatus = "أُلغي استيراد روابط HTTP."
+            },
+            title = { Text("تنبيه أمني: اتصال HTTP غير مشفّر") },
+            text = {
+                Text(
+                    "تم اكتشاف رابط أو أكثر يستخدم http://. بيانات الدخول وروابط البث قد تنتقل دون تشفير ويمكن اعتراضها على الشبكة. تابع فقط مع مزوّد تثق به، واطلب HTTPS متى توفر."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val batch = pendingSmartImport
+                    if (batch != null) {
+                        saveSmartImport(batch)
+                    } else {
+                        val value = pendingHttpUrl
+                        val target = pendingHttpTarget
+                        if (value != null && target != null) finishPlaylistAdd(value, target)
+                    }
+                    showHttpWarning = false
+                    pendingHttpUrl = null
+                    pendingHttpTarget = null
+                    pendingSmartImport = null
+                }) { Text("متابعة على مسؤوليتي") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showHttpWarning = false
+                    pendingHttpUrl = null
+                    pendingHttpTarget = null
+                    pendingSmartImport = null
+                    smartImportStatus = "أُلغي استيراد روابط HTTP."
+                }) { Text("إلغاء") }
+            }
+        )
+    }
+    if (showMagHttpWarning) {
+        AlertDialog(
+            onDismissRequest = { showMagHttpWarning = false },
+            title = { Text("تنبيه أمني: بوابة MAG تستخدم HTTP") },
+            text = {
+                Text("بوابة HTTP لا تشفر بيانات جلسة MAG أو حركة البث. استخدم HTTPS متى وفره المزود، ولا تدخل MAC إلا لجهاز اشتراك تملكه أو أنت مخوّل باستخدامه.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showMagHttpWarning = false
+                    finishStalkerPortalAdd()
+                }) { Text("متابعة على مسؤوليتي") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMagHttpWarning = false }) { Text("إلغاء") }
+            }
+        )
+    }
     var categoryMenuExpanded by remember { mutableStateOf(false) }
     var countryMenuExpanded by remember { mutableStateOf(false) }
     var statusMenuExpanded by remember { mutableStateOf(false) }
@@ -3347,19 +4940,32 @@ private fun CatalogSection(
 
     if (selectedShelf == "التتبّع الذكي") {
         SmartFilmDiscoveryScreen(
-            items = items.filterNot { matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY) },
+            items = items.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) },
             playbackStatuses = playbackStatuses,
             onPlay = onPlay
         )
         return
     }
 
-    LaunchedEffect(showPrivateSection) {
+    LaunchedEffect(selectedShelf) {
+        if (selectedShelf == "Vintage 18+") onShelfSelected("المكتبة")
+    }
+
+    LaunchedEffect(privateShelfUnlocked) {
         // A restored tab selection must never reopen the private shelf without its PIN.
-        if (!showPrivateSection && selectedShelf == "القسم الخاص") {
+        if (!privateShelfUnlocked && selectedShelf == "القسم الخاص") {
             onShelfSelected("المكتبة")
             page = 0
         }
+    }
+
+    // Android system Back exits the protected shelf to the library, never the app home.
+    BackHandler(enabled = selectedShelf == "القسم الخاص" && privateShelfUnlocked) {
+        onPrivateShelfAccessChanged(false)
+        onShelfSelected("المكتبة")
+        page = 0
+        enteredPrivatePin = ""
+        privatePinError = null
     }
 
     var lastFilterShelf by rememberSaveable { mutableStateOf(selectedShelf) }
@@ -3372,7 +4978,7 @@ private fun CatalogSection(
             categoryFilter = "كل التصنيفات"
             statusFilter = "كل الحالات"
             typeFilter = when (selectedShelf) {
-                "الأفلام", "Vintage 18+" -> "أفلام"
+                "الأفلام" -> "أفلام"
                 "المسلسلات" -> "مسلسلات"
                 "القنوات" -> "قنوات"
                 else -> "الكل"
@@ -3384,18 +4990,23 @@ private fun CatalogSection(
 
     val shelfItems = when (selectedShelf) {
         "إدارة M3U" -> emptyList()
-        "القائمة الجديدة" -> newItems.filterNot { matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY) }
+        "المفضلة" -> favoriteEntries
+        "القائمة الجديدة" -> newItems.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) }
         "الأفلام" -> items.filter {
-            it.contentType == "فيلم" && !matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY)
+            it.contentType == "فيلم" && !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) &&
+                (selectedCustomPlaylistSource == "الكل" || it.source == selectedCustomPlaylistSource)
         }
-        "المسلسلات" -> items.filter { it.contentType == "مسلسل" }
-        "Vintage 18+" -> items.filter { matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY) }
-        "القنوات" -> channels
-        "القسم الخاص" -> if (showPrivateSection) privateItems else emptyList()
-        else -> items.filterNot { matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY) }
+        "المسلسلات" -> items.filter {
+            it.contentType == "مسلسل" &&
+                (selectedCustomPlaylistSource == "الكل" || it.source == selectedCustomPlaylistSource)
+        }
+        "القنوات" -> if (selectedChannelSource == "الكل") channels
+            else channels.filter { it.source == selectedChannelSource }
+        "القسم الخاص" -> if (privateShelfUnlocked) privateItems else emptyList()
+        else -> items.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) }
     }
     // Public film taxonomy: deliberately excludes Vintage, age-restricted and private Sapphic shelves.
-    // These remain available in their dedicated hidden/private destinations and are not deleted.
+    // Legacy adult and discontinued Vintage entries are excluded from the public catalog.
     val cinematicSections = listOf(
         "أكشن ومغامرات",
         "دراما",
@@ -3418,10 +5029,6 @@ private fun CatalogSection(
         "أفلام قصيرة",
         "فيلم نوار"
     )
-    val vintageEras = remember(shelfItems, selectedShelf) {
-        if (selectedShelf != "Vintage 18+") emptyList()
-        else shelfItems.mapNotNull { vintageEraLabel(it.year) }.distinct().sorted()
-    }
     val seriesSections = listOf(
         "دراما تلفزيونية",
         "كوميديا تلفزيونية",
@@ -3433,7 +5040,7 @@ private fun CatalogSection(
     )
     val availableRawCategories = shelfItems.map { it.category }.filter { category ->
         category.isNotBlank() && category != "متنوع" &&
-            category != VINTAGE_MATURE_CATEGORY &&
+            category != LEGACY_REMOVED_MATURE_CATEGORY &&
             !category.contains("18+") &&
             !category.contains("lesbian", ignoreCase = true) &&
             !category.contains("sapphic", ignoreCase = true) &&
@@ -3441,7 +5048,6 @@ private fun CatalogSection(
     }.distinct().sorted()
     val categories = remember(shelfItems, selectedShelf) {
         when (selectedShelf) {
-            "Vintage 18+" -> vintageEras
             "القسم الخاص" -> shelfItems.map { it.category }
                 .filter { it.isNotBlank() && it != "متنوع" }
                 .distinct().sorted()
@@ -3467,7 +5073,6 @@ private fun CatalogSection(
             (typeFilter == "قنوات" && item.contentType == "قناة") ||
             (typeFilter == "مكتبات" && item.contentType == "مكتبة")
         val categoryOk = categoryFilter == "كل التصنيفات" || when {
-            selectedShelf == "Vintage 18+" -> vintageEraLabel(item.year) == categoryFilter
             selectedShelf == "القسم الخاص" -> item.category == categoryFilter
             categoryFilter in cinematicSections && item.contentType == "فيلم" ->
                 matchesCinematicSection(item, categoryFilter)
@@ -3497,7 +5102,7 @@ private fun CatalogSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val primaryShelves = listOf("المكتبة", "مكتبتي", "الأفلام", "المسلسلات")
+        val primaryShelves = listOf("المكتبة", "مكتبتي", "الأفلام", "المسلسلات", "المفضلة")
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -3510,10 +5115,10 @@ private fun CatalogSection(
                         "القائمة الجديدة" -> "وصل حديثاً"
                         "إدارة M3U" -> "إدارة قوائم M3U"
                         "القسم الخاص" -> "المكتبة الخاصة"
-                        "Vintage 18+" -> "سينما Vintage"
                         "الأفلام" -> "اكتشف الأفلام"
                         "المسلسلات" -> "المسلسلات"
                         "مكتبتي" -> "مكتبتي"
+                        "المفضلة" -> "قائمتي المفضلة"
                         else -> "اكتشف عالم السينما"
                     },
                     color = Ivory, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold
@@ -3521,7 +5126,7 @@ private fun CatalogSection(
                 Text("اختيارات مرتبة حسب ذوقك", color = Muted, fontSize = 10.sp)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!showPrivateSection) {
+                if (!privateShelfUnlocked) {
                     TextButton(
                         onClick = {
                             enteredPrivatePin = ""
@@ -3535,7 +5140,7 @@ private fun CatalogSection(
                 } else {
                     TextButton(
                         onClick = {
-                            showPrivateSection = false
+                            onPrivateShelfAccessChanged(false)
                             onShelfSelected("المكتبة")
                         },
                         contentPadding = PaddingValues(horizontal = 7.dp, vertical = 5.dp)
@@ -3543,7 +5148,7 @@ private fun CatalogSection(
                         Text("قفل الخاص", color = Muted, fontSize = 10.sp)
                     }
                 }
-                Surface(color = Color(0xFF29251E), shape = RoundedCornerShape(50.dp)) {
+                Surface(color = Color(0xFF1A2737), shape = RoundedCornerShape(50.dp)) {
                     Text("CINEMORA", color = Gold, fontSize = 9.sp,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
                 }
@@ -3555,29 +5160,22 @@ private fun CatalogSection(
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 SummaryPill("أفلام " + items.count {
-                    it.contentType == "فيلم" && !matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY)
+                    it.contentType == "فيلم" && !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
                 })
                 SummaryPill("مسلسلات " + items.count { it.contentType == "مسلسل" })
                 SummaryPill("جديد " + newItems.count {
-                    !matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY)
+                    !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
                 })
             }
         }
 
-        val featuredEntry = items.firstOrNull {
-            !matchesCinematicSection(it, VINTAGE_MATURE_CATEGORY)
-        }
-        if (selectedShelf == "المكتبة" && featuredEntry != null) {
-            FeaturedCatalogCard(entry = featuredEntry, onPlay = onPlay)
-        }
-
         if (selectedShelf == "الأفلام" || selectedShelf == "المكتبة" ||
-            selectedShelf == "المسلسلات" || selectedShelf == "مكتبتي" || selectedShelf == "Vintage 18+" ||
+            selectedShelf == "المسلسلات" || selectedShelf == "مكتبتي" || selectedShelf == "المفضلة" ||
             selectedShelf == "القسم الخاص" || selectedShelf == "القنوات" ||
             selectedShelf == "القائمة الجديدة") {
             Card(
                 Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = Panel)
             ) {
                 Column(
@@ -3627,7 +5225,7 @@ private fun CatalogSection(
                         it.year?.trim()?.takeIf { value -> value.toIntOrNull() != null }
                     }.distinct().sortedByDescending { it.toIntOrNull() ?: 0 }
                     val contentTypes = when (selectedShelf) {
-                        "الأفلام", "Vintage 18+" -> listOf("الكل", "أفلام")
+                        "الأفلام" -> listOf("الكل", "أفلام")
                         "المسلسلات" -> listOf("الكل", "مسلسلات")
                         "القنوات" -> listOf("الكل", "قنوات")
                         "القسم الخاص" -> listOf("الكل", "أفلام", "مسلسلات", "مكتبات")
@@ -3640,7 +5238,7 @@ private fun CatalogSection(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             CatalogFilterDropdown(
-                                label = if (selectedShelf == "Vintage 18+") "الحقبة" else "التصنيف",
+                                label = "التصنيف",
                                 selected = categoryFilter,
                                 options = (listOf("كل التصنيفات") + categories).distinct(),
                                 modifier = Modifier.weight(1.35f)
@@ -3682,7 +5280,7 @@ private fun CatalogSection(
                                 yearFilter = "كل السنوات"
                                 statusFilter = "كل الحالات"
                                 typeFilter = when (selectedShelf) {
-                                    "الأفلام", "Vintage 18+" -> "أفلام"
+                                    "الأفلام" -> "أفلام"
                                     "المسلسلات" -> "مسلسلات"
                                     "القنوات" -> "قنوات"
                                     else -> "الكل"
@@ -3698,28 +5296,102 @@ private fun CatalogSection(
                 }
             }
         }
-        Button(
-            onClick = onLoad,
-            enabled = !isLoading,
-            modifier = Modifier.fillMaxWidth().height(50.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
-        ) {
+        if (selectedShelf == "القنوات") {
+            Button(
+                onClick = { onRefreshChannelPlaylists(true) },
+                enabled = !channelRefreshing,
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
+            ) {
+                Text(if (channelRefreshing) "جارٍ تحديث قوائم IPTV…" else "تحديث اشتراكات القنوات")
+            }
             Text(
-                if (isLoading) "جارٍ تحديث المصادر…" 
-                else if (items.isEmpty()) "تحميل مكتبة سينيمورا"
-                else "تحديث المكتبة والمصادر"
+                "يُحدّث هذا الزر اشتراكات M3U وMAG الشخصية فقط، ولا يشغّل تحديث مكتبة الأفلام أو مصادرها العامة.",
+                color = Muted, fontSize = 10.sp, lineHeight = 15.sp
             )
-        }
-        Text(
-            "تُحفظ المكتبة على هذا الجهاز وتظهر فور فتح التطبيق. يمكنك تحديثها يدوياً متى شئت، ويعمل التحديث التلقائي كل 24 ساعة عند توفر الإنترنت.",
-            color = Muted, fontSize = 10.sp, lineHeight = 15.sp
-        )
-        if (error != null) {
-            Text(error, color = Color(0xFFFFB0A8), fontSize = 12.sp, lineHeight = 18.sp)
+            if (channelRefreshMessage != null) {
+                Text(channelRefreshMessage, color = Color(0xFFFFB0A8), fontSize = 12.sp, lineHeight = 18.sp)
+            }
+        } else if (selectedShelf != "إدارة M3U") {
+            Button(
+                onClick = onLoad,
+                enabled = !isLoading,
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
+            ) {
+                Text(
+                    if (isLoading) "جارٍ تحديث المصادر…"
+                    else if (items.isEmpty()) "تحميل مكتبة سينيمورا"
+                    else "تحديث المكتبة والمصادر"
+                )
+            }
+            Text(
+                "تُحفظ المكتبة على هذا الجهاز وتظهر فور فتح التطبيق. يمكنك تحديثها يدوياً متى شئت، ويعمل التحديث التلقائي كل 24 ساعة عند توفر الإنترنت.",
+                color = Muted, fontSize = 10.sp, lineHeight = 15.sp
+            )
+            if (libraryRefreshWarning != null) {
+                Text(libraryRefreshWarning, color = Color(0xFFFFB0A8), fontSize = 12.sp, lineHeight = 18.sp)
+            }
+            if (error != null) {
+                Text(error, color = Color(0xFFFFB0A8), fontSize = 12.sp, lineHeight = 18.sp)
+            }
         }
         if (isResolving) {
             Text("جارٍ تجهيز روابط التشغيل داخل المشغّل…", color = Gold, fontSize = 12.sp)
+        }
+
+        if (selectedShelf == "الأفلام" || selectedShelf == "المسلسلات") {
+            if (customPlaylistSourceOptions.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("مكتبات M3U المستقلة", color = Gold,
+                        fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = selectedCustomPlaylistSource == "الكل",
+                            onClick = { selectedCustomPlaylistSource = "الكل"; page = 0 },
+                            label = { Text("الكل", maxLines = 1) }
+                        )
+                        customPlaylistSourceOptions.forEach { source ->
+                            val count = items.count {
+                                it.source == source &&
+                                    (selectedShelf != "الأفلام" || it.contentType == "فيلم") &&
+                                    (selectedShelf != "المسلسلات" || it.contentType == "مسلسل")
+                            }
+                            FilterChip(
+                                selected = selectedCustomPlaylistSource == source,
+                                onClick = { selectedCustomPlaylistSource = source; page = 0 },
+                                label = { Text("$source ($count)", maxLines = 1) }
+                            )
+                        }
+                    }
+                    if (selectedCustomPlaylistSource != "الكل") {
+                        val selectedUrl = customPlaylistUrls.firstOrNull {
+                            customPlaylistSourceName(it) == selectedCustomPlaylistSource
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "عناصر هذه القائمة: " + items.count { it.source == selectedCustomPlaylistSource },
+                                color = Muted, fontSize = 10.sp, modifier = Modifier.weight(1f)
+                            )
+                            if (selectedUrl != null) {
+                                TextButton(onClick = {
+                                    onRemovePlaylist(selectedUrl)
+                                    selectedCustomPlaylistSource = "الكل"
+                                    page = 0
+                                }) {
+                                    Text("حذف هذه القائمة", color = Color(0xFFFF9B91), fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         if (selectedShelf == "إدارة M3U") {
@@ -3731,7 +5403,7 @@ private fun CatalogSection(
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text("إدارة قوائم M3U للأفلام", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Text(
-                        "أضف قوائم الأفلام واحذفها أو حدّثها هنا. تبقى هذه الأدوات منفصلة عن تصفح الأفلام والعناوين الجديدة.",
+                        "أضف قوائم M3U أو روابط اشتراك get.php من مزوّد تملك حق استخدامه. تُشفّر الروابط المحفوظة على الجهاز.",
                         color = Muted, fontSize = 11.sp, lineHeight = 17.sp
                     )
                     OutlinedTextField(
@@ -3739,8 +5411,8 @@ private fun CatalogSection(
                         onValueChange = { playlistUrl = it; playlistMessage = null },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        label = { Text("رابط قائمة M3U / M3U8") },
-                        placeholder = { Text("https://example.com/list.m3u") },
+                        label = { Text("رابط M3U أو Xtream get.php") },
+                        placeholder = { Text("https://server:port/get.php?username=…&password=…&type=m3u") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Ivory, unfocusedTextColor = Ivory,
@@ -3751,13 +5423,7 @@ private fun CatalogSection(
                     )
                     Button(
                         onClick = {
-                            val added = onAddPlaylist(playlistUrl)
-                            playlistMessage = if (added) {
-                                playlistUrl = ""
-                                "تم حفظ القائمة. اضغط تحديث المكتبة لتحميل عناوينها."
-                            } else {
-                                "تعذر حفظ الرابط. استخدم رابط HTTPS ينتهي بـ .m3u أو .m3u8، وتجنب المصادر المحظورة أو المكررة."
-                            }
+                            requestPlaylistAdd("movies")
                         },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
@@ -3766,15 +5432,58 @@ private fun CatalogSection(
                     if (playlistMessage != null) {
                         Text(playlistMessage.orEmpty(), color = Gold, fontSize = 11.sp, lineHeight = 17.sp)
                     }
+                    OutlinedButton(
+                        onClick = { onImportLocalPlaylist("movies"); playlistMessage = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Border),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
+                    ) { Text("اختيار ملف M3U من الهاتف") }
                     Text(
-                        "القوائم الإضافية المحفوظة: " + customPlaylistCount +
-                            " • أضف فقط قوائم تملك حق استخدامها أو يصرّح مصدرها بإعادة تشغيلها.",
+                        "اشتراكات الأفلام: $customPlaylistCount • اشتراكات القنوات: ${channelPlaylistUrls.size} • القوائم الخاصة: ${privatePlaylistUrls.size}",
                         color = Muted, fontSize = 10.sp, lineHeight = 16.sp
                     )
+                    SavedLocalFilesPanel(
+                        title = "ملفات M3U المستوردة من الهاتف • أفلام",
+                        sources = localMovieFiles,
+                        items = items,
+                        onBrowse = { source -> selectedCustomPlaylistSource = source; onShelfSelected("الأفلام"); page = 0 }
+                    )
+                    SavedLocalFilesPanel(
+                        title = "ملفات M3U المستوردة من الهاتف • قنوات",
+                        sources = localChannelFiles,
+                        items = channels,
+                        onBrowse = { source -> selectedChannelSource = source; onShelfSelected("القنوات"); page = 0 }
+                    )
+                    SavedLocalFilesPanel(
+                        title = "ملفات M3U المستوردة من الهاتف • خاص",
+                        sources = localPrivateFiles,
+                        items = privateItems,
+                        onBrowse = { source -> onShelfSelected("الخاص"); page = 0 }
+                    )
                     SavedPlaylistsPanel(
-                        title = "إدارة قوائم الأفلام الإضافية",
+                        title = "قوائم الأفلام والمسلسلات",
                         urls = customPlaylistUrls,
-                        onRemove = onRemovePlaylist
+                        onRemove = onRemovePlaylist,
+                        onBrowse = { url ->
+                            selectedCustomPlaylistSource = customPlaylistSourceName(url)
+                            onShelfSelected("الأفلام")
+                            page = 0
+                        }
+                    )
+                    SavedPlaylistsPanel(
+                        title = "قوائم القنوات واشتراكات IPTV",
+                        urls = channelPlaylistUrls,
+                        onRemove = onRemoveChannelPlaylist,
+                        onBrowse = { url ->
+                            selectedChannelSource = channelPlaylistSourceName(url)
+                            onShelfSelected("القنوات")
+                            page = 0
+                        }
+                    )
+                    SavedPlaylistsPanel(
+                        title = "القوائم الخاصة",
+                        urls = privatePlaylistUrls,
+                        onRemove = onRemovePrivatePlaylist
                     )
                 }
             }
@@ -3788,17 +5497,91 @@ private fun CatalogSection(
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text("تلفزيون سينيمورا", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text("قوائمك المستقلة • اختر ملفاً لعرض قنواته وحدها", color = Ivory,
+                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = selectedChannelSource == "الكل",
+                            onClick = { selectedChannelSource = "الكل"; page = 0 },
+                            label = { Text("كل القوائم (${channels.size})", maxLines = 1) }
+                        )
+                        channelSourceOptions.forEach { source ->
+                            val count = channels.count { it.source == source }
+                            FilterChip(
+                                selected = selectedChannelSource == source,
+                                onClick = { selectedChannelSource = source; page = 0 },
+                                label = { Text("$source ($count)", maxLines = 1) }
+                            )
+                        }
+                    }
+                    if (selectedChannelSource != "الكل") {
+                        val selectedSourceUrl = channelPlaylistUrls.firstOrNull {
+                            channelPlaylistSourceName(it) == selectedChannelSource
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "المعروض: " + channels.count { it.source == selectedChannelSource } + " قناة",
+                                color = Muted, fontSize = 10.sp, modifier = Modifier.weight(1f)
+                            )
+                            if (selectedSourceUrl != null || selectedChannelSource.startsWith("ملف محلي •")) {
+                                TextButton(onClick = {
+                                    onRemoveChannelPlaylist(selectedSourceUrl ?: selectedChannelSource)
+                                    selectedChannelSource = "الكل"
+                                    page = 0
+                                }) {
+                                    Text("حذف هذه القائمة", color = Color(0xFFFF9B91), fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
                     Text(
-                        "مصدر IPTV عام يتجدد يومياً من iptv-org، مع قوائم إضافية تختارها أنت. وجود القناة لا يعني أن بثها يعمل؛ اختبرها من المشغّل.",
+                        "أضف اشتراكك المصرّح به عبر M3U/M3U8 أو رابط Xtream get.php. ستظهر القنوات والتصنيفات بعد تحديث اشتراكات القنوات؛ وجود القناة لا يثبت أن بثها يعمل.",
                         color = Muted, fontSize = 11.sp, lineHeight = 17.sp
+                    )
+                    Text("المستورد الذكي • الصق عدة اشتراكات دفعة واحدة", color = Gold,
+                        fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = smartImportText,
+                        onValueChange = {
+                            smartImportText = it
+                            smartImportStatus = if (it.isBlank()) null else "جارٍ التعرّف التلقائي على الروابط…"
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 3,
+                        maxLines = 6,
+                        label = { Text("الصق بيانات اشتراك IPTV كاملة") },
+                        placeholder = {
+                            Text("الصق رسالة المزود كاملة: Server URL وUsername وPassword وM3U Plus وEPG وMAG Portal. أضف MAC فقط إذا كان اشتراك MAG يتطلبه.")
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Ivory, unfocusedTextColor = Ivory,
+                            focusedBorderColor = Gold, unfocusedBorderColor = Border,
+                            focusedLabelColor = Gold, cursorColor = Gold
+                        ),
+                        shape = RoundedCornerShape(13.dp)
+                    )
+                    if (smartImportStatus != null) {
+                        Text(smartImportStatus.orEmpty(), color = Gold, fontSize = 10.sp, lineHeight = 15.sp)
+                    }
+                    Text(
+                        "يتم الحفظ تلقائياً بعد اكتمال اللصق. تُشفّر الروابط محلياً، ويظهر تأكيد قبل حفظ أي اتصال HTTP غير مشفّر.",
+                        color = Muted, fontSize = 10.sp, lineHeight = 15.sp
                     )
                     OutlinedTextField(
                         value = playlistUrl,
                         onValueChange = { playlistUrl = it; playlistMessage = null },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        label = { Text("إضافة رابط قنوات M3U / M3U8") },
-                        placeholder = { Text("https://example.com/channels.m3u") },
+                        label = { Text("رابط اشتراك IPTV (M3U أو Xtream get.php)") },
+                        placeholder = { Text("https://server:port/get.php?username=…&password=…&type=m3u") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Ivory, unfocusedTextColor = Ivory,
@@ -3809,21 +5592,171 @@ private fun CatalogSection(
                     )
                     Button(
                         onClick = {
-                            val added = onAddChannelPlaylist(playlistUrl)
-                            playlistMessage = if (added) {
-                                playlistUrl = ""
-                                "حُفظت قائمة القنوات. اضغط تحديث المصادر لتحميلها."
-                            } else "الرابط غير صالح أو مكرر. استخدم HTTPS ورابط M3U/M3U8."
+                            requestPlaylistAdd("channels")
                         },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
                     ) { Text("حفظ قائمة القنوات") }
-                    Text("قوائم القنوات المحفوظة: " + channelPlaylistCount,
-                        color = Muted, fontSize = 10.sp)
+                    OutlinedButton(
+                        onClick = { onImportLocalPlaylist("channels"); playlistMessage = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Border),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
+                    ) { Text("استيراد ملف قنوات M3U من الهاتف") }
+                    Divider(color = Border)
+                    Text("دخول Xtream Codes بالحقول المنفصلة", color = Gold,
+                        fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = xtreamServer,
+                        onValueChange = { xtreamServer = it; playlistMessage = null },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("عنوان الخادم مع المنفذ") },
+                        placeholder = { Text("http://server.example:8080") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Ivory, unfocusedTextColor = Ivory,
+                            focusedBorderColor = Gold, unfocusedBorderColor = Border,
+                            focusedLabelColor = Gold, cursorColor = Gold
+                        )
+                    )
+                    OutlinedTextField(
+                        value = xtreamUsername,
+                        onValueChange = { xtreamUsername = it; playlistMessage = null },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("اسم المستخدم") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Ivory, unfocusedTextColor = Ivory,
+                            focusedBorderColor = Gold, unfocusedBorderColor = Border,
+                            focusedLabelColor = Gold, cursorColor = Gold
+                        )
+                    )
+                    OutlinedTextField(
+                        value = xtreamPassword,
+                        onValueChange = { xtreamPassword = it; playlistMessage = null },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("كلمة مرور الاشتراك") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Ivory, unfocusedTextColor = Ivory,
+                            focusedBorderColor = Gold, unfocusedBorderColor = Border,
+                            focusedLabelColor = Gold, cursorColor = Gold
+                        )
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val server = xtreamServer.trim().trimEnd('/')
+                            val validServer = runCatching {
+                                val parsed = Uri.parse(server)
+                                parsed.scheme in setOf("http", "https") && !parsed.host.isNullOrBlank()
+                            }.getOrDefault(false)
+                            if (!validServer || xtreamUsername.isBlank() || xtreamPassword.isBlank()) {
+                                playlistMessage = "أكمل عنوان الخادم واسم المستخدم وكلمة المرور."
+                            } else {
+                                val built = Uri.parse(server).buildUpon()
+                                    .appendPath("get.php")
+                                    .appendQueryParameter("username", xtreamUsername.trim())
+                                    .appendQueryParameter("password", xtreamPassword)
+                                    .appendQueryParameter("type", "m3u_plus")
+                                    .appendQueryParameter("output", "ts")
+                                    .build().toString()
+                                requestPlaylistValue(built, "channels")
+                                if (playlistMessage?.startsWith("تم حفظ") == true) {
+                                    xtreamUsername = ""
+                                    xtreamPassword = ""
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Border),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
+                    ) { Text("حفظ اشتراك Xtream Codes") }
+                    Divider(color = Border)
+                    Text("بوابة MAG / Stalker", color = Gold,
+                        fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "يعمل هذا النمط فقط إذا فعّل مزوّد الخدمة عنوان MAC لجهازك وسمح باتصال MAG القياسي. لا يتجاوز تسجيل الدخول أو قيود الجهاز.",
+                        color = Muted, fontSize = 10.sp, lineHeight = 15.sp
+                    )
+                    OutlinedTextField(
+                        value = magPortalName,
+                        onValueChange = { magPortalName = it },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("اسم الاشتراك (اختياري)") }
+                    )
+                    OutlinedTextField(
+                        value = magPortalUrl,
+                        onValueChange = { magPortalUrl = it; magMessage = null },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("Portal URL") },
+                        placeholder = { Text("http://provider.example/c/") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
+                    )
+                    OutlinedTextField(
+                        value = magMac,
+                        onValueChange = { magMac = it; magMessage = null },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("MAC Address") },
+                        placeholder = { Text("00:1A:79:XX:XX:XX") }
+                    )
+                    OutlinedTextField(
+                        value = magSerial,
+                        onValueChange = { magSerial = it },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("Serial Number (اختياري)") }
+                    )
+                    OutlinedTextField(
+                        value = magDeviceId,
+                        onValueChange = { magDeviceId = it },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("Device ID (اختياري)") }
+                    )
+                    OutlinedTextField(
+                        value = magSignature,
+                        onValueChange = { magSignature = it },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("Device Signature (اختياري)") }
+                    )
+                    Button(
+                        onClick = {
+                            if (magPortalUrl.trim().startsWith("http://", true)) {
+                                if (normalizeMacAddress(magMac) == null || !isValidStalkerPortal(magPortalUrl)) {
+                                    magMessage = "تحقق من عنوان البوابة وMAC قبل المتابعة."
+                                } else showMagHttpWarning = true
+                            } else finishStalkerPortalAdd()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
+                    ) { Text("التحقق من بوابة MAG وجلب القنوات") }
+                    SavedStalkerPortalsPanel(
+                        portals = stalkerPortals,
+                        onRemove = onRemoveStalkerPortal
+                    )
+                    if (magMessage != null) {
+                        Text(magMessage.orEmpty(), color = Gold, fontSize = 11.sp, lineHeight = 16.sp)
+                    }
+                    Text(
+                        "الاشتراكات الإضافية: " + channelPlaylistCount +
+                            " • الروابط المحفوظة مشفّرة محلياً. روابط HTTP تتطلب موافقتك لأنها غير آمنة.",
+                        color = Muted, fontSize = 10.sp, lineHeight = 16.sp
+                    )
                     SavedPlaylistsPanel(
                         title = "إدارة قوائم القنوات المضافة",
                         urls = channelPlaylistUrls,
+                        onRemove = onRemoveChannelPlaylist,
+                        onBrowse = { url ->
+                            selectedChannelSource = channelPlaylistSourceName(url)
+                            onShelfSelected("القنوات")
+                            page = 0
+                        }
+                    )
+                    SavedLocalM3uFilesPanel(
+                        sources = channels.map { it.source }
+                            .filter { it.startsWith("ملف محلي •") }.distinct(),
+                        counts = channels.filter { it.source.startsWith("ملف محلي •") }
+                            .groupingBy { it.source }.eachCount(),
+                        onSelect = { source -> selectedChannelSource = source; page = 0 },
                         onRemove = onRemoveChannelPlaylist
                     )
                     if (playlistMessage != null) {
@@ -3878,6 +5811,12 @@ private fun CatalogSection(
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
                     ) { Text("حفظ القائمة الخاصة") }
+                    OutlinedButton(
+                        onClick = { onImportLocalPlaylist("private"); playlistMessage = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Border),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
+                    ) { Text("استيراد ملف M3U للقسم الخاص") }
                     Text("قوائمك الخاصة المحفوظة: " + privatePlaylistCount,
                         color = Muted, fontSize = 10.sp)
                     SavedPlaylistsPanel(
@@ -3930,7 +5869,7 @@ private fun CatalogSection(
                                 } else false
                             } else validLength && digestPin(enteredPrivatePin) == privatePinHash
                             if (accepted) {
-                                showPrivateSection = true
+                                onPrivateShelfAccessChanged(true)
                                 onShelfSelected("القسم الخاص")
                                 page = 0
                                 showPrivateGate = false
@@ -3953,7 +5892,6 @@ private fun CatalogSection(
                 when (selectedShelf) {
                     "القنوات" -> "لا توجد قنوات في هذا التبويب بعد. حدّث قائمة IPTV أو أضف قائمة قنوات خاصة بك."
                     "القسم الخاص" -> "القسم الخاص فارغ. أضف قائمة M3U تملك حق استخدامها ثم حدّث المصادر."
-                    "Vintage 18+" -> "لا توجد عناوين Vintage في هذه المكتبة حالياً. لا نضيف إلى هذا القسم إلا عملاً يحمل تصنيفاً عمرياً محلياً موثقاً ومصدراً مسجلاً."
                     else -> "حمّل المصادر لعرض الأعمال المتاحة."
                 },
                 color = Muted, fontSize = 12.sp
@@ -3995,17 +5933,12 @@ private fun CatalogSection(
                 Text(
                     if (selectedShelf == "القائمة الجديدة" && newItems.isEmpty())
                         "لا توجد إضافات جديدة الآن. أضف قائمة مرخّصة أو حدّث المصادر."
-                    else if (selectedShelf == "Vintage 18+")
-                        "لا توجد عناوين Vintage مطابقة للفلاتر الحالية. يعرض هذا القسم فقط الأعمال ذات التصنيف العمري المحلي الموثق والمصدر المسجل."
-                    else if (categoryFilter == "الأعمال الناضجة +18")
-                        "لم نعثر بعد على عناوين لها رابط تشغيل في المكتبة ومطابقة مؤكدة مع تصنيف M18 أو 18+. سيبقى هذا القسم منفصلاً ولن نملأه بعناوين أو روابط غير متحققة."
                     else "لا توجد نتائج تطابق البحث أو التصنيفات وحالة التشغيل.",
                     color = Muted, fontSize = 13.sp
                 )
             } else {
                 Text(
-                    if (categoryFilter == "الأعمال الناضجة +18") "الأعمال الناضجة المصنّفة M18 / 18+"
-                    else "الأفلام المتاحة",
+                    "الأفلام المتاحة",
                     color = Ivory, fontSize = 16.sp, fontWeight = FontWeight.Bold
                 )
                 pageItems.chunked(2).forEach { pair ->
@@ -4020,7 +5953,9 @@ private fun CatalogSection(
                                 status = statusSnapshot[catalogKey(entry)],
                                 modifier = Modifier.weight(1f),
                                 onPlay = { onPlay(entry) },
-                                onDelete = { onDeleteItem(entry) }
+                                onDelete = { onDeleteItem(entry) },
+                                isFavorite = catalogKey(entry) in favoriteKeys,
+                                onToggleFavorite = { onToggleFavorite(entry) }
                             )
                         }
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -4118,7 +6053,9 @@ private fun CinematicPosterCard(
     status: String?,
     modifier: Modifier = Modifier,
     onPlay: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit
 ) {
     Card(
         modifier,
@@ -4127,7 +6064,7 @@ private fun CinematicPosterCard(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Box(
-                Modifier.fillMaxWidth().height(218.dp).background(Color(0xFF252128))
+                Modifier.fillMaxWidth().height(190.dp).background(Color(0xFF182435))
             ) {
                 if (!entry.logoUrl.isNullOrBlank()) {
                     AsyncImage(
@@ -4183,9 +6120,16 @@ private fun CinematicPosterCard(
                 if (!entry.ageRating.isNullOrBlank()) {
                     Text(entry.ageRating, color = Muted, fontSize = 9.sp, maxLines = 1)
                 }
+                OutlinedButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier.fillMaxWidth(),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, if (isFavorite) Gold else Border),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = if (isFavorite) Gold else Muted),
+                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 3.dp)
+                ) { Text(if (isFavorite) "★ إزالة من المفضلة" else "☆ أضف إلى المفضلة", fontSize = 10.sp) }
                 Button(
                     onClick = onPlay,
-                    modifier = Modifier.fillMaxWidth().padding(top = 5.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                     shape = RoundedCornerShape(9.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink),
                     contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp)
@@ -4226,7 +6170,7 @@ private fun StatusPill(status: String?) {
 
 @Composable
 private fun FormatPill(label: String) {
-    Surface(color = Color(0xFF292A31), shape = RoundedCornerShape(12.dp)) {
+    Surface(color = Color(0xFF1A2737), shape = RoundedCornerShape(12.dp)) {
         Text(label, color = Gold, textAlign = TextAlign.Center, fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
     }
@@ -4234,13 +6178,11 @@ private fun FormatPill(label: String) {
 
 
 @Composable
-private fun SavedPlaylistsPanel(
-    title: String,
-    urls: List<String>,
+private fun SavedStalkerPortalsPanel(
+    portals: List<StalkerPortalSubscription>,
     onRemove: (String) -> Unit
 ) {
-    if (urls.isEmpty()) return
-
+    if (portals.isEmpty()) return
     Card(
         Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -4248,33 +6190,243 @@ private fun SavedPlaylistsPanel(
     ) {
         Column(
             Modifier.fillMaxWidth().padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(title + " • " + urls.size, color = Gold,
+            Text("اشتراكات MAG المحفوظة • ${portals.size}", color = Gold,
                 fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            urls.forEachIndexed { index, url ->
+            portals.forEachIndexed { index, portal ->
+                var expanded by remember(portal.id) { mutableStateOf(false) }
+                var revealPassword by remember(portal.id) { mutableStateOf(false) }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(portal.name.ifBlank { "اشتراك MAG ${index + 1}" }, color = Ivory,
+                                fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                Uri.parse(portal.portalUrl).host.orEmpty() +
+                                    " • MAC …" + portal.macAddress.takeLast(5) + " • محفوظ مشفّراً",
+                                color = Muted, fontSize = 10.sp, maxLines = 1
+                            )
+                        }
+                        TextButton(onClick = { expanded = !expanded }) {
+                            Text(if (expanded) "إخفاء" else "التفاصيل", color = Gold, fontSize = 10.sp)
+                        }
+                        TextButton(onClick = { onRemove(portal.id) }) {
+                            Text("حذف", color = Color(0xFFFF9B91), fontSize = 10.sp)
+                        }
+                    }
+                    if (expanded) {
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF111A26)).padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text("نوع المصدر: MAG / Stalker", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text("مصدر الإضافة: ${portal.sourceLabel}", color = Muted, fontSize = 10.sp)
+                            Text("عنوان Portal: ${portal.portalUrl}", color = Ivory, fontSize = 10.sp)
+                            if (portal.serverUrl.isNotBlank()) Text("الخادم: ${portal.serverUrl}", color = Ivory, fontSize = 10.sp)
+                            if (portal.username.isNotBlank()) Text("اسم المستخدم: ${portal.username}", color = Ivory, fontSize = 10.sp)
+                            if (portal.password.isNotBlank()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("كلمة المرور: " + if (revealPassword) portal.password else "••••••••",
+                                        color = Ivory, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = { revealPassword = !revealPassword }) {
+                                        Text(if (revealPassword) "إخفاء" else "إظهار", color = Gold, fontSize = 10.sp)
+                                    }
+                                }
+                            } else Text("كلمة المرور: غير مطلوبة في نمط MAC / MAG القياسي", color = Muted, fontSize = 10.sp)
+                            Text("عنوان MAC: محفوظ مشفّراً • …" + portal.macAddress.takeLast(5), color = Muted, fontSize = 10.sp)
+                            if (portal.serialNumber.isNotBlank()) Text("Serial Number: ${portal.serialNumber}", color = Ivory, fontSize = 10.sp)
+                            if (portal.deviceId.isNotBlank()) Text("Device ID: ${portal.deviceId}", color = Ivory, fontSize = 10.sp)
+                            if (portal.signature.isNotBlank()) Text("Device Signature: محفوظ", color = Muted, fontSize = 10.sp)
+                            if (portal.expirationDate.isNotBlank()) Text("تاريخ الانتهاء: ${portal.expirationDate}", color = Ivory, fontSize = 10.sp)
+                            portal.advertisedChannelCount?.let {
+                                Text("عدد القنوات المعلن من المزود: $it (ليس عدد القنوات التي تم جلبها)", color = Ivory, fontSize = 10.sp)
+                            }
+                            if (portal.epgUrl.isNotBlank()) Text("EPG: ${portal.epgUrl}", color = Ivory, fontSize = 10.sp)
+                            Text("حالة الاتصال: ${portal.connectionStatus}",
+                                color = if (portal.connectionStatus == "تم الاتصال") Color(0xFF8BD7A6) else Muted, fontSize = 10.sp)
+                            portal.fetchedChannelCount?.let {
+                                Text("القنوات التي جلبها التطبيق فعلياً: $it", color = Ivory, fontSize = 10.sp)
+                            }
+                            portal.lastCheckedAt?.let {
+                                Text("آخر تحقق: " + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(java.util.Date(it)),
+                                    color = Muted, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
+                if (index != portals.lastIndex) Spacer(Modifier.fillMaxWidth().height(1.dp).background(Border))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedLocalM3uFilesPanel(
+    sources: List<String>,
+    counts: Map<String, Int>,
+    onSelect: (String) -> Unit,
+    onRemove: (String) -> Unit
+) {
+    if (sources.isEmpty()) return
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF202127))
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            Text("ملفات M3U المحلية المستوردة • ${sources.size}", color = Gold,
+                fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            sources.forEachIndexed { index, source ->
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(
-                        Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text("قائمة " + (index + 1), color = Ivory,
-                            fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            Uri.parse(url).host.orEmpty().ifBlank { "مصدر محفوظ" },
-                            color = Muted, fontSize = 10.sp, maxLines = 1
-                        )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(source.substringAfter("ملف محلي • "), color = Ivory,
+                            fontSize = 10.sp, maxLines = 2)
+                        Text("${counts[source] ?: 0} قناة محفوظة محلياً", color = Muted, fontSize = 10.sp)
                     }
-                    TextButton(onClick = { onRemove(url) }) {
-                        Text("حذف القائمة", color = Color(0xFFFF9B91), fontSize = 10.sp)
+                    TextButton(onClick = { onSelect(source) }) {
+                        Text("عرض", color = Gold, fontSize = 10.sp)
+                    }
+                    TextButton(onClick = { onRemove(source) }) {
+                        Text("حذف", color = Color(0xFFFF9B91), fontSize = 10.sp)
                     }
                 }
-                if (index != urls.lastIndex) {
+                if (index != sources.lastIndex) {
                     Spacer(Modifier.fillMaxWidth().height(1.dp).background(Border))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedLocalFilesPanel(
+    title: String,
+    sources: List<String>,
+    items: List<CatalogEntry>,
+    onBrowse: (String) -> Unit
+) {
+    if (sources.isEmpty()) return
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("$title • ${sources.size}", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        sources.forEachIndexed { index, source ->
+            val count = items.count { it.source == source }
+            Card(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(13.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF202127))
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(source.removePrefix("ملف محلي • ").substringBeforeLast(" • "),
+                            color = Ivory, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("ملف محلي • $count عنصر • محفوظ على الجهاز",
+                            color = Muted, fontSize = 10.sp)
+                    }
+                    TextButton(onClick = { onBrowse(source) }) {
+                        Text("فتح القائمة", color = Gold, fontSize = 10.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedPlaylistsPanel(
+    title: String,
+    urls: List<String>,
+    onRemove: (String) -> Unit,
+    onBrowse: ((String) -> Unit)? = null
+) {
+    if (urls.isEmpty()) return
+    Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+        Text(title + " • " + urls.size, color = Gold,
+            fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        urls.forEachIndexed { index, url ->
+            var expanded by remember(url) { mutableStateOf(false) }
+            var revealPassword by remember(url) { mutableStateOf(false) }
+            val address = Uri.parse(url)
+            val username = address.getQueryParameter("username").orEmpty()
+            val password = address.getQueryParameter("password").orEmpty()
+            val baseAddress = address.buildUpon().clearQuery().fragment(null).build().toString()
+            val sourceType = if (address.path.orEmpty().contains("get.php", true) ||
+                (!username.isBlank() && !password.isBlank())) "Xtream Codes / get.php" else "M3U / M3U8"
+            Card(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF202127))
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(address.host.orEmpty().ifBlank { "مصدر محلي محفوظ" },
+                                color = Ivory, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("اشتراك ${index + 1} • $sourceType",
+                                color = Muted, fontSize = 10.sp, maxLines = 1)
+                        }
+                        if (onBrowse != null) {
+                            TextButton(onClick = { onBrowse(url) }) {
+                                Text("فتح", color = Gold, fontSize = 10.sp)
+                            }
+                        }
+                        TextButton(onClick = { expanded = !expanded }) {
+                            Text(if (expanded) "إخفاء" else "التفاصيل", color = Gold, fontSize = 10.sp)
+                        }
+                        TextButton(onClick = { onRemove(url) }) {
+                            Text("حذف", color = Color(0xFFFF9B91), fontSize = 10.sp)
+                        }
+                    }
+                    if (expanded) {
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF111A26)).padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text("نوع الاشتراك: $sourceType", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text("عنوان الخادم / المسار: $baseAddress", color = Ivory, fontSize = 10.sp)
+                            if (username.isNotBlank()) Text("اسم المستخدم: $username", color = Ivory, fontSize = 10.sp)
+                            if (password.isNotBlank()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("كلمة المرور: " + if (revealPassword) password else "••••••••",
+                                        color = Ivory, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = { revealPassword = !revealPassword }) {
+                                        Text(if (revealPassword) "إخفاء" else "إظهار", color = Gold, fontSize = 10.sp)
+                                    }
+                                }
+                            } else Text("بيانات المستخدم: لا توجد حقول username/password ضمن الرابط", color = Muted, fontSize = 10.sp)
+                            Text("بيانات الاشتراك محفوظة محلياً ومشفّرة على الجهاز.",
+                                color = Muted, fontSize = 10.sp)
+                            Text("تفاصيل الخطة وتاريخ الانتهاء وعدد العناصر تعتمد على المعلومات التي يوفرها مزوّد الخدمة.",
+                                color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
+                        }
+                    }
                 }
             }
         }

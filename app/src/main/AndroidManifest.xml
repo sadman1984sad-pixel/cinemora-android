@@ -2,9 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Required for legacy IPTV providers that expose HTTP-only M3U endpoints.
+         The app explicitly warns before saving an HTTP subscription. HTTPS is preferred. -->
     <application
+        android:usesCleartextTraffic="true"
         android:allowBackup="false"
-        android:label="CINEMORA 0.8.6"
+        android:label="CINEMORA 0.9.4"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity

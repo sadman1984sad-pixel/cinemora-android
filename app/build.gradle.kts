@@ -11,13 +11,13 @@ android {
         applicationId = "com.cinemora.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 26
-        versionName = "0.8.6"
+        versionCode = 34
+        versionName = "0.9.4"
     }
     buildTypes {
         getByName("debug") {
-            // Keep the established package ID so existing local library data stays in the same app sandbox.
-            applicationIdSuffix = ".preview068"
+            // Use a fresh standalone package identity so 0.9.0 installs alongside older previews without replacing them.
+            applicationIdSuffix = ".standalone090"
         }
     }
     dynamicFeatures += setOf(":speechpack")

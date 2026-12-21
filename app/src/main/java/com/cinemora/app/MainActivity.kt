@@ -11,6 +11,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Keep a dark branded window visible while the saved catalog restores asynchronously.
+        window.decorView.setBackgroundColor(android.graphics.Color.rgb(7, 11, 18))
         window.statusBarColor = android.graphics.Color.rgb(9, 10, 14)
         window.navigationBarColor = android.graphics.Color.rgb(9, 10, 14)
 
