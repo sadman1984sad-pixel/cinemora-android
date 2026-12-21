@@ -3525,6 +3525,8 @@ private fun SmartFilmDiscoveryScreen(
     var appliedQuery by rememberSaveable { mutableStateOf("") }
     var descriptionMode by rememberSaveable { mutableStateOf(false) }
     var onlyPlayable by rememberSaveable { mutableStateOf(false) }
+    var yearFrom by rememberSaveable { mutableStateOf("1888") }
+    var yearTo by rememberSaveable { mutableStateOf("2026") }
     var deepResults by remember { mutableStateOf(emptyList<DeepScoutResult>()) }
     var deepLoading by remember { mutableStateOf(false) }
     var deepMessage by remember { mutableStateOf<String?>(null) }
@@ -3547,11 +3549,17 @@ private fun SmartFilmDiscoveryScreen(
                 entry to searchableText
             }.toList()
     }
-    val results = remember(indexedItems, normalized, onlyPlayable, playbackStatuses) {
+    val results = remember(indexedItems, normalized, onlyPlayable, playbackStatuses, yearFrom, yearTo) {
         indexedItems.asSequence()
             .filter { (_, text) -> normalized.isBlank() || text.contains(normalized) }
             .map { it.first }
             .filter { !onlyPlayable || playbackStatuses[catalogKey(it)] == "working" }
+            .filter {
+                val year = it.year?.toIntOrNull()
+                val from = yearFrom.toIntOrNull() ?: 1888
+                val to = yearTo.toIntOrNull() ?: 2026
+                year == null || (from <= to && year in from..to)
+            }
             .distinctBy { catalogKey(it) }
             .take(100)
             .toList()
@@ -3559,6 +3567,12 @@ private fun SmartFilmDiscoveryScreen(
 
     fun launchDeepSearch(term: String) {
         if (term.length < 2 || deepLoading) return
+        val from = yearFrom.toIntOrNull()
+        val to = yearTo.toIntOrNull()
+        if (from == null || to == null || from !in 1888..2100 || to !in 1888..2100 || from > to) {
+            deepMessage = "أدخل نطاق سنوات صحيحاً من 1888 إلى 2100، على أن تكون سنة البداية قبل النهاية."
+            return
+        }
         deepLoading = true
         deepMessage = "يجري البحث بالتوازي في الأرشيفات المفتوحة ومنصات الفيديو والمكتبات الرسمية…"
         scope.launch {
@@ -3599,6 +3613,10 @@ private fun SmartFilmDiscoveryScreen(
                         val web = webJob.await()
                         val combined = (archive + commons + peerTube + knowledge + web)
                             .distinctBy { it.pageUrl }
+                            .filter { result ->
+                                val year = result.year?.toIntOrNull()
+                                year == null || year in from..to
+                            }
                             .take(120)
                         Pair(combined, listOf(archive.size, commons.size, peerTube.size, knowledge.size, web.size))
                     }
@@ -3654,7 +3672,7 @@ private fun SmartFilmDiscoveryScreen(
                     }
                 }
                 Text(
-                    "ابحث في فهارس الأفلام وصفحات الويب العامة، بما فيها صفحات MediaFire وTeraBox وGoogle Drive وMEGA وDropbox.",
+                    "بحث متعدد الفهارس في الأرشيفات المفتوحة ومنصات الفيديو ومكتبات القنوات الرسمية، مع إظهار حالة الترخيص ومدة الفيديو عند توفر البيانات.",
                     color = Muted, fontSize = 11.sp, lineHeight = 17.sp
                 )
                 OutlinedTextField(
@@ -3673,6 +3691,31 @@ private fun SmartFilmDiscoveryScreen(
                     ),
                     shape = RoundedCornerShape(13.dp)
                 )
+                Text("نطاق سنوات الإنتاج • من 1888 إلى 2100", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = yearFrom, onValueChange = { yearFrom = it.filter(Char::isDigit).take(4) },
+                        modifier = Modifier.weight(1f), singleLine = true, label = { Text("من سنة") }
+                    )
+                    OutlinedTextField(
+                        value = yearTo, onValueChange = { yearTo = it.filter(Char::isDigit).take(4) },
+                        modifier = Modifier.weight(1f), singleLine = true, label = { Text("إلى سنة") }
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "1888" to "1929", "1930" to "1949", "1950" to "1969", "1970" to "1989",
+                        "1990" to "1999", "2000" to "2009", "2010" to "2019", "2020" to "2026"
+                    ).forEach { range ->
+                        OutlinedButton(
+                            onClick = { yearFrom = range.first; yearTo = range.second },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) { Text(range.first + "–" + range.second, fontSize = 9.sp) }
+                    }
+                }
                 Button(
                     onClick = { launchDeepSearch(query.trim()) },
                     enabled = query.trim().length >= 2 && !deepLoading,
