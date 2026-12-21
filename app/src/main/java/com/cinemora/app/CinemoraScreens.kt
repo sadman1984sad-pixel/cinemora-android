@@ -2802,6 +2802,91 @@ fun CinemoraRoot() {
     val addChannelPlaylist: (String) -> Boolean = { raw ->
         addChannelPlaylists(listOf(raw)) > 0
     }
+
+    // Refresh personal IPTV subscriptions only; never call movie catalog providers here.
+    val refreshChannelPlaylists: () -> Unit = {
+        scope.launch {
+            if (channelRefreshing) return@launch
+            channelRefreshing = true
+            channelRefreshMessage = null
+            try {
+                val m3uSources = channelPlaylistUrls.distinct().map { url ->
+                    PlaylistSource(channelPlaylistSourceName(url), url, "قناة")
+                }
+                val m3uResults = withContext(Dispatchers.IO) {
+                    coroutineScope {
+                        m3uSources.map { source ->
+                            async { source.name to fetchPlaylistEntries(source) }
+                        }.awaitAll()
+                    }
+                }
+                val magSnapshot = stalkerPortals
+                val magResults = withContext(Dispatchers.IO) {
+                    coroutineScope {
+                        magSnapshot.map { portal ->
+                            async { portal to runCatching { fetchStalkerPortalChannels(portal) } }
+                        }.awaitAll()
+                    }
+                }
+
+                val successfulM3u = m3uResults.filter { it.second.isSuccess }
+                val failedM3u = m3uResults.filterNot { it.second.isSuccess }
+                val successfulMag = magResults.filter { it.second.isSuccess }
+                val failedMag = magResults.filterNot { it.second.isSuccess }
+
+                val cachedChannels = if (channelCatalog.isNotEmpty()) channelCatalog else
+                    withContext(Dispatchers.IO) {
+                        readCatalogCache(context)?.channels.orEmpty()
+                    }
+                val refreshedNames = successfulM3u.map { it.first }.toSet() +
+                    successfulMag.flatMap { pair ->
+                        pair.second.getOrDefault(emptyList()).map { it.source }
+                    }
+                val preserved = cachedChannels.filterNot { it.source in refreshedNames }
+                val freshM3u = successfulM3u.flatMap { it.second.getOrDefault(emptyList()) }
+                val freshMag = successfulMag.flatMap { it.second.getOrDefault(emptyList()) }
+                val updated = mergeChannelEntries(preserved, freshM3u, freshMag)
+                    .filterNot { deletionKey(it) in deletedCatalogKeys }
+                channelCatalog = updated
+
+                successfulMag.forEach { pair ->
+                    updateStalkerPortalStatus(pair.first.id, "تم الاتصال", pair.second.getOrDefault(emptyList()).size)
+                }
+                failedMag.forEach { pair ->
+                    updateStalkerPortalStatus(pair.first.id, "تعذر الاتصال", null)
+                }
+
+                val moviesSnapshot = catalog
+                val privateSnapshot = adultCatalog
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching {
+                        saveCatalogCache(context, moviesSnapshot, updated, privateSnapshot)
+                    }.isSuccess
+                }
+                val updatedCount = successfulM3u.size + successfulMag.size
+                val failedCount = failedM3u.size + failedMag.size
+                channelRefreshMessage = when {
+                    !saved -> "تم فحص الاشتراكات، لكن تعذر حفظ القنوات محلياً."
+                    updatedCount == 0 && failedCount == 0 ->
+                        "لا توجد اشتراكات IPTV شخصية محفوظة للتحديث."
+                    updatedCount == 0 ->
+                        "تعذر الاتصال بالاشتراكات المحفوظة؛ بقيت القنوات السابقة كما هي."
+                    failedCount > 0 ->
+                        "تم تحديث " + updatedCount + " اشتراكاً، وتعذر الاتصال بـ " + failedCount +
+                            "؛ احتُفظ ببياناتها السابقة."
+                    else ->
+                        "تم تحديث " + updatedCount + " اشتراكاً وحفظ " +
+                            (freshM3u.size + freshMag.size) + " قناة."
+                }
+            } catch (error: Exception) {
+                channelRefreshMessage = "تعذر تحديث اشتراكات IPTV: " +
+                    (error.message ?: "خطأ غير معروف") + "؛ بقيت القنوات المحفوظة كما هي."
+            } finally {
+                channelRefreshing = false
+            }
+        }
+    }
+
     val addAdultPlaylist: (String) -> Boolean = { raw ->
         val value = raw.trim()
         if (!isValidPlaylistUrl(value) || adultPlaylistUrls.contains(value)) {
