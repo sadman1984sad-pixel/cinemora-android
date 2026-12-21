@@ -10,7 +10,6 @@ import android.provider.OpenableColumns
 import android.os.Handler
 import android.os.Looper
 import android.view.LayoutInflater
-import android.view.MotionEvent
 import android.webkit.JavascriptInterface
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -22,7 +21,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.awaitFirstDown
+import androidx.compose.ui.input.pointer.waitForUpOrCancellation
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -1303,21 +1305,22 @@ fun CinemoraPlayerScreen(
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         if (expandedVideo) {
-            Box(
-                Modifier.fillMaxSize().background(Color.Black)
-                    .pointerInteropFilter { event ->
-                        if (isChannelPlayback && event.actionMasked == MotionEvent.ACTION_UP) {
-                            channelQueueVisible = !channelQueueVisible
-                        }
-                        false
-                    }
-            ) {
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
                 CinemoraPlaybackSurface(
                     player = player,
                     youtubeVideoId = youtubeVideoId,
                     providerPageUrl = providerPageUrl,
                     retryToken = retryToken,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().pointerInput(isChannelPlayback) {
+                        if (isChannelPlayback) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                if (waitForUpOrCancellation() != null) {
+                                    channelQueueVisible = !channelQueueVisible
+                                }
+                            }
+                        }
+                    },
                     onYouTubePlaying = {
                         hasRenderedFirstFrame = true
                         isBuffering = false
@@ -1571,7 +1574,17 @@ fun CinemoraPlayerScreen(
                         youtubeVideoId = youtubeVideoId,
                         providerPageUrl = providerPageUrl,
                         retryToken = retryToken,
-                        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                            .pointerInput(isChannelPlayback) {
+                                if (isChannelPlayback) {
+                                    awaitEachGesture {
+                                        awaitFirstDown(requireUnconsumed = false)
+                                        if (waitForUpOrCancellation() != null) {
+                                            channelQueueVisible = !channelQueueVisible
+                                        }
+                                    }
+                                }
+                            },
                         onYouTubePlaying = {
                             hasRenderedFirstFrame = true
                             isBuffering = false
