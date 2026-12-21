@@ -4077,14 +4077,16 @@ private fun deepScoutJson(url: String): org.json.JSONObject {
     }
 }
 
-private fun searchInternetArchiveFilms(rawQuery: String): List<DeepScoutResult> {
+private suspend fun searchInternetArchiveFilms(rawQuery: String): List<DeepScoutResult> = coroutineScope {
     val clean = rawQuery.trim()
         .replace(Regex("""[^\p{L}\p{N}\s'-]"""), " ")
         .replace(Regex("""\s+"""), " ")
         .take(100)
-    if (clean.length < 2) return emptyList()
+    if (clean.length < 2) return@coroutineScope emptyList()
+
     val safeQuery = clean.replace("\\", " ").replace("\"", " ")
-    val descriptionKeywords = clean.split(Regex("""\s+"""))
+    val tokens = clean.split(Regex("""\s+"""))
+    val descriptionKeywords = tokens
         .filter { token ->
             token.length >= 3 && token.lowercase(Locale.ROOT) !in setOf(
                 "the", "and", "with", "from", "that", "this", "about", "film", "movie",
@@ -4092,10 +4094,10 @@ private fun searchInternetArchiveFilms(rawQuery: String): List<DeepScoutResult> 
                 "كانت", "كان", "حيث", "الذي", "التي"
             )
         }
-        .take(6)
+        .take(8)
         .joinToString(" ")
         .replace("\\", " ").replace("\"", " ")
-    val query = if (descriptionKeywords.isNotBlank() && clean.split(Regex("""\\s+""")).size >= 5) {
+    val query = if (descriptionKeywords.isNotBlank() && tokens.size >= 5) {
         """mediatype:movies AND (title:"$safeQuery" OR description:"$safeQuery" OR description:"$descriptionKeywords")"""
     } else {
         """mediatype:movies AND (title:"$safeQuery" OR description:"$safeQuery")"""
@@ -4103,82 +4105,96 @@ private fun searchInternetArchiveFilms(rawQuery: String): List<DeepScoutResult> 
     val fields = listOf("identifier", "title", "year", "creator", "licenseurl", "description")
         .joinToString("&") { "fl[]=" + java.net.URLEncoder.encode(it, "UTF-8") }
     val searchUrl = "https://archive.org/advancedsearch.php?q=" +
-        java.net.URLEncoder.encode(query, "UTF-8") + "&" + fields + "&rows=30&page=1&output=json"
+        java.net.URLEncoder.encode(query, "UTF-8") + "&" + fields + "&rows=40&page=1&output=json"
     val docs = deepScoutJson(searchUrl).optJSONObject("response")
-        ?.optJSONArray("docs") ?: return emptyList()
-    val results = mutableListOf<DeepScoutResult>()
-    for (index in 0 until minOf(docs.length(), 24)) {
-        val doc = docs.optJSONObject(index) ?: continue
-        val identifier = doc.optString("identifier").trim()
-        val title = doc.optString("title").trim()
-        if (identifier.isBlank() || title.isBlank()) continue
-        val metadataUrl = "https://archive.org/metadata/" +
-            java.net.URLEncoder.encode(identifier, "UTF-8")
-        val metadata = runCatching { deepScoutJson(metadataUrl) }.getOrNull()
-        val meta = metadata?.optJSONObject("metadata")
-        val licenseUrl = meta?.optString("licenseurl").orEmpty()
-            .ifBlank { doc.optString("licenseurl") }
-        if (!isAllowedArchiveLicense(licenseUrl)) continue
+        ?.optJSONArray("docs") ?: return@coroutineScope emptyList()
 
-        val files = metadata?.optJSONArray("files")
-        val videoFile = (0 until (files?.length() ?: 0))
-            .mapNotNull { files?.optJSONObject(it) }
-            .filter { file ->
-                val name = file.optString("name").lowercase(Locale.ROOT)
-                val ext = name.substringAfterLast('.', "")
-                ext in setOf("mp4", "m4v", "webm", "ogv") &&
-                    !name.contains("sample") && !name.contains("preview") &&
-                    !name.contains("trailer") && !name.contains("thumb") &&
-                    !name.contains("/")
+    val gate = kotlinx.coroutines.sync.Semaphore(6)
+    (0 until minOf(docs.length(), 32)).mapNotNull { index -> docs.optJSONObject(index) }.map { doc ->
+        async(Dispatchers.IO) {
+            gate.acquire()
+            try {
+                val identifier = doc.optString("identifier").trim()
+                val title = doc.optString("title").trim()
+                if (identifier.isBlank() || title.isBlank()) return@async null
+
+                val metadataUrl = "https://archive.org/metadata/" +
+                    java.net.URLEncoder.encode(identifier, "UTF-8")
+                val metadata = runCatching { deepScoutJson(metadataUrl) }.getOrNull()
+                val meta = metadata?.optJSONObject("metadata")
+                val licenseUrl = meta?.optString("licenseurl").orEmpty()
+                    .ifBlank { doc.optString("licenseurl") }
+                if (!isAllowedArchiveLicense(licenseUrl)) return@async null
+
+                val files = metadata?.optJSONArray("files")
+                val videoFile = (0 until (files?.length() ?: 0))
+                    .mapNotNull { files?.optJSONObject(it) }
+                    .filter { file ->
+                        val name = file.optString("name").lowercase(Locale.ROOT)
+                        val ext = name.substringAfterLast('.', "")
+                        ext in setOf("mp4", "m4v", "webm", "ogv") &&
+                            !name.contains("sample") && !name.contains("preview") &&
+                            !name.contains("trailer") && !name.contains("thumb") &&
+                            !name.contains("/")
+                    }
+                    .sortedWith(compareByDescending<org.json.JSONObject> {
+                        it.optString("format").contains("mpeg4", true) ||
+                            it.optString("format").contains("h.264", true)
+                    }.thenByDescending { it.optString("name").endsWith(".mp4", true) })
+                    .firstOrNull()
+                val streamUrl = videoFile?.optString("name")?.takeIf { it.isNotBlank() }?.let { name ->
+                    Uri.parse("https://archive.org/download")
+                        .buildUpon().appendPath(identifier).appendPath(name).build().toString()
+                }
+                val pageUrl = "https://archive.org/details/" + identifier
+                val licenseLabel = when {
+                    licenseUrl.contains("publicdomain", true) -> "ملكية عامة"
+                    licenseUrl.contains("by-sa", true) -> "Creative Commons BY-SA"
+                    licenseUrl.contains("by-nc", true) -> "Creative Commons BY-NC"
+                    else -> "Creative Commons"
+                }
+                val creator = when (val value = doc.opt("creator")) {
+                    is org.json.JSONArray -> (0 until value.length()).joinToString(", ") { value.optString(it) }
+                    null -> ""
+                    else -> value.toString()
+                }
+                val year = doc.optString("year").takeIf { it.matches(Regex("""\d{4}""")) }
+                val entry = streamUrl?.let {
+                    CatalogEntry(
+                        title = title,
+                        category = "أرشيف سينمائي مفتوح",
+                        contentType = "فيلم",
+                        language = null,
+                        year = year,
+                        logoUrl = null,
+                        streamUrls = listOf(it, pageUrl),
+                        source = "Internet Archive • " + licenseLabel,
+                        license = licenseUrl,
+                        author = creator.takeIf { it.isNotBlank() }
+                    )
+                }
+                DeepScoutResult(
+                    title = title,
+                    description = listOfNotNull(
+                        year,
+                        creator.takeIf { it.isNotBlank() },
+                        licenseLabel,
+                        if (streamUrl == null) "صفحة أرشيف مفتوحة؛ ملف الفيديو المباشر غير متاح في بيانات الفهرسة" else "ملف فيديو مباشر موجود في بيانات الأرشيف"
+                    ).joinToString(" • "),
+                    year = year,
+                    source = "Internet Archive",
+                    pageUrl = pageUrl,
+                    playableEntry = entry,
+                    licenseUrl = licenseUrl
+                )
+            } catch (_: Exception) {
+                null
+            } finally {
+                gate.release()
             }
-            .sortedWith(compareByDescending<org.json.JSONObject> {
-                it.optString("format").contains("mpeg4", true) ||
-                    it.optString("format").contains("h.264", true)
-            }.thenByDescending { it.optString("name").endsWith(".mp4", true) })
-            .firstOrNull()
-        val streamUrl = videoFile?.optString("name")?.takeIf { it.isNotBlank() }?.let { name ->
-            Uri.parse("https://archive.org/download")
-                .buildUpon().appendPath(identifier).appendPath(name).build().toString()
         }
-        val pageUrl = "https://archive.org/details/" + identifier
-        val licenseLabel = when {
-            licenseUrl.contains("publicdomain", true) -> "ملكية عامة"
-            licenseUrl.contains("by-sa", true) -> "Creative Commons BY-SA"
-            licenseUrl.contains("by-nc", true) -> "Creative Commons BY-NC"
-            else -> "Creative Commons"
-        }
-        val creator = when (val value = doc.opt("creator")) {
-            is org.json.JSONArray -> (0 until value.length()).joinToString(", ") { value.optString(it) }
-            null -> ""
-            else -> value.toString()
-        }
-        val year = doc.optString("year").takeIf { it.matches(Regex("""\d{4}""")) }
-        val entry = CatalogEntry(
-            title = title,
-            category = "أرشيف سينمائي مفتوح",
-            contentType = "فيلم",
-            language = null,
-            year = year,
-            logoUrl = null,
-            streamUrls = listOfNotNull(streamUrl, pageUrl),
-            source = "Internet Archive • $licenseLabel",
-            license = licenseUrl,
-            author = creator.takeIf { it.isNotBlank() }
-        )
-        results += DeepScoutResult(
-            title = title,
-            description = listOfNotNull(year, creator.takeIf { it.isNotBlank() }, licenseLabel)
-                .joinToString(" • ").ifBlank { "سجل من الأرشيف المفتوح" },
-            year = year,
-            source = "Internet Archive",
-            pageUrl = pageUrl,
-            playableEntry = entry,
-            licenseUrl = licenseUrl
-        )
-    }
-    return results.distinctBy { it.pageUrl }
+    }.awaitAll().filterNotNull().distinctBy { it.pageUrl }.take(32)
 }
-
 
 /** Public search-index landing pages only; never bypass provider access controls. */
 private fun searchPublicWebPages(rawQuery: String): List<DeepScoutResult> {
