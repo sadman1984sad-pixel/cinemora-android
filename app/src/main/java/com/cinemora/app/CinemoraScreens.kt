@@ -3150,6 +3150,11 @@ fun CinemoraRoot() {
             requestHeaders = selectedRequestHeaders,
             channelPosition = selectedChannelIndex.takeIf { selectedChannelQueue.isNotEmpty() },
             channelCount = selectedChannelQueue.size,
+            channelTitles = selectedChannelQueue.map { it.title },
+            selectedChannelIndex = selectedChannelIndex,
+            onSelectChannel = { index ->
+                selectedChannelQueue.getOrNull(index)?.let(playCatalogEntry)
+            },
             onChannelStep = { step ->
                 selectedChannelQueue.getOrNull(selectedChannelIndex + step)?.let(playCatalogEntry)
             },
