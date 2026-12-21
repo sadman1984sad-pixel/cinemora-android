@@ -349,7 +349,7 @@ private fun fetchAdultSourceBatch(
     val yearQuery = if (productionYearTo - productionYearFrom <= 30) {
         (productionYearFrom..productionYearTo).joinToString(" OR ") { "\"$it\"" }
     } else {
-        "\"$productionYearFrom\".."\"$productionYearTo\""
+        "\"$productionYearFrom..$productionYearTo\""
     }
     val query = "\"" + term + "\" (" + siteQuery + ") (" + yearQuery + ")"
     val encoded = URLEncoder.encode(query, "UTF-8")
