@@ -4323,13 +4323,22 @@ private fun searchPublicWebPages(rawQuery: String): List<DeepScoutResult> {
                     if (title.isBlank()) return@mapNotNull null
                     val year = Regex("""(?<!\d)(18[89]\d|19\d{2}|20\d{2}|2100)(?!\d)""")
                         .find(title + " " + uri.path.orEmpty())?.value
+                    val hrefPosition = html.indexOf(rawHref).takeIf { it >= 0 } ?: 0
+                    val nearbyText = html.substring(
+                        (hrefPosition - 700).coerceAtLeast(0),
+                        (hrefPosition + rawHref.length + 1100).coerceAtMost(html.length)
+                    )
+                    val durationSeconds = parseDiscoveryDuration(
+                        android.text.Html.fromHtml(nearbyText, android.text.Html.FROM_HTML_MODE_COMPACT).toString()
+                    )
                     DeepScoutResult(
                         title = title,
                         description = "اكتشاف من فهرس ويب عام. لم يتم التحقق من تشغيل الفيديو أو إتاحته في منطقتك.",
                         year = year,
                         source = sourceName(host),
                         pageUrl = uri.toString(),
-                        playableEntry = null
+                        playableEntry = null,
+                        durationSeconds = durationSeconds
                     )
                 }.distinctBy { it.pageUrl }.take(30)
             } catch (_: Exception) {
