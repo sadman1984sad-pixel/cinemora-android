@@ -53,7 +53,8 @@ private data class AdultSearchHit(
     val title: String,
     val url: String,
     val source: AdultSourceSpec,
-    val productionYear: Int? = null
+    val productionYear: Int? = null,
+    val durationSeconds: Long? = null
 )
 
 /*
@@ -259,6 +260,11 @@ internal fun AdultSourceScoutPanel(query: String) {
                                             hit.productionYear?.let { "سنة الإنتاج: $it" } ?: "سنة الإنتاج: غير مؤكدة — يلزم التحقق",
                                             color = Color(0xFFC9B5BB), fontSize = 9.sp
                                         )
+                                        Text(
+                                            hit.durationSeconds?.let { "مدة الفيديو: ${formatVideoDuration(it)}" }
+                                                ?: "مدة الفيديو: غير متاحة في نتيجة الفهرسة",
+                                            color = Color(0xFFC9B5BB), fontSize = 9.sp
+                                        )
                                         Text(hit.source.access, color = Color(0xFFC9B5BB), fontSize = 9.sp)
                                         OutlinedButton(
                                             onClick = { pendingOpen = hit },
@@ -409,7 +415,15 @@ private fun fetchAdultSourceBatch(
                     val productionYear = Regex("""(?<!\d)(18[89]\d|19\d{2}|20\d{2}|2100)(?!\d)""")
                         .find(yearText)?.value?.toIntOrNull()
                     if (productionYear != null && productionYear !in productionYearFrom..productionYearTo) return@mapNotNull null
-                    AdultSearchHit(title, uri.toString(), source, productionYear)
+                    // Search engines often expose duration in the result snippet or structured text near the link.
+                    // Keep it nullable rather than guessing when the index provides no reliable duration.
+                    val hrefIndex = html.indexOf(rawHref).takeIf { it >= 0 } ?: 0
+                    val nearbyText = html.substring(
+                        (hrefIndex - 900).coerceAtLeast(0),
+                        (hrefIndex + rawHref.length + 1400).coerceAtMost(html.length)
+                    )
+                    val durationSeconds = parseVideoDuration(decodeHtml(nearbyText))
+                    AdultSearchHit(title, uri.toString(), source, productionYear, durationSeconds)
                 }.distinctBy { it.url }.toList()
             } finally { connection.disconnect() }
         }
@@ -417,6 +431,42 @@ private fun fetchAdultSourceBatch(
         if (results.isNotEmpty()) return results
     }
     return emptyList()
+}
+
+
+/** Parses common indexed video-duration formats; returns null when no duration is present. */
+private fun parseVideoDuration(raw: String): Long? {
+    val text = raw.replace(Regex("""\\s+"""), " ")
+    val clock = Regex("""(?<!\\d)(\\d{1,2}):(\\d{2})(?::(\\d{2}))?(?!\\d)""")
+        .find(text)
+    if (clock != null) {
+        val a = clock.groupValues[1].toLongOrNull() ?: return null
+        val b = clock.groupValues[2].toLongOrNull() ?: return null
+        val c = clock.groupValues[3].toLongOrNull()
+        return if (c != null) a * 3600 + b * 60 + c else a * 60 + b
+    }
+
+    val hours = Regex("""(\\d+)\\s*(?:h|hr|hrs|hour|hours|ساعة|ساعات)""", RegexOption.IGNORE_CASE)
+        .find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+    val minutes = Regex("""(\\d+)\\s*(?:m|min|mins|minute|minutes|دقيقة|دقائق)""", RegexOption.IGNORE_CASE)
+        .find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+    val seconds = Regex("""(\\d+)\\s*(?:s|sec|secs|second|seconds|ثانية|ثواني)""", RegexOption.IGNORE_CASE)
+        .find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+    val total = hours * 3600 + minutes * 60 + seconds
+    return total.takeIf { it > 0 }
+}
+
+private fun formatVideoDuration(totalSeconds: Long): String {
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return when {
+        hours > 0 && seconds > 0 -> "${hours}س ${minutes}د ${seconds}ث"
+        hours > 0 -> "${hours}س ${minutes}د"
+        minutes > 0 && seconds > 0 -> "${minutes}د ${seconds}ث"
+        minutes > 0 -> "${minutes} دقيقة"
+        else -> "${seconds} ثانية"
+    }
 }
 
 private fun isSpecificAdultContentUrl(rawUrl: String): Boolean {
