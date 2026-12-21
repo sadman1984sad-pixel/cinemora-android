@@ -5259,25 +5259,47 @@ private fun CatalogSection(
                 }
             }
         }
-        Button(
-            onClick = onLoad,
-            enabled = !isLoading,
-            modifier = Modifier.fillMaxWidth().height(50.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
-        ) {
+        if (selectedShelf == "القنوات") {
+            Button(
+                onClick = onRefreshChannelPlaylists,
+                enabled = !channelRefreshing,
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
+            ) {
+                Text(if (channelRefreshing) "جارٍ تحديث قوائم IPTV…" else "تحديث اشتراكات القنوات")
+            }
             Text(
-                if (isLoading) "جارٍ تحديث المصادر…" 
-                else if (items.isEmpty()) "تحميل مكتبة سينيمورا"
-                else "تحديث المكتبة والمصادر"
+                "يُحدّث هذا الزر اشتراكات M3U وMAG الشخصية فقط، ولا يشغّل تحديث مكتبة الأفلام أو مصادرها العامة.",
+                color = Muted, fontSize = 10.sp, lineHeight = 15.sp
             )
-        }
-        Text(
-            "تُحفظ المكتبة على هذا الجهاز وتظهر فور فتح التطبيق. يمكنك تحديثها يدوياً متى شئت، ويعمل التحديث التلقائي كل 24 ساعة عند توفر الإنترنت.",
-            color = Muted, fontSize = 10.sp, lineHeight = 15.sp
-        )
-        if (error != null) {
-            Text(error, color = Color(0xFFFFB0A8), fontSize = 12.sp, lineHeight = 18.sp)
+            if (channelRefreshMessage != null) {
+                Text(channelRefreshMessage, color = Color(0xFFFFB0A8), fontSize = 12.sp, lineHeight = 18.sp)
+            }
+        } else if (selectedShelf != "إدارة M3U") {
+            Button(
+                onClick = onLoad,
+                enabled = !isLoading,
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
+            ) {
+                Text(
+                    if (isLoading) "جارٍ تحديث المصادر…"
+                    else if (items.isEmpty()) "تحميل مكتبة سينيمورا"
+                    else "تحديث المكتبة والمصادر"
+                )
+            }
+            Text(
+                "تُحفظ المكتبة على هذا الجهاز وتظهر فور فتح التطبيق. يمكنك تحديثها يدوياً متى شئت، ويعمل التحديث التلقائي كل 24 ساعة عند توفر الإنترنت.",
+                color = Muted, fontSize = 10.sp, lineHeight = 15.sp
+            )
+            if (libraryRefreshWarning != null) {
+                Text(libraryRefreshWarning, color = Color(0xFFFFB0A8), fontSize = 12.sp, lineHeight = 18.sp)
+            }
+            if (error != null) {
+                Text(error, color = Color(0xFFFFB0A8), fontSize = 12.sp, lineHeight = 18.sp)
+            }
         }
         if (isResolving) {
             Text("جارٍ تجهيز روابط التشغيل داخل المشغّل…", color = Gold, fontSize = 12.sp)
