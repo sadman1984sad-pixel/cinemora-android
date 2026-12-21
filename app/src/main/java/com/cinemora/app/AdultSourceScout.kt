@@ -21,6 +21,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -258,7 +259,7 @@ internal fun AdultSourceScoutPanel(query: String) {
                                 status = "يجري البحث عن أعمال سنة إنتاجها بين $from و$to…"
                                 scope.launch {
                                     try {
-                                        results = withTimeout(35000L) {
+                                        results = withTimeout(40000L) {
                                             searchAdultSourcePages(searchText.trim(), from, to, sourceCatalogue)
                                         }
                                         status = if (results.isEmpty()) {
@@ -381,10 +382,15 @@ private suspend fun searchAdultSourcePages(
         .take(90)
     if (clean.length < 2) return@coroutineScope emptyList()
 
-    val searchable = catalogue.filter { !it.domain.isNullOrBlank() && it.category != "mature" }
+    val searchable = catalogue.filter { !it.domain.isNullOrBlank() }
     val batches = searchable.chunked(50)
+    val requestGate = kotlinx.coroutines.sync.Semaphore(6)
     batches.map { batch ->
-        async(Dispatchers.IO) { fetchAdultSourceBatch(clean, batch, productionYearFrom, productionYearTo) }
+        async(Dispatchers.IO) {
+            requestGate.acquire()
+            try { fetchAdultSourceBatch(clean, batch, productionYearFrom, productionYearTo) }
+            finally { requestGate.release() }
+        }
     }.awaitAll().flatten()
         .filter { it.productionYear == null || it.productionYear in productionYearFrom..productionYearTo }
         .distinctBy { it.url }
@@ -399,12 +405,9 @@ private fun fetchAdultSourceBatch(
     productionYearTo: Int
 ): List<AdultSearchHit> {
     val siteQuery = sources.joinToString(" OR ") { "site:" + it.domain }
-    val yearQuery = if (productionYearTo - productionYearFrom <= 30) {
-        (productionYearFrom..productionYearTo).joinToString(" OR ") { "\"$it\"" }
-    } else {
-        "\"$productionYearFrom..$productionYearTo\""
-    }
-    val query = "\"" + term + "\" (" + siteQuery + ") (" + yearQuery + ")"
+    // Broad search first: quoted year ranges tend to suppress indexed results.
+    // Reliable years are filtered after parsing; unknown years stay visible.
+    val query = "\"" + term + "\" (" + siteQuery + ")"
     val encoded = URLEncoder.encode(query, "UTF-8")
     val endpoints = listOf(
         "https://html.duckduckgo.com/html/?q=" + encoded,
