@@ -5242,13 +5242,9 @@ private fun CatalogSection(
         "المفضلة" -> favoriteEntries
         "القائمة الجديدة" -> newItems.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) }
         "الأفلام" -> items.filter {
-            it.contentType == "فيلم" && !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) &&
-                (selectedCustomPlaylistSource == "الكل" || it.source == selectedCustomPlaylistSource)
+            it.contentType == "فيلم" && !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
         }
-        "المسلسلات" -> items.filter {
-            it.contentType == "مسلسل" &&
-                (selectedCustomPlaylistSource == "الكل" || it.source == selectedCustomPlaylistSource)
-        }
+        "المسلسلات" -> items.filter { it.contentType == "مسلسل" }
         "القنوات" -> if (selectedChannelSource == "الكل") channels
             else channels.filter { it.source == selectedChannelSource }
         "القسم الخاص" -> if (privateShelfUnlocked) privateItems else emptyList()
@@ -5607,58 +5603,6 @@ private fun CatalogSection(
             Text("جارٍ تجهيز روابط التشغيل داخل المشغّل…", color = Gold, fontSize = 12.sp)
         }
 
-        if (selectedShelf == "الأفلام" || selectedShelf == "المسلسلات") {
-            if (customPlaylistSourceOptions.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("مكتبات M3U المستقلة", color = Gold,
-                        fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        FilterChip(
-                            selected = selectedCustomPlaylistSource == "الكل",
-                            onClick = { selectedCustomPlaylistSource = "الكل"; page = 0 },
-                            label = { Text("الكل", maxLines = 1) }
-                        )
-                        customPlaylistSourceOptions.forEach { source ->
-                            val count = items.count {
-                                it.source == source &&
-                                    (selectedShelf != "الأفلام" || it.contentType == "فيلم") &&
-                                    (selectedShelf != "المسلسلات" || it.contentType == "مسلسل")
-                            }
-                            FilterChip(
-                                selected = selectedCustomPlaylistSource == source,
-                                onClick = { selectedCustomPlaylistSource = source; page = 0 },
-                                label = { Text("$source ($count)", maxLines = 1) }
-                            )
-                        }
-                    }
-                    if (selectedCustomPlaylistSource != "الكل") {
-                        val selectedUrl = customPlaylistUrls.firstOrNull {
-                            customPlaylistSourceName(it) == selectedCustomPlaylistSource
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "عناصر هذه القائمة: " + items.count { it.source == selectedCustomPlaylistSource },
-                                color = Muted, fontSize = 10.sp, modifier = Modifier.weight(1f)
-                            )
-                            if (selectedUrl != null) {
-                                TextButton(onClick = {
-                                    onRemovePlaylist(selectedUrl)
-                                    selectedCustomPlaylistSource = "الكل"
-                                    page = 0
-                                }) {
-                                    Text("حذف هذه القائمة", color = Color(0xFFFF9B91), fontSize = 11.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         if (selectedShelf == "إدارة M3U") {
             Card(
                 Modifier.fillMaxWidth(),
@@ -5707,6 +5651,30 @@ private fun CatalogSection(
                         "قوائم M3U للأفلام والمسلسلات: $customPlaylistCount • الملفات المحلية: ${localMovieFiles.size}",
                         color = Muted, fontSize = 10.sp, lineHeight = 16.sp
                     )
+                    if (customPlaylistSourceOptions.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text("تصفية حسب قائمة M3U", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FilterChip(
+                                    selected = selectedCustomPlaylistSource == "الكل",
+                                    onClick = { selectedCustomPlaylistSource = "الكل"; page = 0 },
+                                    label = { Text("كل القوائم", maxLines = 1) }
+                                )
+                                customPlaylistSourceOptions.forEach { source ->
+                                    val count = m3uItems.count { it.source == source }
+                                    FilterChip(
+                                        selected = selectedCustomPlaylistSource == source,
+                                        onClick = { selectedCustomPlaylistSource = source; page = 0 },
+                                        label = { Text("$source ($count)", maxLines = 1) }
+                                    )
+                                }
+                            }
+                        }
+                    }
                     SavedLocalFilesPanel(
                         title = "ملفات M3U المستوردة من الهاتف • أفلام",
                         sources = localMovieFiles,
