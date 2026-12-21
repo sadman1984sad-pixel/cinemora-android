@@ -5,7 +5,7 @@
 The app consumes the public metadata-only JSON feed at:
 - https://adultwebcensus.com/data/sites.json
 
-The publisher's current download page describes this as **884 profiled sites**. Its overview separately reports **1,703 sites in the expanding census**, but only 884 are currently included in the published site-census JSON. CINEMORA must not present the 1,703 figure as imported records.
+The publisher's current download page describes this as **884 profiled sites**. Its overview separately reports **1,698 sites in the expanding census**, but only 884 are currently included in the published site-census JSON. CINEMORA must not present the 1,703 figure as imported records.
 
 Attribution: Adult Web Census (adultwebcensus.com). The publisher states that the CSV/JSON datasets are free to use with attribution; keep this attribution in the UI and documentation.
 
