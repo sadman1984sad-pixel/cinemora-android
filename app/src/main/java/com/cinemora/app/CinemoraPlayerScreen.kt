@@ -661,7 +661,7 @@ fun CinemoraPlayerScreen(
         }
     }
 
-    LaunchedEffect(overlayControlsVisible, expandedVideo) {
+    LaunchedEffect(overlayControlsVisible, expandedVideo, isPlaying) {
         if (expandedVideo && overlayControlsVisible && isPlaying) {
             delay(3500L)
             overlayControlsVisible = false
@@ -1390,7 +1390,7 @@ fun CinemoraPlayerScreen(
                         statusMessage = "قد تحتاج الصفحة إلى المتصفح الرسمي أو تكون مقيدة جغرافياً."
                     }
                 )
-                if (overlayControlsVisible || !isPlaying) {
+                if ((overlayControlsVisible || !isPlaying) && youtubeVideoId == null && providerPageUrl == null) {
                     Surface(
                         modifier = Modifier.align(Alignment.Center),
                         color = Color(0xB8171A22),
