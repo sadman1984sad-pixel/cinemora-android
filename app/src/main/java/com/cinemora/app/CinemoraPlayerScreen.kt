@@ -55,6 +55,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
@@ -498,7 +499,16 @@ private fun describePlaybackFailure(error: PlaybackException): String {
             "انتهت مهلة الاتصال بخادم الفيديو."
         causes.any { it is javax.net.ssl.SSLException } ->
             "فشل الاتصال الآمن بخادم الفيديو."
-        else -> causes.asSequence().mapNotNull { it.message }
+        causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.let { http ->
+            when (http.responseCode) {
+                401, 403 -> "رفض الخادم الوصول (HTTP ${http.responseCode}). قد يتطلب المصدر جلسة أو اشتراكاً أو يكون غير متاح في منطقتك."
+                404 -> "لم يعثر الخادم على المقطع أو قائمة البث (HTTP 404)."
+                410 -> "أزال مزود الخدمة هذا الرابط (HTTP 410)."
+                429 -> "حدّ مزود الخدمة من الطلبات مؤقتاً (HTTP 429). أعد المحاولة لاحقاً."
+                in 500..599 -> "يوجد عطل مؤقت لدى خادم مزود البث (HTTP ${http.responseCode})."
+                else -> "رفض خادم المصدر الطلب برمز HTTP ${http.responseCode}."
+            }
+        } ?: causes.asSequence().mapNotNull { it.message }
             .firstOrNull { it.isNotBlank() }
             ?.replace(Regex("""https?://\S+"""), "[رابط المصدر]")
             ?.take(120)
@@ -596,6 +606,8 @@ fun CinemoraPlayerScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var statusMessage by remember { mutableStateOf("يتم تجهيز المصدر داخل مشغل سينيمورا.") }
     var isBuffering by remember { mutableStateOf(false) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var isLiveStream by remember { mutableStateOf(isChannelPlayback) }
     var hasRenderedFirstFrame by remember { mutableStateOf(false) }
     var retryToken by remember { mutableStateOf(0) }
     var preferredSourceIndex by remember { mutableStateOf(0) }
@@ -715,7 +727,9 @@ fun CinemoraPlayerScreen(
 
     LaunchedEffect(player, youtubeVideoId, providerPageUrl) {
         while (isActive) {
-            if (youtubeVideoId == null && providerPageUrl == null) {
+            isLiveStream = isChannelPlayback || player.isCurrentMediaItemLive
+            isPlaying = player.isPlaying
+            if (youtubeVideoId == null && providerPageUrl == null && !isLiveStream) {
                 playbackPositionMs = player.currentPosition.coerceAtLeast(0L)
             }
             delay(400L)
@@ -966,6 +980,8 @@ fun CinemoraPlayerScreen(
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
+                isLiveStream = isChannelPlayback || player.isCurrentMediaItemLive
+                isPlaying = player.isPlaying
                 isBuffering = state == Player.STATE_BUFFERING ||
                     (state == Player.STATE_READY && !hasRenderedFirstFrame)
                 statusMessage = when (state) {
@@ -982,16 +998,20 @@ fun CinemoraPlayerScreen(
             }
             override fun onRenderedFirstFrame() {
                 hasRenderedFirstFrame = true
+                isLiveStream = isChannelPlayback || player.isCurrentMediaItemLive
+                isPlaying = player.isPlaying
                 isBuffering = false
                 errorMessage = null
                 statusMessage = "ظهرت الصورة الأولى؛ الفيديو يعمل داخل CINEMORA."
             }
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying && hasRenderedFirstFrame) {
+            override fun onIsPlayingChanged(isPlayingNow: Boolean) {
+                isPlaying = isPlayingNow
+                if (isPlayingNow && hasRenderedFirstFrame) {
                     statusMessage = "الفيديو قيد التشغيل داخل CINEMORA."
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
+                isPlaying = false
                 errorMessage = "تعذّر تشغيل هذا الرابط. " + describePlaybackFailure(error)
                 statusMessage = "توقف التشغيل بسبب خطأ في المصدر أو صيغة الفيديو."
                 isBuffering = false
@@ -1048,6 +1068,8 @@ fun CinemoraPlayerScreen(
                         path.endsWith(".mp4") -> setMimeType(MimeTypes.VIDEO_MP4)
                     }
                 }.build()
+                isPlaying = false
+                isLiveStream = isChannelPlayback || player.isCurrentMediaItemLive
                 player.setMediaItem(mediaItem)
                 player.prepare()
                 player.playWhenReady = true
@@ -1059,7 +1081,7 @@ fun CinemoraPlayerScreen(
                 if (outcome?.first == true) {
                     val startPosition = player.currentPosition
                     kotlinx.coroutines.delay(2200L)
-                    val progressed = player.currentPosition > startPosition + 250L
+                    val progressed = isChannelPlayback || player.currentPosition > startPosition + 250L
                     if (progressed || player.playbackState == Player.STATE_ENDED) {
                         errorMessage = null
                         isBuffering = false
@@ -1711,7 +1733,8 @@ fun CinemoraPlayerScreen(
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val durationMs = player.duration.takeIf { it > 0L } ?: 0L
+                        val durationMs = if (isChannelPlayback || isLiveStream || player.duration < 1_000L) 0L else player.duration.coerceAtLeast(0L)
+                        if (durationMs > 0L) {
                         Slider(
                             value = if (durationMs > 0L) playbackPositionMs.coerceIn(0L, durationMs).toFloat() else 0f,
                             onValueChange = { playbackPositionMs = it.toLong() },
@@ -1740,12 +1763,28 @@ fun CinemoraPlayerScreen(
                                 color = Color(0xFF9AA8B8), fontSize = 10.sp
                             )
                         }
+                        } else {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = Color(0xFF1D3329),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("● LIVE", color = Color(0xFF8AD0A5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text("بث مباشر • لا يوجد شريط تقدم زمني", color = Color(0xFFB9C9BE), fontSize = 10.sp)
+                                }
+                            }
+                        }
                         Row(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceEvenly
                         ) {
-                            TextButton(onClick = {
+                            if (durationMs > 0L) TextButton(onClick = {
                                 player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
                             }) { Text("−10 ث", color = Color(0xFFC6A66F)) }
                             Button(
@@ -1756,10 +1795,9 @@ fun CinemoraPlayerScreen(
                                     containerColor = Color(0xFFC6A66F),
                                     contentColor = Color(0xFF070B12)
                                 )
-                            ) { Text(if (player.isPlaying) "إيقاف مؤقت" else "تشغيل") }
-                            TextButton(onClick = {
-                                val duration = player.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
-                                player.seekTo((player.currentPosition + 10_000L).coerceAtMost(duration))
+                            ) { Text(if (isPlaying) "إيقاف مؤقت" else "تشغيل") }
+                            if (durationMs > 0L) TextButton(onClick = {
+                                player.seekTo((player.currentPosition + 10_000L).coerceAtMost(durationMs))
                             }) { Text("+10 ث", color = Color(0xFFC6A66F)) }
                         }
                         Row(
@@ -2109,7 +2147,7 @@ private fun CinemoraVideoSurface(player: ExoPlayer, modifier: Modifier) {
         factory = { viewContext ->
             (LayoutInflater.from(viewContext)
                 .inflate(R.layout.cinemora_texture_player_view, null, false) as PlayerView).apply {
-                useController = true
+                useController = false
                 controllerShowTimeoutMs = 3500
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 keepScreenOn = true
