@@ -3560,25 +3560,37 @@ private fun SmartFilmDiscoveryScreen(
     fun launchDeepSearch(term: String) {
         if (term.length < 2 || deepLoading) return
         deepLoading = true
-        deepMessage = "يجري البحث في الفهارس المفتوحة وصفحات الويب العامة وخدمات التخزين السحابي…"
+        deepMessage = "يجري البحث بالتوازي في الأرشيفات المفتوحة ومنصات الفيديو والمكتبات الرسمية…"
         scope.launch {
             try {
                 val searchReport = kotlinx.coroutines.withTimeout(45000L) {
                     withContext(Dispatchers.IO) {
+                        // Each provider has its own deadline. A slow or blocked index
+                        // must not suppress successful results from the other sources.
                         val archiveJob = async {
-                            runCatching { searchInternetArchiveFilms(term) }.getOrDefault(emptyList())
+                            kotlinx.coroutines.withTimeoutOrNull(30000L) {
+                                runCatching { searchInternetArchiveFilms(term) }.getOrDefault(emptyList())
+                            } ?: emptyList()
                         }
                         val commonsJob = async {
-                            runCatching { searchWikimediaCommonsFilms(term) }.getOrDefault(emptyList())
+                            kotlinx.coroutines.withTimeoutOrNull(14000L) {
+                                runCatching { searchWikimediaCommonsFilms(term) }.getOrDefault(emptyList())
+                            } ?: emptyList()
                         }
                         val peerTubeJob = async {
-                            runCatching { searchSepiaPeerTubeFilms(term) }.getOrDefault(emptyList())
+                            kotlinx.coroutines.withTimeoutOrNull(14000L) {
+                                runCatching { searchSepiaPeerTubeFilms(term) }.getOrDefault(emptyList())
+                            } ?: emptyList()
                         }
                         val knowledgeJob = async {
-                            runCatching { searchWikidataFilms(term) }.getOrDefault(emptyList())
+                            kotlinx.coroutines.withTimeoutOrNull(14000L) {
+                                runCatching { searchWikidataFilms(term) }.getOrDefault(emptyList())
+                            } ?: emptyList()
                         }
                         val webJob = async {
-                            runCatching { searchPublicWebPages(term) }.getOrDefault(emptyList())
+                            kotlinx.coroutines.withTimeoutOrNull(25000L) {
+                                runCatching { searchPublicWebPages(term) }.getOrDefault(emptyList())
+                            } ?: emptyList()
                         }
                         val archive = archiveJob.await()
                         val commons = commonsJob.await()
@@ -3587,15 +3599,15 @@ private fun SmartFilmDiscoveryScreen(
                         val web = webJob.await()
                         val combined = (archive + commons + peerTube + knowledge + web)
                             .distinctBy { it.pageUrl }
-                            .take(80)
+                            .take(120)
                         Pair(combined, listOf(archive.size, commons.size, peerTube.size, knowledge.size, web.size))
                     }
                 }
                 val freshResults = searchReport.first
                 val counts = searchReport.second
-                val sourceSummary = "الأرشيف ${counts[0]} • Commons ${counts[1]} • PeerTube ${counts[2]} • Wikidata ${counts[3]} • الويب والسحابة ${counts[4]}"
+                val sourceSummary = "الأرشيف ${counts[0]} • Commons ${counts[1]} • PeerTube ${counts[2]} • Wikidata ${counts[3]} • المنصات الرسمية ${counts[4]}"
                 if (freshResults.isNotEmpty()) deepResults = freshResults
-                val playableCount = deepResults.count { it.playableEntry != null }
+                val playableCount = freshResults.count { it.playableEntry != null }
                 deepMessage = if (freshResults.isEmpty()) {
                     if (deepResults.isNotEmpty()) {
                         "لم يُعثر على نتائج جديدة لهذه المحاولة؛ احتُفظ بالنتائج السابقة وعددها ${deepResults.size}. $sourceSummary."
@@ -3603,7 +3615,7 @@ private fun SmartFilmDiscoveryScreen(
                         "لم تظهر نتائج لهذه العبارة. $sourceSummary. جرّب الاسم الأصلي أو اسم المخرج أو الممثل."
                     }
                 } else {
-                    "اكتمل البحث في الفهارس وصفحات الويب العامة: ${freshResults.size} نتيجة؛ ${playableCount} نتيجة يمكن تجربة فتحها داخل CINEMORA. $sourceSummary. نتائج التخزين السحابي صفحات اكتشاف وليست تأكيداً لصلاحية الملف أو الوصول."
+                    "اكتمل البحث متعدد المصادر: ${freshResults.size} نتيجة؛ ${playableCount} منها لها رابط فيديو مباشر مرخّص في بيانات الأرشيف. $sourceSummary. بقية الروابط صفحات اكتشاف ولم يتم تأكيد تشغيلها."
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
