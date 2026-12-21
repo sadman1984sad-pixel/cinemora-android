@@ -668,6 +668,45 @@ fun CinemoraPlayerScreen(
         mutableStateOf("اختر النص باللغة الأصلية أو الترجمة العربية.")
     }
     var speechModelProgress by remember { mutableFloatStateOf(0f) }
+    var selectedSpeechModelPath by remember(context) {
+        mutableStateOf(playerSettings.getString("speech_model_path", null))
+    }
+    var selectedSpeechModelName by remember(context) {
+        mutableStateOf(playerSettings.getString("speech_model_name", null) ?: "النموذج الافتراضي")
+    }
+    val speechModelPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            speechSubtitleStatus = "جارٍ استيراد نموذج التعرف الصوتي من الجهاز..."
+            kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                runCatching {
+                    val modelDir = File(context.filesDir, "speech-models")
+                    if (!modelDir.exists()) modelDir.mkdirs()
+                    val imported = File(modelDir, "whisper-imported.bin")
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        imported.outputStream().buffered().use { output -> input.copyTo(output) }
+                    } ?: error("تعذر قراءة ملف النموذج المحدد.")
+                    require(imported.length() >= 50L * 1024L * 1024L) {
+                        "حجم الملف صغير جداً ليكون نموذج Whisper صالحاً."
+                    }
+                    withContext(Dispatchers.Main) {
+                        selectedSpeechModelPath = imported.absolutePath
+                        selectedSpeechModelName = "نموذج مستورد • ${imported.length() / (1024L * 1024L)} MB"
+                        playerSettings.edit()
+                            .putString("speech_model_path", imported.absolutePath)
+                            .putString("speech_model_name", selectedSpeechModelName)
+                            .apply()
+                        speechSubtitleStatus = "تم استيراد النموذج وحفظه على الجهاز. فعّل النص الأصلي أو العربية لبدء التعرف."
+                    }
+                }.onFailure { error ->
+                    withContext(Dispatchers.Main) {
+                        speechSubtitleStatus = "تعذر استيراد النموذج: ${error.message ?: "تحقق من الملف."}"
+                    }
+                }
+            }
+        }
+    }
     val speechCaptions = remember(title) { mutableStateListOf<PlaybackSpeechCaption>() }
     var displayedSpeechCaption by remember(title) { mutableStateOf("") }
     val currentSpeechSubtitleMode by rememberUpdatedState(smartSubtitleMode)
@@ -782,7 +821,9 @@ fun CinemoraPlayerScreen(
             ensureSpeechEngineInstalled(context) { message ->
                 withContext(Dispatchers.Main) { speechSubtitleStatus = message }
             }
-            val modelFile = ensureWhisperTinyModel(context) { downloaded, total ->
+            val modelFile = selectedSpeechModelPath?.let { path ->
+                File(path).takeIf { it.isFile && it.length() >= 50L * 1024L * 1024L }
+            } ?: ensureWhisperTinyModel(context) { downloaded, total ->
                 withContext(Dispatchers.Main) {
                     speechModelProgress = if (total > 0L) {
                         (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
@@ -1875,6 +1916,18 @@ fun CinemoraPlayerScreen(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        OutlinedButton(
+                            onClick = { speechModelPicker.launch(arrayOf("application/octet-stream", "application/x-binary", "*/*")) },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC6A66F))
+                        ) { Text("استيراد نموذج التعرف الصوتي من الجهاز") }
+                        Text(
+                            selectedSpeechModelName,
+                            color = Color(0xFF9AA8B8),
+                            fontSize = 9.sp,
+                            maxLines = 1
+                        )
                         FilterChip(
                             selected = smartSubtitleMode == "off",
                             onClick = {
