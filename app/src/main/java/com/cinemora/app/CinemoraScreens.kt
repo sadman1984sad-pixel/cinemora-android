@@ -4644,7 +4644,19 @@ private fun CatalogSection(
     }
 
     fun saveSmartImport(parsed: SmartSubscriptionPaste) {
-        val addedPlaylists = onAddChannelPlaylists(parsed.playlistUrls)
+        // Smart routing: plain .m3u/.m3u8 files belong to the user's M3U library;
+        // authenticated Xtream get.php links belong to IPTV subscriptions;
+        // MAG portal + each MAC is stored as its own Stalker subscription.
+        val (xtreamUrls, m3uUrls) = parsed.playlistUrls.distinct().partition { raw ->
+            runCatching {
+                val uri = Uri.parse(raw)
+                uri.isHierarchical && uri.path.orEmpty().endsWith("/get.php", true) &&
+                    !uri.getQueryParameter("username").isNullOrBlank() &&
+                    !uri.getQueryParameter("password").isNullOrBlank()
+            }.getOrDefault(false)
+        }
+        val addedIptvCount = onAddChannelPlaylists(xtreamUrls)
+        val addedM3uCount = m3uUrls.count { onAddPlaylist(it) }
         val addedMagCount = parsed.magSubscriptions.count { mag ->
             val hostName = Uri.parse(mag.portalUrl).host.orEmpty()
             onAddStalkerPortal(
@@ -4664,15 +4676,16 @@ private fun CatalogSection(
         }
 
         val summary = buildList {
-            if (addedPlaylists > 0) add("تم حفظ $addedPlaylists قائمة M3U/Xtream مشفّرة")
+            if (addedM3uCount > 0) add("تم حفظ $addedM3uCount قائمة M3U في مكتبة M3U")
+            if (addedIptvCount > 0) add("تم حفظ $addedIptvCount اشتراك Xtream في مكتبة IPTV")
             if (portalAdded) add("تم حفظ $addedMagCount اشتراك MAG منفصل، حتى عند تكرار عنوان البوابة")
             if (parsed.hasPortalLabel && parsed.magSubscriptions.isEmpty()) {
                 add("تم التعرف على Portal لكن لم يُعثر على MAC صالح مرتبط به")
             }
             if (!parsed.epgUrl.isNullOrBlank()) add("تم حفظ رابط EPG مشفّراً لربطه بدليل البرامج")
-            if (addedPlaylists == 0 && !portalAdded) add("لم تُضف اشتراكات جديدة؛ الروابط مكررة أو غير صالحة")
+            if (addedM3uCount == 0 && addedIptvCount == 0 && !portalAdded) add("لم تُضف اشتراكات جديدة؛ الروابط مكررة أو غير صالحة")
         }.joinToString(" • ")
-        smartImportStatus = if (addedPlaylists > 0 || portalAdded) {
+        smartImportStatus = if (addedM3uCount > 0 || addedIptvCount > 0 || portalAdded) {
             "$summary. جارٍ تحديث المصادر تلقائياً."
         } else {
             summary
@@ -4682,7 +4695,7 @@ private fun CatalogSection(
                 "|" + parsed.magSubscriptions.map { it.portalUrl + "|" + it.macAddress }.sorted().joinToString("|") +
                 "|" + parsed.epgUrl.orEmpty()
             ).hashCode().toString()
-        if (addedPlaylists > 0 || portalAdded) {
+        if (addedM3uCount > 0 || addedIptvCount > 0 || portalAdded) {
             smartImportText = ""
             autoLoadAfterSmartImport = true
         }
