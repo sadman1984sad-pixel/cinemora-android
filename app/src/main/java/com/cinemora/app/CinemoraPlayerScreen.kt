@@ -1,6 +1,8 @@
 package com.cinemora.app
 
 import android.content.Context
+import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -28,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -548,6 +551,8 @@ fun CinemoraPlayerScreen(
     onPlaybackResult: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val hostView = LocalView.current
+    val hostActivity = context as? Activity
     val playbackSpeechCapture = remember(context) { PlaybackSpeechAudioCapture() }
     val player = remember(context, playbackSpeechCapture) {
         val httpFactory = DefaultHttpDataSource.Factory()
@@ -582,6 +587,35 @@ fun CinemoraPlayerScreen(
     var preferredSourceIndex by remember { mutableStateOf(0) }
     var currentSourceIndex by remember { mutableStateOf(0) }
     var expandedVideo by remember { mutableStateOf(false) }
+    DisposableEffect(expandedVideo, hostActivity, hostView) {
+        val activity = hostActivity
+        val window = activity?.window
+        val previousOrientation = activity?.requestedOrientation
+        val previousSystemUi = hostView.systemUiVisibility
+        if (expandedVideo) {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            @Suppress("DEPRECATION")
+            run {
+                hostView.systemUiVisibility = (
+                    android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
+                    android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                    android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                    android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                    android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                    android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                )
+            }
+            window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            if (expandedVideo) {
+                activity?.requestedOrientation = previousOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                @Suppress("DEPRECATION")
+                run { hostView.systemUiVisibility = previousSystemUi }
+                window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+    }
     var showSubtitleDialog by remember { mutableStateOf(false) }
     var showSubtitleLanguageDialog by remember { mutableStateOf(false) }
     var pendingSubtitleUri by remember { mutableStateOf<Uri?>(null) }
@@ -936,7 +970,16 @@ fun CinemoraPlayerScreen(
                     } else {
                         "وصلت بيانات المصدر؛ ننتظر ظهور الصورة الأولى…"
                     }
-                    Player.STATE_ENDED -> "انتهى تشغيل الفيديو."
+                    Player.STATE_ENDED -> if (channelPosition != null) {
+                        // Live playlist entries can expose short/rolling media windows.
+                        // Re-open the live edge instead of leaving the channel stopped.
+                        statusMessage = "انتهت نافذة البث؛ جارٍ إعادة الاتصال بالقناة…"
+                        isBuffering = true
+                        player.seekToDefaultPosition()
+                        player.prepare()
+                        player.playWhenReady = true
+                        "جارٍ استعادة البث المباشر…"
+                    } else "انتهى تشغيل الفيديو."
                     else -> "حالة المشغل غير معروفة."
                 }
             }
