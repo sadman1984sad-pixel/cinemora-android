@@ -1356,7 +1356,7 @@ fun CinemoraPlayerScreen(
                 if (speechSubtitlesEnabled && displayedSpeechCaption.isNotBlank()) {
                     Surface(
                         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.92f)
-                            .padding(bottom = 26.dp),
+                            .padding(bottom = if (isChannelPlayback && channelQueueVisible) 94.dp else 26.dp),
                         color = Color(0xD9000000),
                         shape = RoundedCornerShape(10.dp)
                     ) {
