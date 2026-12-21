@@ -7,11 +7,14 @@ on:
       - "foundation/**"
       - "feature/**"
       - "design/**"
+      - "fix/**"
   pull_request:
     branches:
       - main
       - "foundation/**"
       - "feature/**"
+      - "design/**"
+      - "fix/**"
 
 concurrency:
   group: cinemora-android-${{ github.ref }}
