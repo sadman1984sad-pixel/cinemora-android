@@ -151,14 +151,16 @@ internal fun AdultSourceScoutPanel(query: String) {
     var pendingOpen by remember { mutableStateOf<AdultSearchHit?>(null) }
 
     LaunchedEffect(context) {
-        val remote = withContext(Dispatchers.IO) { loadAdultCensusSources(context) }
-        val merged = mergeAdultSources(adultSourceCatalogue, remote)
-        sourceCatalogue = merged
-        catalogueStatus = if (remote.isNotEmpty()) {
-            "تم تحديث الدليل: ${merged.size} نطاقاً مرجعياً، منها ${remote.size} من سجل Adult Web Census. التشغيل يحتاج تحققاً مستقلاً."
-        } else {
-            "تعذر تحديث الدليل عبر الشبكة؛ نستخدم النسخة المحلية المحفوظة (${merged.size} نطاقاً)."
+        val loaded = withContext(Dispatchers.IO) {
+            val census = loadAdultCensusSources(context)
+            val domainCandidates = loadNetApiAdultCandidates(context)
+            census to domainCandidates
         }
+        val census = loaded.first
+        val candidates = loaded.second
+        val merged = mergeAdultSources(adultSourceCatalogue, census + candidates)
+        sourceCatalogue = merged
+        catalogueStatus = "الدليل: ${census.size} مصادر موصوفة من Adult Web Census + ${candidates.size} نطاقاً مرشحاً من NetAPI. النطاق المرشح ليس إثباتاً لوجود فيديو أو بث عامل."
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -229,7 +231,7 @@ internal fun AdultSourceScoutPanel(query: String) {
                         )
                         Text(catalogueStatus, color = Color(0xFFC9B5BB), fontSize = 9.sp, lineHeight = 14.sp)
                         Text(
-                            "تصنيف البحث • ${sourceCatalogue.count { it.category != "mature" }} مصدر +18 صريح/مباشر • ${sourceCatalogue.count { it.category == "mature" }} سينما ناضجة وغير صريحة",
+                            "مصادر موصوفة: ${sourceCatalogue.count { it.category != "mature" && it.category != "candidate" }} • سينما ناضجة: ${sourceCatalogue.count { it.category == "mature" }} • نطاقات مرشحة: ${sourceCatalogue.count { it.category == "candidate" }}",
                             color = Color(0xFFC9B5BB), fontSize = 9.sp, lineHeight = 14.sp
                         )
                         Row(
@@ -690,4 +692,72 @@ private fun mergeAdultSources(
         if (isValidPublicDomain(domain)) merged[domain] = source
     }
     return merged.values.toList()
+}
+
+private const val NETAPI_ADULT_STRICT_URL = "https://netapi.com/api2/netapi-adult-strict.txt"
+private const val NETAPI_CACHE_FILE = "netapi_adult_strict_domains.txt"
+private const val NETAPI_CACHE_PREFS = "netapi_adult_strict_cache"
+private const val NETAPI_CACHE_TIME = "fetched_at"
+
+/**
+ * NetAPI publishes a CC BY 4.0 strict adult-domain list. We use it only as a
+ * candidate-domain index, never as proof that a domain hosts video or is online.
+ */
+private fun loadNetApiAdultCandidates(context: Context): List<AdultSourceSpec> {
+    val prefs = context.getSharedPreferences(NETAPI_CACHE_PREFS, Context.MODE_PRIVATE)
+    val fetchedAt = prefs.getLong(NETAPI_CACHE_TIME, 0L)
+    val cached = runCatching {
+        context.openFileInput(NETAPI_CACHE_FILE).bufferedReader(Charsets.UTF_8).use { it.readText().take(5_000_000) }
+    }.getOrNull()
+    val freshForMs = 24L * 60L * 60L * 1000L
+    if (!cached.isNullOrBlank() && System.currentTimeMillis() - fetchedAt < freshForMs) {
+        return parseNetApiAdultCandidates(cached)
+    }
+
+    val downloaded = runCatching {
+        val connection = (URL(NETAPI_ADULT_STRICT_URL).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 7000
+            readTimeout = 12000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "CINEMORA-Android/0.9.6 (NetAPI adult strict list; CC BY 4.0 attribution)")
+            setRequestProperty("Accept", "text/plain")
+        }
+        try {
+            if (connection.responseCode !in 200..299) error("NetAPI HTTP ${connection.responseCode}")
+            val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().take(5_000_000) }
+            if (body.length >= 5_000_000) error("NetAPI list exceeded safety size limit")
+            if (body.lineSequence().count() < 100) error("NetAPI list looks incomplete")
+            body
+        } finally { connection.disconnect() }
+    }.getOrNull()
+
+    if (!downloaded.isNullOrBlank()) {
+        val parsed = parseNetApiAdultCandidates(downloaded)
+        if (parsed.isNotEmpty()) {
+            runCatching {
+                context.openFileOutput(NETAPI_CACHE_FILE, Context.MODE_PRIVATE).use { it.write(downloaded.toByteArray(Charsets.UTF_8)) }
+                prefs.edit().putLong(NETAPI_CACHE_TIME, System.currentTimeMillis()).apply()
+            }
+            return parsed
+        }
+    }
+    return cached?.let(::parseNetApiAdultCandidates).orEmpty()
+}
+
+private fun parseNetApiAdultCandidates(rawText: String): List<AdultSourceSpec> {
+    val domains = LinkedHashSet<String>()
+    rawText.lineSequence().forEach { rawLine ->
+        val line = rawLine.trim().lowercase(Locale.ROOT)
+        if (line.isBlank() || line.startsWith("#") || line.startsWith("!")) return@forEach
+        val domain = line.split(Regex("\\s+")).lastOrNull().orEmpty().trimEnd('.')
+        if (isValidPublicDomain(domain) && !containsAgeRiskSignal(domain)) domains += domain
+    }
+    return domains.take(100_000).map { domain ->
+        AdultSourceSpec(
+            name = domain,
+            domain = domain,
+            access = "نطاق مصنّف +18 وفق قائمة NetAPI الصارمة؛ نوع صفحة الفيديو والتشغيل غير مؤكد",
+            category = "candidate"
+        )
+    }
 }
