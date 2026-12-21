@@ -649,6 +649,7 @@ fun CinemoraPlayerScreen(
     var subtitleNotice by remember { mutableStateOf("اختر مساراً مضمناً أو أرفق ملف SRT/VTT من هاتفك.") }
     var tracksVersion by remember { mutableStateOf(0) }
     var playbackPositionMs by remember { mutableLongStateOf(0L) }
+    var showSourceDialog by remember { mutableStateOf(false) }
     var showQualityDialog by remember { mutableStateOf(false) }
     var showAudioDialog by remember { mutableStateOf(false) }
     var preferredSubtitleLanguage by remember(context) {
@@ -1322,6 +1323,40 @@ fun CinemoraPlayerScreen(
         )
     }
 
+    if (showSourceDialog) {
+        AlertDialog(
+            onDismissRequest = { showSourceDialog = false },
+            title = { Text("مصادر البث المتاحة", color = Color(0xFFC6A66F)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    playbackUrlList.forEachIndexed { index, raw ->
+                        val host = runCatching { Uri.parse(raw).host.orEmpty() }
+                            .getOrDefault("").ifBlank { "مصدر بث " + (index + 1) }
+                        TextButton(
+                            onClick = {
+                                preferredSourceIndex = index
+                                showSourceDialog = false
+                                retryToken++
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                (if (index == preferredSourceIndex) "✓ " else "") +
+                                    "المصدر " + (index + 1) + " • " + host,
+                                color = Color(0xFFE4E0D8)
+                            )
+                        }
+                    }
+                    if (playbackUrlList.isEmpty()) {
+                        Text("لا توجد روابط بث بديلة لهذا العنصر.", color = Color(0xFF9AA8B8))
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSourceDialog = false }) { Text("إغلاق") } },
+            containerColor = Color(0xFF111A26)
+        )
+    }
+
     if (showQualityDialog) {
         val videoGroups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
         AlertDialog(
@@ -1489,6 +1524,11 @@ fun CinemoraPlayerScreen(
                                 maxLines = 1
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (playbackUrlList.size > 1) {
+                                    TextButton(onClick = { showSourceDialog = true }) {
+                                        Text("المصدر", color = Color(0xFFE6C47F))
+                                    }
+                                }
                                 TextButton(onClick = { showQualityDialog = true }) {
                                     Text("الجودة", color = Color(0xFFE6C47F))
                                 }
