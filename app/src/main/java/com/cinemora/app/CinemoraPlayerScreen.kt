@@ -20,6 +20,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -551,6 +553,9 @@ fun CinemoraPlayerScreen(
     channelPosition: Int? = null,
     channelCount: Int = 0,
     onChannelStep: (Int) -> Unit = {},
+    queueItems: List<String> = emptyList(),
+    queuePosition: Int = 0,
+    onQueueItemSelect: (Int) -> Unit = {},
     onBack: () -> Unit,
     onPlaybackResult: (Boolean) -> Unit = {}
 ) {
@@ -1541,6 +1546,12 @@ fun CinemoraPlayerScreen(
                             }
                         }
                     }
+                CinemoraQueueStrip(
+                    queueItems = queueItems,
+                    selectedIndex = queuePosition,
+                    onSelect = onQueueItemSelect,
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp)
+                )
             }
         } else {
             Column(
@@ -1610,34 +1621,6 @@ fun CinemoraPlayerScreen(
                             color = Color(0xFF9AA8B8),
                             fontSize = 11.sp
                         )
-                        if (channelPosition != null && channelCount > 0) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(top = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = { onChannelStep(-1) },
-                                    enabled = channelPosition > 0,
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 7.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC6A66F))
-                                ) { Text("القناة السابقة", fontSize = 11.sp) }
-                                Text(
-                                    "القناة ${channelPosition + 1} / $channelCount",
-                                    color = Color(0xFFEEF2F7),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                OutlinedButton(
-                                    onClick = { onChannelStep(1) },
-                                    enabled = channelPosition < channelCount - 1,
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 7.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC6A66F))
-                                ) { Text("القناة التالية", fontSize = 11.sp) }
-                            }
-                        }
                     }
                 }
 
@@ -1727,6 +1710,13 @@ fun CinemoraPlayerScreen(
                         }
                     }
                 }
+
+                CinemoraQueueStrip(
+                    queueItems = queueItems,
+                    selectedIndex = queuePosition,
+                    onSelect = onQueueItemSelect,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 if (youtubeVideoId == null && providerPageUrl == null) {
                     Column(
@@ -2134,6 +2124,67 @@ fun CinemoraPlayerScreen(
                     fontSize = 10.sp,
                     lineHeight = 15.sp
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CinemoraQueueStrip(
+    queueItems: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (queueItems.size <= 1) return
+
+    Surface(
+        modifier = modifier,
+        color = Color(0xFF111A26),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "قائمة التشغيل الحالية",
+                    color = Color(0xFFC6A66F),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    "${(selectedIndex + 1).coerceIn(1, queueItems.size)} / ${queueItems.size}",
+                    color = Color(0xFF9AA8B8),
+                    fontSize = 10.sp
+                )
+            }
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                itemsIndexed(queueItems) { index, itemTitle ->
+                    Surface(
+                        modifier = Modifier.clickable { onSelect(index) },
+                        color = if (index == selectedIndex) Color(0xFF59472D) else Color(0xFF1A2737),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            itemTitle,
+                            modifier = Modifier.widthIn(max = 190.dp)
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            color = if (index == selectedIndex) Color(0xFFFFE4B0) else Color(0xFFEEF2F7),
+                            fontSize = 11.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
     }
