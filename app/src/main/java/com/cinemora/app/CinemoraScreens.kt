@@ -5528,7 +5528,7 @@ private fun CatalogSection(
                         placeholder = {
                             Text("الصق رسالة المزود كاملة: Server URL وUsername وPassword وM3U Plus وEPG وMAG Portal. أضف MAC فقط إذا كان اشتراك MAG يتطلبه.")
                         },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Ivory, unfocusedTextColor = Ivory,
                             focusedBorderColor = Gold, unfocusedBorderColor = Border,
