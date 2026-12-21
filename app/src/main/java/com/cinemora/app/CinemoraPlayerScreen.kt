@@ -47,6 +47,9 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
@@ -561,6 +564,23 @@ fun CinemoraPlayerScreen(
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15000)
             .setReadTimeoutMs(20000)
+        // A larger rolling buffer smooths brief bandwidth drops on weak mobile networks.
+        // Media3's adaptive selector can step down/up between available HLS/DASH renditions.
+        val weakNetworkLoadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                30_000, // keep at least 30s buffered when possible
+                90_000, // allow up to 90s of forward buffer
+                2_500,  // initial playback threshold
+                5_000   // rebuffer threshold
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+        val adaptiveTrackSelector = DefaultTrackSelector(context)
+        adaptiveTrackSelector.parameters = adaptiveTrackSelector.buildUponParameters()
+            .setForceLowestBitrate(false)
+            .setAllowVideoMixedMimeTypeAdaptiveness(true)
+            .setAllowVideoNonSeamlessAdaptiveness(true)
+            .build()
         val teeProcessor = TeeAudioProcessor(playbackSpeechCapture)
         val renderersFactory = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
@@ -575,8 +595,12 @@ fun CinemoraPlayerScreen(
                     .build()
             }
         }
+        val mediaSourceFactory = DefaultMediaSourceFactory(httpFactory)
+            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
         ExoPlayer.Builder(context, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+            .setTrackSelector(adaptiveTrackSelector)
+            .setLoadControl(weakNetworkLoadControl)
+            .setMediaSourceFactory(mediaSourceFactory)
             .build()
     }
     var errorMessage by remember { mutableStateOf<String?>(null) }
