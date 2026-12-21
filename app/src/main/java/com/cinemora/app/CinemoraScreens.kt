@@ -1281,6 +1281,34 @@ private fun saveM3uCatalogCache(context: Context, items: List<CatalogEntry>) {
     }
 }
 
+private const val IPTV_CATALOG_CACHE_FILE = "cinemora-iptv-catalog-cache.json"
+
+private fun readIptvCatalogCache(context: Context): List<CatalogEntry>? = runCatching {
+    val cache = AtomicFile(java.io.File(context.filesDir, IPTV_CATALOG_CACHE_FILE))
+    val root = cache.openRead().bufferedReader(Charsets.UTF_8).use { org.json.JSONObject(it.readText()) }
+    val array = root.optJSONArray("items") ?: return@runCatching emptyList()
+    (0 until array.length()).mapNotNull { i -> array.optJSONObject(i)?.let(::catalogEntryFromJson) }
+}.getOrNull()
+
+private fun saveIptvCatalogCache(context: Context, items: List<CatalogEntry>) {
+    val root = org.json.JSONObject().apply {
+        put("version", 1)
+        put("savedAt", System.currentTimeMillis())
+        put("items", org.json.JSONArray().apply { items.forEach { put(catalogEntryJson(it)) } })
+    }
+    val cache = AtomicFile(java.io.File(context.filesDir, IPTV_CATALOG_CACHE_FILE))
+    var output: java.io.FileOutputStream? = null
+    try {
+        output = cache.startWrite()
+        output.write(root.toString().toByteArray(Charsets.UTF_8))
+        cache.finishWrite(output)
+        output = null
+    } catch (error: Exception) {
+        output?.let { cache.failWrite(it) }
+        throw error
+    }
+}
+
 private fun mergeCatalogEntries(vararg groups: List<CatalogEntry>): List<CatalogEntry> {
     val merged = LinkedHashMap<String, CatalogEntry>()
     groups.forEach { group ->
@@ -1305,20 +1333,27 @@ private suspend fun fetchCatalogSources(
     }
 }
 
+private const val M3U_REFRESH_WORK_NAME = "cinemora-periodic-m3u-refresh"
+private const val IPTV_REFRESH_WORK_NAME = "cinemora-periodic-iptv-refresh"
+
 private fun scheduleCatalogRefresh(context: Context) {
     val constraints = Constraints.Builder()
         .setRequiredNetworkType(NetworkType.CONNECTED)
         .build()
-    val request = PeriodicWorkRequestBuilder<CinemoraCatalogRefreshWorker>(
+    val libraryRequest = PeriodicWorkRequestBuilder<CinemoraCatalogRefreshWorker>(
         CATALOG_REFRESH_INTERVAL_HOURS, TimeUnit.HOURS
     ).setConstraints(constraints).build()
-    WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-        CATALOG_REFRESH_WORK_NAME,
-        ExistingPeriodicWorkPolicy.KEEP,
-        request
-    )
+    val m3uRequest = PeriodicWorkRequestBuilder<CinemoraM3uRefreshWorker>(
+        CATALOG_REFRESH_INTERVAL_HOURS, TimeUnit.HOURS
+    ).setConstraints(constraints).build()
+    val iptvRequest = PeriodicWorkRequestBuilder<CinemoraIptvRefreshWorker>(
+        CATALOG_REFRESH_INTERVAL_HOURS, TimeUnit.HOURS
+    ).setConstraints(constraints).build()
+    val workManager = WorkManager.getInstance(context)
+    workManager.enqueueUniquePeriodicWork(CATALOG_REFRESH_WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, libraryRequest)
+    workManager.enqueueUniquePeriodicWork(M3U_REFRESH_WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, m3uRequest)
+    workManager.enqueueUniquePeriodicWork(IPTV_REFRESH_WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, iptvRequest)
 }
-
 
 private const val IMDA_M18_RESOURCE_ID = "d_ee0231c767e05c37f61e01923df2e461"
 private const val IMDA_RATING_CACHE_FILE = "cinemora-imda-m18-ratings.json"
@@ -2355,74 +2390,108 @@ class CinemoraCatalogRefreshWorker(
     appContext: Context,
     workerParameters: WorkerParameters
 ) : CoroutineWorker(appContext, workerParameters) {
-
     override suspend fun doWork(): Result = try {
         val context = applicationContext
-        val statusPrefs = context.getSharedPreferences("cinemora-playback-status", Context.MODE_PRIVATE)
         val deletedKeys = context.getSharedPreferences("cinemora-deleted-catalog", Context.MODE_PRIVATE)
             .readStringSet("keys")
-
-        val customUrls = readSavedPlaylistUrls(context, "cinemora-custom-playlists")
-        val channelUrls = readSavedPlaylistUrls(context, "cinemora-channel-playlists")
-        val matureUrls = readSavedPlaylistUrls(context, "cinemora-private-playlists")
-        val stalkerPortals = readStalkerPortals(context)
-
-        val customSources = customUrls.distinct().mapIndexed { index, url ->
-            val type = if (includes(url, "series", "shows", "مسلسلات")) "مسلسل" else "فيلم"
-            PlaylistSource(customPlaylistSourceName(url), url, type)
-        }
-        val channelSources = CHANNEL_PLAYLIST_SOURCES + channelUrls.distinct().mapIndexed { index, url ->
-            PlaylistSource(channelPlaylistSourceName(url), url, "قناة")
-        }
-        val matureSources = matureUrls.distinct().mapIndexed { index, url ->
-            PlaylistSource("قائمة خاصة " + (index + 1), url, "فيلم")
-        }
-
-        val regularResults = fetchCatalogSources(PLAYLIST_SOURCES + customSources)
-        val channelResults = fetchCatalogSources(channelSources)
-        val matureResults = fetchCatalogSources(matureSources, includeExplicit = true)
+        val previous = readCatalogCache(context) ?: PersistedCatalog(emptyList(), emptyList(), emptyList())
+        val regularResults = fetchCatalogSources(PLAYLIST_SOURCES)
         val commons = withContext(Dispatchers.IO) { loadWikimediaPublicDomainFilms() }
         val peerTubeItems = discoverPeerTubeFeatureFilms()
         val imdaRatings = withContext(Dispatchers.IO) { loadImdaM18Ratings(context) }
-
-        val previous = readCatalogCache(context) ?: PersistedCatalog(emptyList(), emptyList(), emptyList())
-        val freshRegular = enrichWithImdaM18(
+        val fresh = enrichWithImdaM18(
             OPEN_FILM_CATALOG + commons.items + peerTubeItems +
                 regularResults.filter { it.second.isSuccess }.flatMap { it.second.getOrDefault(emptyList()) },
             imdaRatings
         )
-        val verifiedMature = enrichWithImdaM18(
-            matureResults.filter { it.second.isSuccess }
-                .flatMap { it.second.getOrDefault(emptyList()) },
-            imdaRatings
-        ).filter { isConfirmed18Rating(it.ageRating) && !isExplicitAdultMetadata(it.title, it.category) }
-        val freshStalkerChannels = withContext(Dispatchers.IO) {
-            stalkerPortals.flatMap { portal ->
-                runCatching { fetchStalkerPortalChannels(portal) }.getOrDefault(emptyList())
-            }
-        }
-        val freshChannels = channelResults.filter { it.second.isSuccess }
-            .flatMap { it.second.getOrDefault(emptyList()) } + freshStalkerChannels
-        val freshMature = matureResults.filter { it.second.isSuccess }
-            .flatMap { it.second.getOrDefault(emptyList()) }
-
-        val movies = mergeCatalogEntries(previous.movies, freshRegular, verifiedMature)
+        val movies = mergeCatalogEntries(previous.movies, fresh)
             .filter { !isExplicitAdultMetadata(it.title, it.category) }
             .filterNot { deletionKey(it) in deletedKeys }
-        val refreshedChannelSources = channelResults.filter { it.second.isSuccess }.map { it.first } +
-            freshStalkerChannels.map { it.source }
-        val preservedChannels = previous.channels.filterNot { it.source in refreshedChannelSources }
-        val channels = mergeChannelEntries(preservedChannels, freshChannels)
-            .filterNot { deletionKey(it) in deletedKeys }
-        val mature = mergeCatalogEntries(previous.mature, freshMature, SAPPHIC_FREE_CATALOG)
-            .filterNot { deletionKey(it) in deletedKeys }
-
-        val succeeded = (regularResults + channelResults + matureResults).any { it.second.isSuccess } ||
-            freshStalkerChannels.isNotEmpty() || commons.items.isNotEmpty() || peerTubeItems.isNotEmpty()
+        val succeeded = regularResults.any { it.second.isSuccess } ||
+            commons.items.isNotEmpty() || peerTubeItems.isNotEmpty()
         if (!succeeded) return Result.retry()
+        saveCatalogCache(context, movies, emptyList(), previous.mature)
+        context.getSharedPreferences("cinemora-playback-status", Context.MODE_PRIVATE)
+            .edit().putLong("last_catalog_refresh", System.currentTimeMillis()).apply()
+        Result.success()
+    } catch (_: Exception) {
+        Result.retry()
+    }
+}
 
-        saveCatalogCache(context, movies, channels, mature)
-        statusPrefs.edit().putLong("last_catalog_refresh", System.currentTimeMillis()).apply()
+class CinemoraM3uRefreshWorker(
+    appContext: Context,
+    workerParameters: WorkerParameters
+) : CoroutineWorker(appContext, workerParameters) {
+    override suspend fun doWork(): Result = try {
+        val context = applicationContext
+        val urls = readSavedPlaylistUrls(context, "cinemora-custom-playlists")
+        val sources = urls.distinct().mapIndexed { index, url ->
+            val type = if (includes(url, "series", "shows", "مسلسلات")) "مسلسل" else "فيلم"
+            PlaylistSource(customPlaylistSourceName(url).ifBlank { "قائمة M3U ${index + 1}" }, url, type)
+        }
+        if (sources.isEmpty()) return Result.success()
+        val deleted = context.getSharedPreferences("cinemora-m3u-deleted", Context.MODE_PRIVATE)
+            .readStringSet("keys")
+        val outcomes = fetchCatalogSources(sources)
+        val succeeded = outcomes.filter { it.second.isSuccess }
+        if (succeeded.isEmpty()) return Result.retry()
+        val previous = readM3uCatalogCache(context)
+        val refreshedNames = succeeded.map { it.first }.toSet()
+        val preserved = previous.filterNot { it.source in refreshedNames }
+        val fetched = succeeded.flatMap { it.second.getOrDefault(emptyList()) }
+        val updated = mergeCatalogEntries(preserved, fetched).filterNot { deletionKey(it) in deleted }
+        saveM3uCatalogCache(context, updated)
+        Result.success()
+    } catch (_: Exception) {
+        Result.retry()
+    }
+}
+
+class CinemoraIptvRefreshWorker(
+    appContext: Context,
+    workerParameters: WorkerParameters
+) : CoroutineWorker(appContext, workerParameters) {
+    override suspend fun doWork(): Result = try {
+        val context = applicationContext
+        val channelUrls = readSavedPlaylistUrls(context, "cinemora-channel-playlists")
+        val sources = CHANNEL_PLAYLIST_SOURCES + channelUrls.distinct().map { url ->
+            PlaylistSource(channelPlaylistSourceName(url), url, "قناة")
+        }
+        val m3uResults = fetchCatalogSources(sources)
+        val portals = readStalkerPortals(context)
+        val magResults = withContext(Dispatchers.IO) {
+            coroutineScope {
+                portals.map { portal ->
+                    async { portal to runCatching { fetchStalkerPortalChannels(portal) } }
+                }.awaitAll()
+            }
+        }
+        val previous = readIptvCatalogCache(context) ?: readCatalogCache(context)?.channels.orEmpty()
+        val successfulM3u = m3uResults.filter { it.second.isSuccess }
+        val successfulMag = magResults.filter { it.second.isSuccess }
+        val refreshedSources = successfulM3u.map { it.first }.toSet() +
+            successfulMag.flatMap { it.second.getOrDefault(emptyList()).map { entry -> entry.source } }
+        val preserved = previous.filterNot { it.source in refreshedSources }
+        val fresh = successfulM3u.flatMap { it.second.getOrDefault(emptyList()) } +
+            successfulMag.flatMap { it.second.getOrDefault(emptyList()) }
+        val deleted = context.getSharedPreferences("cinemora-iptv-deleted", Context.MODE_PRIVATE)
+            .readStringSet("keys")
+        val updated = mergeChannelEntries(preserved, fresh).filterNot { deletionKey(it) in deleted }
+        portals.forEach { portal ->
+            val result = magResults.firstOrNull { it.first.id == portal.id }?.second
+            if (result != null) {
+                val revised = readStalkerPortals(context).map { saved ->
+                    if (saved.id == portal.id) saved.copy(
+                        connectionStatus = if (result.isSuccess) "تم الاتصال" else "تعذر الاتصال",
+                        fetchedChannelCount = result.getOrNull()?.size,
+                        lastCheckedAt = System.currentTimeMillis()
+                    ) else saved
+                }
+                writeStalkerPortals(context, revised)
+            }
+        }
+        if (m3uResults.isNotEmpty() || successfulMag.isNotEmpty()) saveIptvCatalogCache(context, updated)
         Result.success()
     } catch (_: Exception) {
         Result.retry()
@@ -2445,6 +2514,12 @@ fun CinemoraRoot() {
     }
     val deletedPrefs = remember(context) {
         context.getSharedPreferences("cinemora-deleted-catalog", Context.MODE_PRIVATE)
+    }
+    val m3uDeletedPrefs = remember(context) {
+        context.getSharedPreferences("cinemora-m3u-deleted", Context.MODE_PRIVATE)
+    }
+    val iptvDeletedPrefs = remember(context) {
+        context.getSharedPreferences("cinemora-iptv-deleted", Context.MODE_PRIVATE)
     }
     val favoritesPrefs = remember(context) {
         context.getSharedPreferences("cinemora-favorites", Context.MODE_PRIVATE)
@@ -2496,6 +2571,12 @@ fun CinemoraRoot() {
     var newCatalogItems by remember { mutableStateOf(emptyList<CatalogEntry>()) }
     var deletedCatalogKeys by remember(deletedPrefs) {
         mutableStateOf(deletedPrefs.readStringSet("keys"))
+    }
+    var deletedM3uKeys by remember(m3uDeletedPrefs) {
+        mutableStateOf(m3uDeletedPrefs.readStringSet("keys"))
+    }
+    var deletedIptvKeys by remember(iptvDeletedPrefs) {
+        mutableStateOf(iptvDeletedPrefs.readStringSet("keys"))
     }
     var favoriteCatalogKeys by remember(favoritesPrefs) {
         mutableStateOf(favoritesPrefs.readStringSet("keys"))
@@ -2642,7 +2723,7 @@ fun CinemoraRoot() {
                         }
                         else -> {
                             m3uCatalog = mergeCatalogEntries(m3uCatalog, imported)
-                                .filterNot { deletionKey(it) in deletedCatalogKeys }
+                                .filterNot { deletionKey(it) in deletedM3uKeys }
                             localMovieFiles = (localMovieFiles + fileSources).distinct()
                             playlistPrefs.edit().putStringSet("local_files", localMovieFiles.toSet()).apply()
                             val saved = withContext(Dispatchers.IO) {
@@ -2799,7 +2880,7 @@ fun CinemoraRoot() {
                 val fetchedItems = succeeded.flatMap { it.second.getOrDefault(emptyList()) }
                 val updated = mergeCatalogEntries(preserved, fetchedItems)
                     .filter { it.streamUrls.isNotEmpty() && it.streamUrls.none(::isBlockedArchiveUrl) }
-                    .filterNot { deletionKey(it) in deletedCatalogKeys }
+                    .filterNot { deletionKey(it) in deletedM3uKeys }
                 m3uCatalog = updated
                 val saved = withContext(Dispatchers.IO) {
                     runCatching { saveM3uCatalogCache(context, updated) }.isSuccess
@@ -3128,7 +3209,7 @@ fun CinemoraRoot() {
                 }
             val independentM3u = withContext(Dispatchers.IO) { readM3uCatalogCache(context) }
             m3uCatalog = mergeCatalogEntries(independentM3u, migratedM3u)
-                .filterNot { deletionKey(it) in deletedCatalogKeys }
+                .filterNot { deletionKey(it) in deletedM3uKeys }
             catalog = publicMovies
             channelCatalog = cached.channels.filterNot { deletionKey(it) in deletedCatalogKeys }
             adultCatalog = cached.mature.filterNot { deletionKey(it) in deletedCatalogKeys }
