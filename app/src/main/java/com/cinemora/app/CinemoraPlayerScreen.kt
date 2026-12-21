@@ -22,9 +22,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.awaitFirstDown
-import androidx.compose.ui.input.pointer.waitForUpOrCancellation
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -1562,12 +1562,6 @@ fun CinemoraPlayerScreen(
                     Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color.Black)
-                        .pointerInteropFilter { event ->
-                            if (isChannelPlayback && event.actionMasked == MotionEvent.ACTION_UP) {
-                                channelQueueVisible = !channelQueueVisible
-                            }
-                            false
-                        }
                 ) {
                     CinemoraPlaybackSurface(
                         player = player,
