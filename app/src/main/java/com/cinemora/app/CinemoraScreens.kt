@@ -2805,7 +2805,7 @@ fun CinemoraRoot() {
     }
 
     // Refresh personal IPTV subscriptions only; never call movie catalog providers here.
-    val refreshChannelPlaylists: () -> Unit = {
+    val refreshChannelPlaylists: (Boolean) -> Unit = { includeMag ->
         scope.launch {
             if (channelRefreshing) return@launch
             channelRefreshing = true
@@ -2821,7 +2821,7 @@ fun CinemoraRoot() {
                         }.awaitAll()
                     }
                 }
-                val magSnapshot = stalkerPortals
+                val magSnapshot = if (includeMag) stalkerPortals else emptyList()
                 val magResults = withContext(Dispatchers.IO) {
                     coroutineScope {
                         magSnapshot.map { portal ->
@@ -4181,7 +4181,7 @@ private fun CinemoraHomeScreen(
     libraryRefreshWarning: String?,
     channelRefreshMessage: String?,
     channelRefreshing: Boolean,
-    onRefreshChannelPlaylists: () -> Unit,
+    onRefreshChannelPlaylists: (Boolean) -> Unit,
     catalogResolving: Boolean,
     onLoadCatalog: () -> Unit,
     onAddPlaylist: (String) -> Boolean,
@@ -4610,7 +4610,7 @@ private fun CatalogSection(
     libraryRefreshWarning: String?,
     channelRefreshMessage: String?,
     channelRefreshing: Boolean,
-    onRefreshChannelPlaylists: () -> Unit,
+    onRefreshChannelPlaylists: (Boolean) -> Unit,
     isResolving: Boolean,
     onLoad: () -> Unit,
     onAddPlaylist: (String) -> Boolean,
@@ -4790,7 +4790,7 @@ private fun CatalogSection(
         kotlinx.coroutines.delay(350)
         if (autoLoadAfterSmartImport) {
             autoLoadAfterSmartImport = false
-            onRefreshChannelPlaylists()
+            onRefreshChannelPlaylists(false)
         }
     }
 
@@ -5274,7 +5274,7 @@ private fun CatalogSection(
         }
         if (selectedShelf == "القنوات") {
             Button(
-                onClick = onRefreshChannelPlaylists,
+                onClick = { onRefreshChannelPlaylists(true) },
                 enabled = !channelRefreshing,
                 modifier = Modifier.fillMaxWidth().height(50.dp),
                 shape = RoundedCornerShape(14.dp),
