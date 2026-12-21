@@ -265,6 +265,10 @@ internal fun AdultSourceScoutPanel(query: String) {
                                 val from = yearFrom.toIntOrNull()
                                 val to = yearTo.toIntOrNull()
                                 if (searching || searchText.trim().length < 2) return@Button
+                                if (containsAgeRiskSignal(searchText)) {
+                                    status = "لا يمكن البحث عن عبارات توحي بقاصرين أو بأعمار غير مؤكدة. استخدم عبارات تخص بالغين بشكل صريح."
+                                    return@Button
+                                }
                                 if (from == null || to == null || from !in 1888..2100 || to !in 1888..2100 || from > to) {
                                     status = "أدخل نطاق سنوات صحيحاً: من 1888 إلى 2100، وسنة البداية لا تتجاوز النهاية."
                                     return@Button
@@ -476,9 +480,9 @@ private fun fetchAdultSourceBatch(
                         val domain = spec.domain.orEmpty().lowercase(Locale.ROOT)
                         host == domain || host.endsWith("." + domain)
                     } ?: return@mapNotNull null
-                    if (!isSpecificAdultContentUrl(href)) return@mapNotNull null
+                    if (!isSpecificAdultContentUrl(href) || containsAgeRiskSignal(href)) return@mapNotNull null
                     val title = decodeHtml(rawTitle).replace(Regex("\\s+"), " ").trim().take(180)
-                    if (title.isBlank()) return@mapNotNull null
+                    if (title.isBlank() || containsAgeRiskSignal(title)) return@mapNotNull null
                     val overlaps = queryTerms.count { title.lowercase(Locale.ROOT).contains(it) }
                     if (queryTerms.isNotEmpty() && overlaps == 0) return@mapNotNull null
                     val yearText = title + " " + uri.path.orEmpty()
@@ -644,6 +648,12 @@ private fun parseAdultCensusSources(rawJson: String): List<AdultSourceSpec> {
         )
     }
     return output.distinctBy { it.domain }.sortedBy { it.domain }
+}
+
+private fun containsAgeRiskSignal(value: String): Boolean {
+    val normalized = value.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), " ")
+    val signals = listOf("teen", "schoolgirl", "schoolboy", "underage", "minor", "loli", "shota", "barely legal", "pre teen", "preteen", "child", "jailbait", "young girl", "young boy")
+    return signals.any { normalized.contains(it) }
 }
 
 private fun isValidPublicDomain(domain: String): Boolean {
