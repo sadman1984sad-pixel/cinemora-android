@@ -23,3 +23,11 @@ This change extends the existing in-app **التتبّع الذكي / Deep Scout
 - Image selection stays local until the user explicitly shares it through Android's share sheet.
 - Social search submits the text query to DuckDuckGo's public HTML search endpoint. Do not put passwords, account tokens, private group messages, or personal data into the search box.
 - Search failures and empty results do not clear the saved movie catalog, M3U subscriptions, favorites, or local playback status.
+
+## Age-gated adult-source discovery extension
+
+The existing Deep Scout panel now includes an expandable, separate 18+ source category. It is hidden behind an in-app age self-attestation, shows a distinct warning before opening each result, and uses Android's chooser so the user chooses the external browser. Search results are title/link text only; the app does not load explicit previews in this category.
+
+The initial curated catalogue includes verified-domain entries for TXXX, XNXX, XVideos, xHamster, PornGo, Eporner, Pornhub, Thumbzilla, RedTube, YouPorn, Tube8, Noodlemagazine, SpankBang, Brazzers, Reality Kings, Naughty America, Adult Time, ManyVids, Clips4Sale, OnlyFans and Fansly. The screenshot labels DesiGirl, Luxe Video and Pornxxx are shown as pending domain verification and are deliberately not searched or opened through guessed domains.
+
+This is not an exhaustive directory of every similar website. The adapter searches public DuckDuckGo HTML results constrained to the curated HTTPS host allowlist. It does not crawl site accounts, private areas, paid/member-only pages, or bypass age checks, subscriptions, or regional restrictions. Some sites may block indexing, change domains, or return no results. A self-attestation UI is not formal age verification and does not replace jurisdiction-specific legal compliance; the app must be configured for any stronger age assurance required in its distribution region. Results are discovery links only, not a guarantee of authorization, availability, or playback.
