@@ -84,7 +84,16 @@ private val adultSourceCatalogue = listOf(
     AdultSourceSpec("ManyVids", "manyvids.com", "قد يتطلب حساباً أو شراءً"),
     AdultSourceSpec("Clips4Sale", "clips4sale.com", "قد يتطلب حساباً أو شراءً"),
     AdultSourceSpec("OnlyFans", "onlyfans.com", "محتوى منشئين؛ قد يتطلب اشتراكاً"),
-    AdultSourceSpec("Fansly", "fansly.com", "محتوى منشئين؛ قد يتطلب اشتراكاً")
+    AdultSourceSpec("Fansly", "fansly.com", "محتوى منشئين؛ قد يتطلب اشتراكاً"),
+    AdultSourceSpec("TNAFlix", "tnaflix.com", "محتوى مقيّد عمرياً"),
+    AdultSourceSpec("Beeg", "beeg.com", "محتوى مقيّد عمرياً"),
+    AdultSourceSpec("BangBros", "bangbros.com", "قد يتطلب اشتراكاً"),
+    AdultSourceSpec("Digital Playground", "digitalplayground.com", "قد يتطلب اشتراكاً"),
+    AdultSourceSpec("BANG!", "bang.com", "قد يتطلب اشتراكاً"),
+    AdultSourceSpec("AdultEmpire", "adultempire.com", "شراء أو مشاهدة حسب العنوان"),
+    AdultSourceSpec("TeamSkeet", "teamskeet.com", "قد يتطلب اشتراكاً"),
+    AdultSourceSpec("Adult Time", "adulttime.xxx", "قد يتطلب اشتراكاً"),
+    AdultSourceSpec("Vixen Plus", "vixenplus.com", "قد يتطلب اشتراكاً"),
 )
 
 @Composable
