@@ -3805,11 +3805,11 @@ private fun searchInternetArchiveFilms(rawQuery: String): List<DeepScoutResult> 
         }
         .take(6)
         .joinToString(" ")
-        .replace("\\\\", " ").replace("\\\"", " ")
+        .replace("\\", " ").replace("\"", " ")
     val query = if (descriptionKeywords.isNotBlank() && clean.split(Regex("""\s+""")).size >= 5) {
-        "mediatype:movies AND (title:\\"$safeQuery\\" OR description:\\"$safeQuery\\" OR description:\\"$descriptionKeywords\\")"
+        "mediatype:movies AND (title:\"$safeQuery\" OR description:\"$safeQuery\" OR description:\"$descriptionKeywords\")"
     } else {
-        "mediatype:movies AND (title:\\"$safeQuery\\" OR description:\\"$safeQuery\\")"
+        "mediatype:movies AND (title:\"$safeQuery\" OR description:\"$safeQuery\")"
     }
     val fields = listOf("identifier", "title", "year", "creator", "licenseurl", "description")
         .joinToString("&") { "fl[]=" + java.net.URLEncoder.encode(it, "UTF-8") }
