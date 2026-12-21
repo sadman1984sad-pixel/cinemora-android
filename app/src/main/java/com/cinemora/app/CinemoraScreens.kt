@@ -2657,7 +2657,7 @@ fun CinemoraRoot() {
                 val cachedBeforeRefresh = withContext(Dispatchers.IO) { readCatalogCache(context) }
             val customSources = customPlaylistUrls.distinct().mapIndexed { index, url ->
                 val type = if (includes(url, "series", "shows", "مسلسلات")) "مسلسل" else "فيلم"
-                PlaylistSource("قائمة مضافة " + (index + 1), url, type)
+                PlaylistSource(customPlaylistSourceName(url), url, type)
             }
             val allSources = PLAYLIST_SOURCES + customSources
             val channelSources = CHANNEL_PLAYLIST_SOURCES + channelPlaylistUrls.distinct().mapIndexed { index, url ->
@@ -4861,14 +4861,32 @@ private fun CatalogSection(
         }
     }
 
-    val userM3uSources = remember(customPlaylistSourceOptions, localMovieFiles) {
-        (customPlaylistSourceOptions + localMovieFiles).toSet()
+    // User-added M3U sources are tagged with a stable, credential-free source identity.
+    // Also recognize the legacy ordinal labels so previously cached entries cannot leak
+    // into the integrated CINEMORA catalog after upgrading.
+    val legacyM3uSourceNames = remember(customPlaylistUrls) {
+        customPlaylistUrls.distinct().mapIndexed { index, url ->
+            "قائمة مضافة " + (index + 1) to customPlaylistSourceName(url)
+        }.toMap()
+    }
+    val userM3uSources = remember(customPlaylistSourceOptions, localMovieFiles, legacyM3uSourceNames) {
+        (customPlaylistSourceOptions + localMovieFiles + legacyM3uSourceNames.keys).toSet()
+    }
+    val userIptvSources = remember(channelPlaylistUrls, localChannelFiles, stalkerPortals) {
+        (channelPlaylistUrls.map(::channelPlaylistSourceName) +
+            localChannelFiles +
+            stalkerPortals.map { it.name }).toSet()
     }
     val shelfItems = when (selectedShelf) {
         "إدارة M3U", "قوائم M3U" -> emptyList()
-        "محتوى M3U" -> items.filter { it.source == selectedCustomPlaylistSource }
-        "اشتراكات IPTV" -> if (selectedChannelSource == "الكل") channels
-            else channels.filter { it.source == selectedChannelSource }
+        "محتوى M3U" -> items.filter { entry ->
+            entry.source == selectedCustomPlaylistSource ||
+                legacyM3uSourceNames[entry.source] == selectedCustomPlaylistSource
+        }
+        "اشتراكات IPTV" -> channels.filter { entry ->
+            entry.source in userIptvSources &&
+                (selectedChannelSource == "الكل" || entry.source == selectedChannelSource)
+        }
         "المفضلة" -> favoriteEntries
         "القائمة الجديدة" -> newItems.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) }
         "الأفلام" -> items.filter {
@@ -4879,8 +4897,10 @@ private fun CatalogSection(
             it.contentType == "مسلسل" &&
                 it.source !in userM3uSources && !it.source.startsWith("ملف محلي •")
         }
-        "القنوات", "اشتراكات IPTV" -> if (selectedChannelSource == "الكل") channels
-            else channels.filter { it.source == selectedChannelSource }
+        "القنوات" -> channels.filter { entry ->
+            entry.source in userIptvSources &&
+                (selectedChannelSource == "الكل" || entry.source == selectedChannelSource)
+        }
         "القسم الخاص" -> if (privateShelfUnlocked) privateItems else emptyList()
         else -> items.filterNot {
             matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) ||
