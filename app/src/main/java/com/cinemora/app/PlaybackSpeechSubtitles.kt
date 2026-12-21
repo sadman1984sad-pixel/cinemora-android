@@ -218,7 +218,7 @@ internal fun writeMonoPcmWav(file: File, pcm16: ByteArray, sampleRateHz: Int) {
 
 private const val WHISPER_BASE_SHA256 = "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"
 
-internal suspend fun ensureWhisperTinyModel(
+internal suspend fun ensureWhisperBaseModel(
     context: Context,
     onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit
 ): File = withContext(Dispatchers.IO) {
@@ -239,7 +239,7 @@ internal suspend fun ensureWhisperTinyModel(
         connectTimeout = 30000
         readTimeout = 60000
         instanceFollowRedirects = true
-        setRequestProperty("User-Agent", "CINEMORA-Android/0.8.0")
+        setRequestProperty("User-Agent", "CINEMORA-Android/0.9.5")
     }
     try {
         connection.connect()
