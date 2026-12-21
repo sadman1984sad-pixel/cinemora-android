@@ -5,7 +5,7 @@ This change extends the existing in-app **التتبّع الذكي / Deep Scout
 ## Implemented in this branch
 
 - Natural-language mode selector for a plot, remembered scene, character, or ending. The existing discovery query field changes its prompt/label in this mode; the same query is searched against the app's available public film indexes. Internet Archive discovery now checks both title and description metadata and derives a limited set of non-stopword terms for longer descriptions.
-- Image selection from Android's photo picker, local preview, and an explicit Android share action to a compatible visual-search app (for example, Google Lens where installed). The user then brings the candidate title back to Deep Scout for metadata/source searching.
+- Selection of one to five film stills from Android's photo picker, local previews, and an explicit multi-image Android share action to a compatible visual-search app (for example, Google Lens where installed). The user then brings the candidate title back to Deep Scout for metadata/source searching.
 - Public social-index search for indexed result pages on Telegram, Reddit, Discord, Mastodon, and Lemmy. Results are limited to HTTPS pages on the supported domains and are opened only after a user tap.
 - Manual opening of user-supplied HTTPS community links on those supported platforms, allowing the official app/browser to apply the user's own login, invitation, membership, or subscription rights.
 
