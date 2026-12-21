@@ -4048,7 +4048,8 @@ private data class DeepScoutResult(
     val source: String,
     val pageUrl: String,
     val playableEntry: CatalogEntry? = null,
-    val licenseUrl: String? = null
+    val licenseUrl: String? = null,
+    val durationSeconds: Long? = null
 )
 
 private fun isAllowedArchiveLicense(value: String?): Boolean {
@@ -4357,11 +4358,16 @@ private fun isOpenPeerTubeLicense(label: String): Boolean {
         value.contains("cc0")
 }
 
-private fun formatDiscoveryDuration(seconds: Int): String {
-    val safe = seconds.coerceAtLeast(0)
-    val hours = safe / 3600
-    val minutes = (safe % 3600) / 60
-    return if (hours > 0) "${hours}س ${minutes}د" else "${minutes}د"
+private fun formatDiscoveryDuration(totalSeconds: Long): String {
+    val safe = totalSeconds.coerceAtLeast(0L)
+    val hours = safe / 3600L
+    val minutes = (safe % 3600L) / 60L
+    val seconds = safe % 60L
+    return when {
+        hours > 0L -> "${hours}س ${minutes}د ${seconds}ث"
+        minutes > 0L -> "${minutes}د ${seconds}ث"
+        else -> "${seconds}ث"
+    }
 }
 
 /**
@@ -4387,8 +4393,7 @@ private fun searchSepiaPeerTubeFilms(rawQuery: String): List<DeepScoutResult> {
     for (index in 0 until minOf(videos.length(), 12)) {
         val video = videos.optJSONObject(index) ?: continue
         if (video.optBoolean("nsfw", false) || video.optBoolean("isLive", false)) continue
-        val duration = video.optInt("duration", 0)
-        if (duration < 40 * 60) continue
+        val duration = video.optInt("duration", 0).coerceAtLeast(0)
         val pageUrl = video.optString("url").trim()
         val title = video.optString("name").trim()
         if (title.isBlank() || !safePublicHttpsUrl(pageUrl)) continue
@@ -4399,7 +4404,6 @@ private fun searchSepiaPeerTubeFilms(rawQuery: String): List<DeepScoutResult> {
         val creator = account?.optString("displayName").orEmpty()
             .ifBlank { account?.optString("name").orEmpty() }
         val description = buildList {
-            add("المدة: ${formatDiscoveryDuration(duration)}")
             if (creator.isNotBlank()) add("الناشر: $creator")
             add("الترخيص المعلن: $licenseLabel")
             add("فيديو طويل من شبكة PeerTube؛ لم يُختبر التشغيل حتى الآن.")
@@ -4425,7 +4429,8 @@ private fun searchSepiaPeerTubeFilms(rawQuery: String): List<DeepScoutResult> {
             year = video.optString("publishedAt").take(4).takeIf { it.matches(Regex("""\d{4}""")) },
             source = "SepiaSearch • فهرس PeerTube العام",
             pageUrl = pageUrl,
-            playableEntry = entry
+            playableEntry = entry,
+            durationSeconds = duration.toLong().takeIf { it > 0L }
         )
     }
     return results.distinctBy { it.pageUrl }
