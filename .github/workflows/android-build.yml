@@ -77,7 +77,7 @@ jobs:
         run: |
           set -euo pipefail
           yes | sdkmanager --licenses > /dev/null || true
-          image="system-images;android-30;default;x86_64"
+          image="system-images;android-28;default;x86"
           for attempt in 1 2 3; do
             echo "Installing emulator image (attempt ${attempt}/3)..."
             if sdkmanager --install "$image" --channel=0; then
@@ -85,7 +85,7 @@ jobs:
               exit 0
             fi
             echo "SDK image download failed; removing partial files before retry."
-            rm -rf "$ANDROID_HOME/system-images/android-30/default/x86_64"
+            rm -rf "$ANDROID_HOME/system-images/android-28/default/x86"
             rm -rf "$HOME/.android/cache"
             sleep 5
           done
@@ -100,13 +100,13 @@ jobs:
           ANDROID_I_WANT_MY_TCG: "yes"
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 30
+          api-level: 28
           target: default
-          arch: x86_64
+          arch: x86
           profile: pixel_2
           force-avd-creation: true
           emulator-boot-timeout: 600
           emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -camera-back none"
           disable-animations: true
           script: |
-            echo 'c2V0IC1ldW8gcGlwZWZhaWwKcGtnPSJjb20uY2luZW1vcmEuYXBwLnN0YW5kYWxvbmUwOTAiCmFwaz0iJEdJVEhVQl9XT1JLU1BBQ0UvYXBwL2J1aWxkL291dHB1dHMvYXBrL2RlYnVnL2FwcC1kZWJ1Zy5hcGsiCndhaXRfZm9yX2xhdW5jaCgpIHsgcGhhc2U9IiQxIjsgZWNobyAiTGF1bmNoaW5nIENJTkVNT1JBICgkcGhhc2UpLi4uIjsgYWRiIHNoZWxsIG1vbmtleSAtcCAiJHBrZyIgLWMgYW5kcm9pZC5pbnRlbnQuY2F0ZWdvcnkuTEFVTkNIRVIgMTsgcmVhZHk9MDsgZm9yIGF0dGVtcHQgaW4gJChzZXEgMSA2MCk7IGRvIGlmIGFkYiBzaGVsbCBwaWRvZiAiJHBrZyIgfCBncmVwIC1FcSAnWzAtOV0nOyB0aGVuIHJlYWR5PTE7IGJyZWFrOyBmaTsgaWYgYWRiIGxvZ2NhdCAtZCAtdCAzMDAwIC1zIEFuZHJvaWRSdW50aW1lOkUgfCBncmVwIC1FICdGQVRBTCBFWENFUFRJT04uKmNvbVxcLmNpbmVtb3JhfFByb2Nlc3M6WyBdY29tXFwuY2luZW1vcmEnOyB0aGVuIGFkYiBsb2djYXQgLWQgLXQgNTAwMDsgcmV0dXJuIDE7IGZpOyBzbGVlcCAyOyBkb25lOyBpZiBbICIkcmVhZHkiIC1uZSAxIF07IHRoZW4gYWRiIHNoZWxsIGR1bXBzeXMgcGFja2FnZSAiJHBrZyIgfHwgdHJ1ZTsgYWRiIGxvZ2NhdCAtZCAtdCA1MDAwOyByZXR1cm4gMTsgZmk7IHNsZWVwIDU7IGFkYiBzaGVsbCBkdW1wc3lzIGFjdGl2aXR5IGFjdGl2aXRpZXMgfCBncmVwIC1GICIkcGtnIiB8fCB7IGFkYiBzaGVsbCBkdW1wc3lzIGFjdGl2aXR5IGFjdGl2aXRpZXM7IGFkYiBsb2djYXQgLWQgLXQgNTAwMDsgcmV0dXJuIDE7IH07IGlmIGFkYiBsb2djYXQgLWQgLXQgNTAwMCAtcyBBbmRyb2lkUnVudGltZTpFIHwgZ3JlcCAtRSAnRkFUQUwgRVhDRVBUSU9OLipjb21cXC5jaW5lbW9yYXxQcm9jZXNzOlsgXWNvbVxcLmNpbmVtb3JhJzsgdGhlbiBhZGIgbG9nY2F0IC1kIC10IDUwMDA7IHJldHVybiAxOyBmaTsgZWNobyAiQ0lORU1PUkEgJHBoYXNlIGxhdW5jaCB2ZXJpZmllZC4iOyB9CmVjaG8gIkluc3RhbGxpbmcgQ0lORU1PUkEgMC45LjYgKCRwa2cpLi4uIjsgYWRiIHdhaXQtZm9yLWRldmljZTsgdGVzdCAtcyAiJGFwayI7IGFkYiBpbnN0YWxsIC1yICIkYXBrIjsgYWRiIHNoZWxsIHBtIHBhdGggIiRwa2ciOyBhZGIgbG9nY2F0IC1jOyBhZGIgc2hlbGwgYW0gZm9yY2Utc3RvcCAiJHBrZyIgfHwgdHJ1ZTsgd2FpdF9mb3JfbGF1bmNoIGZpcnN0OyBhZGIgc2hlbGwgYW0gZm9yY2Utc3RvcCAiJHBrZyI7IHNsZWVwIDM7IGlmIGFkYiBzaGVsbCBwaWRvZiAiJHBrZyIgfCBncmVwIC1FcSAnWzAtOV0nOyB0aGVuIGVjaG8gIlByb2Nlc3Mgc3Vydml2ZWQgZm9yY2Utc3RvcCI7IGV4aXQgMTsgZmk7IHdhaXRfZm9yX2xhdW5jaCBjb2xkLXJlbGF1bmNoOyBlY2hvICJDSU5FTU9SQSBmaXJzdC1sYXVuY2ggYW5kIGNvbGQtcmVsYXVuY2ggc21va2UgdGVzdHMgcGFzc2VkLiIK' | base64 -d | sed 's/adb logcat -c;/adb logcat -c || true;/g' | bash
+            echo 'c2V0IC1ldW8gcGlwZWZhaWwKcGtnPSJjb20uY2luZW1vcmEuYXBwLnN0YW5kYWxvbmUwOTAiCmFwaz0iJEdJVEhVQl9XT1JLU1BBQ0UvYXBwL2J1aWxkL291dHB1dHMvYXBrL2RlYnVnL2FwcC1kZWJ1Zy5hcGsiCndhaXRfZm9yX2xhdW5jaCgpIHsgcGhhc2U9IiQxIjsgZWNobyAiTGF1bmNoaW5nIENJTkVNT1JBICgkcGhhc2UpLi4uIjsgYWRiIHNoZWxsIG1vbmtleSAtcCAiJHBrZyIgLWMgYW5kcm9pZC5pbnRlbnQuY2F0ZWdvcnkuTEFVTkNIRVIgMTsgcmVhZHk9MDsgZm9yIGF0dGVtcHQgaW4gJChzZXEgMSA2MCk7IGRvIGlmIGFkYiBzaGVsbCBwaWRvZiAiJHBrZyIgfCBncmVwIC1FcSAnWzAtOV0nOyB0aGVuIHJlYWR5PTE7IGJyZWFrOyBmaTsgaWYgYWRiIGxvZ2NhdCAtZCAtdCAzMDAwIC1zIEFuZHJvaWRSdW50aW1lOkUgfCBncmVwIC1FICdGQVRBTCBFWENFUFRJT04uKmNvbVwuY2luZW1vcmF8UHJvY2VzczpbIF1jb21cLmNpbmVtb3JhJzsgdGhlbiBhZGIgbG9nY2F0IC1kIC10IDUwMDA7IHJldHVybiAxOyBmaTsgc2xlZXAgMjsgZG9uZTsgaWYgWyAiJHJlYWR5IiAtbmUgMSBdOyB0aGVuIGFkYiBzaGVsbCBkdW1wc3lzIHBhY2thZ2UgIiRwa2ciIHx8IHRydWU7IGFkYiBsb2djYXQgLWQgLXQgNTAwMDsgcmV0dXJuIDE7IGZpOyBzbGVlcCA1OyBhZGIgc2hlbGwgZHVtcHN5cyBhY3Rpdml0eSBhY3Rpdml0aWVzIHwgZ3JlcCAtRiAiJHBrZyIgfHwgeyBhZGIgc2hlbGwgZHVtcHN5cyBhY3Rpdml0eSBhY3Rpdml0aWVzOyBhZGIgbG9nY2F0IC1kIC10IDUwMDA7IHJldHVybiAxOyB9OyBpZiBhZGIgbG9nY2F0IC1kIC10IDUwMDAgLXMgQW5kcm9pZFJ1bnRpbWU6RSB8IGdyZXAgLUUgJ0ZBVEFMIEVYQ0VQVElPTi4qY29tXC5jaW5lbW9yYXxQcm9jZXNzOlsgXWNvbVwuY2luZW1vcmEnOyB0aGVuIGFkYiBsb2djYXQgLWQgLXQgNTAwMDsgcmV0dXJuIDE7IGZpOyBlY2hvICJDSU5FTU9SQSAkcGhhc2UgbGF1bmNoIHZlcmlmaWVkLiI7IH0KZWNobyAiSW5zdGFsbGluZyBDSU5FTU9SQSAwLjkuNiAoJHBrZykuLi4iOyBhZGIgd2FpdC1mb3ItZGV2aWNlOyB0ZXN0IC1zICIkYXBrIjsgYWRiIGluc3RhbGwgLXIgIiRhcGsiOyBhZGIgc2hlbGwgcG0gcGF0aCAiJHBrZyI7IGFkYiBsb2djYXQgLWM7IGFkYiBzaGVsbCBhbSBmb3JjZS1zdG9wICIkcGtnIiB8fCB0cnVlOyB3YWl0X2Zvcl9sYXVuY2ggZmlyc3Q7IGFkYiBzaGVsbCBhbSBmb3JjZS1zdG9wICIkcGtnIjsgc2xlZXAgMzsgaWYgYWRiIHNoZWxsIHBpZG9mICIkcGtnIiB8IGdyZXAgLUVxICdbMC05XSc7IHRoZW4gZWNobyAiUHJvY2VzcyBzdXJ2aXZlZCBmb3JjZS1zdG9wIjsgZXhpdCAxOyBmaTsgd2FpdF9mb3JfbGF1bmNoIGNvbGQtcmVsYXVuY2g7IGVjaG8gIkNJTkVNT1JBIGZpcnN0LWxhdW5jaCBhbmQgY29sZC1yZWxhdW5jaCBzbW9rZSB0ZXN0cyBwYXNzZWQuIgo=' | base64 -d | sed 's/adb logcat -c;/adb logcat -c || true;/g' | bash
