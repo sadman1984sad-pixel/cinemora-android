@@ -21,8 +21,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.pointerInteropFilter
+import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -1375,9 +1374,12 @@ fun CinemoraPlayerScreen(
                         ) {
                             channelTitles.forEachIndexed { index, channelName ->
                                 Surface(
-                                    onClick = { onSelectChannel(index); channelQueueVisible = false },
                                     color = if (index == selectedChannelIndex) Color(0xFFC6A66F) else Color(0xFF1A2737),
-                                    shape = RoundedCornerShape(12.dp)
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.clickable {
+                                        onSelectChannel(index)
+                                        channelQueueVisible = false
+                                    }
                                 ) {
                                     Text(
                                         channelName,
@@ -1585,9 +1587,12 @@ fun CinemoraPlayerScreen(
                             ) {
                                 channelTitles.forEachIndexed { index, channelName ->
                                     Surface(
-                                        onClick = { onSelectChannel(index); channelQueueVisible = false },
                                         color = if (index == selectedChannelIndex) Color(0xFFC6A66F) else Color(0xFF1A2737),
-                                        shape = RoundedCornerShape(10.dp)
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.clickable {
+                                            onSelectChannel(index)
+                                            channelQueueVisible = false
+                                        }
                                     ) {
                                         Text(
                                             channelName,
