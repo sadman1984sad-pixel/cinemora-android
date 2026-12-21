@@ -682,14 +682,33 @@ fun CinemoraPlayerScreen(
             kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
                 runCatching {
                     val modelDir = File(context.filesDir, "speech-models")
-                    if (!modelDir.exists()) modelDir.mkdirs()
+                    if (!modelDir.exists() && !modelDir.mkdirs()) {
+                        error("تعذر إنشاء مجلد حفظ نموذج التعرف الصوتي.")
+                    }
+                    val staging = File(modelDir, "whisper-imported.bin.importing")
                     val imported = File(modelDir, "whisper-imported.bin")
                     context.contentResolver.openInputStream(uri)?.use { input ->
-                        imported.outputStream().buffered().use { output -> input.copyTo(output) }
+                        staging.outputStream().buffered().use { output -> input.copyTo(output) }
                     } ?: error("تعذر قراءة ملف النموذج المحدد.")
-                    require(imported.length() >= 50L * 1024L * 1024L) {
-                        "حجم الملف صغير جداً ليكون نموذج Whisper صالحاً."
+                    require(isValidWhisperGgmlModel(staging)) {
+                        "هذا الملف ليس نموذج Whisper GGML متوافقاً. اختر ggml-base.bin أو نموذج GGML متوافقاً؛ لا يكفي أن يكون حجمه كبيراً."
                     }
+                    val backup = File(modelDir, "whisper-imported.bin.previous")
+                    if (backup.exists()) backup.delete()
+                    if (imported.exists() && !imported.renameTo(backup)) {
+                        error("تعذر استبدال النموذج السابق بأمان.")
+                    }
+                    val installed = staging.renameTo(imported)
+                    if (!installed) {
+                        staging.copyTo(imported, overwrite = true)
+                        staging.delete()
+                    }
+                    if (!isValidWhisperGgmlModel(imported)) {
+                        imported.delete()
+                        if (backup.exists()) backup.renameTo(imported)
+                        error("فشل التحقق النهائي من النموذج بعد نسخه.")
+                    }
+                    backup.delete()
                     withContext(Dispatchers.Main) {
                         selectedSpeechModelPath = imported.absolutePath
                         selectedSpeechModelName = "نموذج مستورد • ${imported.length() / (1024L * 1024L)} MB"
@@ -822,7 +841,7 @@ fun CinemoraPlayerScreen(
                 withContext(Dispatchers.Main) { speechSubtitleStatus = message }
             }
             val modelFile = selectedSpeechModelPath?.let { path ->
-                File(path).takeIf { it.isFile && it.length() >= 50L * 1024L * 1024L }
+                File(path).takeIf(::isValidWhisperGgmlModel)
             } ?: ensureWhisperTinyModel(context) { downloaded, total ->
                 withContext(Dispatchers.Main) {
                     speechModelProgress = if (total > 0L) {
