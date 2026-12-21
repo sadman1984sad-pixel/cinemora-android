@@ -661,8 +661,8 @@ fun CinemoraPlayerScreen(
         }
     }
 
-    LaunchedEffect(overlayControlsVisible, expandedVideo, isPlaying) {
-        if (expandedVideo && overlayControlsVisible && isPlaying) {
+    LaunchedEffect(overlayControlsVisible, isPlaying) {
+        if (overlayControlsVisible && isPlaying) {
             delay(3500L)
             overlayControlsVisible = false
         }
@@ -1632,8 +1632,9 @@ fun CinemoraPlayerScreen(
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color.Black)
                         .pointerInteropFilter { event ->
-                            if (isChannelPlayback && event.actionMasked == MotionEvent.ACTION_UP) {
-                                channelQueueVisible = !channelQueueVisible
+                            if (event.actionMasked == MotionEvent.ACTION_UP) {
+                                overlayControlsVisible = !overlayControlsVisible
+                                if (isChannelPlayback) channelQueueVisible = !channelQueueVisible
                             }
                             false
                         }
@@ -1644,16 +1645,7 @@ fun CinemoraPlayerScreen(
                         providerPageUrl = providerPageUrl,
                         retryToken = retryToken,
                         modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-                            .pointerInput(isChannelPlayback) {
-                                if (isChannelPlayback) {
-                                    awaitEachGesture {
-                                        awaitFirstDown(requireUnconsumed = false)
-                                        if (waitForUpOrCancellation() != null) {
-                                            channelQueueVisible = !channelQueueVisible
-                                        }
-                                    }
-                                }
-                            },
+,
                         onYouTubePlaying = {
                             hasRenderedFirstFrame = true
                             isBuffering = false
@@ -1686,6 +1678,45 @@ fun CinemoraPlayerScreen(
                             statusMessage = "قد تحتاج الصفحة إلى المتصفح الرسمي أو تكون مقيدة جغرافياً."
                         }
                     )
+                    if ((overlayControlsVisible || !isPlaying) &&
+                        youtubeVideoId == null && providerPageUrl == null && !isBuffering
+                    ) {
+                        Surface(
+                            modifier = Modifier.align(Alignment.Center),
+                            color = Color(0xB8171A22),
+                            shape = RoundedCornerShape(50.dp)
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    if (isPlaying) player.pause() else player.play()
+                                    overlayControlsVisible = true
+                                },
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    if (isPlaying) "Ⅱ" else "▶",
+                                    color = Color(0xFFC6A66F),
+                                    fontSize = 25.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                    if (overlayControlsVisible && isLiveStream && isChannelPlayback) {
+                        Surface(
+                            modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
+                            color = Color(0xE61D3329),
+                            shape = RoundedCornerShape(50.dp)
+                        ) {
+                            Text(
+                                "● LIVE",
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                color = Color(0xFF8AD0A5),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                     if (isChannelPlayback && channelQueueVisible) {
                         Surface(
                             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -1826,15 +1857,7 @@ fun CinemoraPlayerScreen(
                             if (durationMs > 0L) TextButton(onClick = {
                                 player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
                             }) { Text("−10 ث", color = Color(0xFFC6A66F)) }
-                            Button(
-                                onClick = {
-                                    if (player.isPlaying) player.pause() else player.play()
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFFC6A66F),
-                                    contentColor = Color(0xFF070B12)
-                                )
-                            ) { Text(if (isPlaying) "إيقاف مؤقت" else "تشغيل") }
+
                             if (durationMs > 0L) TextButton(onClick = {
                                 player.seekTo((player.currentPosition + 10_000L).coerceAtMost(durationMs))
                             }) { Text("+10 ث", color = Color(0xFFC6A66F)) }
