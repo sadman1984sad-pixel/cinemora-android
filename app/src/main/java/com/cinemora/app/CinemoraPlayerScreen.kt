@@ -613,6 +613,7 @@ fun CinemoraPlayerScreen(
     var preferredSourceIndex by remember { mutableStateOf(0) }
     var currentSourceIndex by remember { mutableStateOf(0) }
     var expandedVideo by remember { mutableStateOf(false) }
+    var overlayControlsVisible by rememberSaveable { mutableStateOf(true) }
     var channelQueueVisible by rememberSaveable(channelPosition) { mutableStateOf(true) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
     var showSubtitleLanguageDialog by remember { mutableStateOf(false) }
@@ -657,6 +658,13 @@ fun CinemoraPlayerScreen(
                 activity.requestedOrientation = previousOrientation
                     ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
+        }
+    }
+
+    LaunchedEffect(overlayControlsVisible, expandedVideo) {
+        if (expandedVideo && overlayControlsVisible && isPlaying) {
+            delay(3500L)
+            overlayControlsVisible = false
         }
     }
 
@@ -1342,12 +1350,11 @@ fun CinemoraPlayerScreen(
                     providerPageUrl = providerPageUrl,
                     retryToken = retryToken,
                     modifier = Modifier.fillMaxSize().pointerInput(isChannelPlayback) {
-                        if (isChannelPlayback) {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false)
-                                if (waitForUpOrCancellation() != null) {
-                                    channelQueueVisible = !channelQueueVisible
-                                }
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            if (waitForUpOrCancellation() != null) {
+                                overlayControlsVisible = !overlayControlsVisible
+                                if (isChannelPlayback) channelQueueVisible = !channelQueueVisible
                             }
                         }
                     },
@@ -1383,6 +1390,38 @@ fun CinemoraPlayerScreen(
                         statusMessage = "قد تحتاج الصفحة إلى المتصفح الرسمي أو تكون مقيدة جغرافياً."
                     }
                 )
+                if (overlayControlsVisible || !isPlaying) {
+                    Surface(
+                        modifier = Modifier.align(Alignment.Center),
+                        color = Color(0xB8171A22),
+                        shape = RoundedCornerShape(50.dp)
+                    ) {
+                        TextButton(
+                            onClick = {
+                                if (isPlaying) player.pause() else player.play()
+                                overlayControlsVisible = true
+                            },
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                if (isPlaying) "Ⅱ" else "▶",
+                                color = Color(0xFFC6A66F),
+                                fontSize = 25.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    if (isLiveStream) {
+                        Surface(
+                            modifier = Modifier.align(Alignment.TopStart).padding(14.dp),
+                            color = Color(0xE61D3329),
+                            shape = RoundedCornerShape(50.dp)
+                        ) {
+                            Text("● LIVE", modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                color = Color(0xFF8AD0A5), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
                 if (speechSubtitlesEnabled && displayedSpeechCaption.isNotBlank()) {
                     Surface(
                         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.92f)
