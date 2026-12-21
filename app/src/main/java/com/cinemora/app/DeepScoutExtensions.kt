@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -63,15 +65,15 @@ internal fun DeepScoutExtensionsPanel(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var selectedImage by remember { mutableStateOf<Uri?>(null) }
+    var selectedImages by remember { mutableStateOf(emptyList<Uri>()) }
     var communityLink by remember { mutableStateOf("") }
     var socialResults by remember { mutableStateOf(emptyList<CommunityScoutHit>()) }
     var socialLoading by remember { mutableStateOf(false) }
     var socialMessage by remember { mutableStateOf<String?>(null) }
 
     val imagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri -> selectedImage = uri }
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris -> selectedImages = uris.take(5) }
 
     fun searchCommunities() {
         val term = query.trim()
@@ -174,28 +176,40 @@ internal fun DeepScoutExtensionsPanel(
                         onClick = { imagePicker.launch("image/*") },
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC6A66F))
-                    ) { Text("اختيار صورة", fontSize = 11.sp) }
-                    if (selectedImage != null) {
+                    ) { Text("اختيار لقطات (حتى 5)", fontSize = 11.sp) }
+                    if (selectedImages.isNotEmpty()) {
                         OutlinedButton(
-                            onClick = { selectedImage = null },
+                            onClick = { selectedImages = emptyList() },
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF9AA8B8))
-                        ) { Text("إزالة", fontSize = 10.sp) }
+                        ) { Text("إزالة الكل", fontSize = 10.sp) }
                     }
                 }
-                selectedImage?.let { uri ->
-                    AsyncImage(
-                        model = uri,
-                        contentDescription = "الصورة المختارة للبحث",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF090A0E))
-                    )
+                if (selectedImages.isNotEmpty()) {
+                    Text("اللقطات المختارة: ${selectedImages.size} / 5", color = Color(0xFFC6A66F),
+                        fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        selectedImages.forEachIndexed { index, uri ->
+                            AsyncImage(
+                                model = uri,
+                                contentDescription = "لقطة ${index + 1} للبحث البصري",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(width = 112.dp, height = 88.dp)
+                                    .clip(RoundedCornerShape(9.dp)).background(Color(0xFF090A0E))
+                            )
+                        }
+                    }
                     Button(
                         onClick = {
-                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = context.contentResolver.getType(uri) ?: "image/*"
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                clipData = ClipData.newUri(context.contentResolver, "CINEMORA visual search", uri)
+                            val first = selectedImages.first()
+                            val clip = ClipData.newUri(context.contentResolver, "CINEMORA visual search", first)
+                            selectedImages.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
+                            val shareIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                                type = "image/*"
+                                putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(selectedImages))
+                                clipData = clip
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
                             runCatching {
@@ -207,9 +221,9 @@ internal fun DeepScoutExtensionsPanel(
                             containerColor = Color(0xFFC6A66F),
                             contentColor = Color(0xFF090A0E)
                         )
-                    ) { Text("مشاركة الصورة إلى البحث البصري", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                } ?: Text(
-                    "اختر لقطة من الفيلم، ثم شاركها مع Google Lens أو تطبيق بحث صور متوافق. بعد معرفة اسم محتمل، أعد البحث عنه داخل Deep Scout.",
+                    ) { Text("مشاركة اللقطات إلى البحث البصري", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                } else Text(
+                    "اختر من لقطة واحدة إلى خمس لقطات من الفيلم نفسه، ثم شاركها مع Google Lens أو تطبيق بحث صور متوافق. بعد معرفة اسم محتمل، أعد البحث عنه داخل Deep Scout.",
                     color = Color(0xFF9AA8B8), fontSize = 10.sp, lineHeight = 15.sp
                 )
                 Text(
