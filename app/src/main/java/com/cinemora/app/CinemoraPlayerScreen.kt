@@ -1498,6 +1498,9 @@ fun CinemoraPlayerScreen(
                             TextButton(onClick = { showAudioDialog = true }) {
                                 Text("الصوت", color = Color(0xFFC6A66F))
                             }
+                            TextButton(onClick = { showSubtitleDialog = true }) {
+                                Text("CC", color = Color(0xFFC6A66F))
+                            }
                         }
                     }
                 }
@@ -2106,7 +2109,7 @@ private fun CinemoraVideoSurface(player: ExoPlayer, modifier: Modifier) {
         factory = { viewContext ->
             (LayoutInflater.from(viewContext)
                 .inflate(R.layout.cinemora_texture_player_view, null, false) as PlayerView).apply {
-                useController = true
+                useController = false
                 controllerShowTimeoutMs = 3500
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 keepScreenOn = true
