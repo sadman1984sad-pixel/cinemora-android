@@ -18,6 +18,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -144,6 +145,7 @@ internal fun AdultSourceScoutPanel(query: String) {
     var sourceCatalogue by remember { mutableStateOf(adultSourceCatalogue) }
     var catalogueStatus by remember { mutableStateOf("الدليل الأساسي جاهز؛ جارٍ تحديث سجل المصادر المرجعي…") }
     var results by remember { mutableStateOf(emptyList<AdultSearchHit>()) }
+    var sourceMode by remember { mutableStateOf("all") }
     var searching by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var pendingOpen by remember { mutableStateOf<AdultSearchHit?>(null) }
@@ -226,6 +228,18 @@ internal fun AdultSourceScoutPanel(query: String) {
                             placeholder = { Text("اكتب عنواناً أو كلمات مفتاحية") }
                         )
                         Text(catalogueStatus, color = Color(0xFFC9B5BB), fontSize = 9.sp, lineHeight = 14.sp)
+                        Text(
+                            "تصنيف البحث • ${sourceCatalogue.count { it.category != \"mature\" }} مصدر +18 صريح/مباشر • ${sourceCatalogue.count { it.category == \"mature\" }} سينما ناضجة وغير صريحة",
+                            color = Color(0xFFC9B5BB), fontSize = 9.sp, lineHeight = 14.sp
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            FilterChip(selected = sourceMode == "all", onClick = { sourceMode = "all" }, label = { Text("كل المصادر") })
+                            FilterChip(selected = sourceMode == "explicit", onClick = { sourceMode = "explicit" }, label = { Text("+18 صريح") })
+                            FilterChip(selected = sourceMode == "mature", onClick = { sourceMode = "mature" }, label = { Text("ناضج غير صريح") })
+                        }
                         Text("فلتر سنة الإنتاج • نطاق قابل للتخصيص من 1888 إلى 2100",
                             color = Color(0xFFE0A0A8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -278,7 +292,12 @@ internal fun AdultSourceScoutPanel(query: String) {
                                 scope.launch {
                                     try {
                                         results = withTimeout(40000L) {
-                                            searchAdultSourcePages(searchText.trim(), from, to, sourceCatalogue)
+                                            val selectedCatalogue = when (sourceMode) {
+                                                "explicit" -> sourceCatalogue.filter { it.category != "mature" }
+                                                "mature" -> sourceCatalogue.filter { it.category == "mature" }
+                                                else -> sourceCatalogue
+                                            }
+                                            searchAdultSourcePages(searchText.trim(), from, to, selectedCatalogue)
                                         }
                                         status = if (results.isEmpty()) {
                                             "لم تُعثر على نتائج عامة مفهرسة ضمن سنوات الإنتاج $from–$to. قد يمنع الموقع الفهرسة أو يتطلب الدخول."
@@ -619,7 +638,7 @@ private fun loadAdultCensusSources(context: Context): List<AdultSourceSpec> {
 private fun parseAdultCensusSources(rawJson: String): List<AdultSourceSpec> {
     val rows = runCatching { org.json.JSONArray(rawJson) }.getOrNull() ?: return emptyList()
     val riskySignals = listOf("teen", "schoolgirl", "schoolboy", "underage", "minor", "loli", "shota", "barelylegal", "preteen", "child")
-    val allowedCategories = setOf("tube", "cam", "creator", "premium", "dating", "other")
+    val allowedCategories = setOf("tube", "cam", "creator", "premium", "other")
     val output = ArrayList<AdultSourceSpec>(rows.length())
     for (index in 0 until rows.length()) {
         val row = rows.optJSONObject(index) ?: continue
