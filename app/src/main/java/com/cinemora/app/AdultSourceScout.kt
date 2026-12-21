@@ -299,64 +299,64 @@ private fun fetchAdultSourceBatch(
     term: String,
     sources: List<AdultSourceSpec>
 ): List<AdultSearchHit> {
-    val siteQuery = sources.joinToString(" OR ") { "site:${it.domain}" }
-    val query = "\"$term\" ($siteQuery)"
+    val siteQuery = sources.joinToString(" OR ") { "site:" + it.domain }
+    val query = "\"" + term + "\" (" + siteQuery + ")"
     val encoded = URLEncoder.encode(query, "UTF-8")
     val endpoints = listOf(
-        "https://html.duckduckgo.com/html/?q=$encoded",
-        "https://lite.duckduckgo.com/lite/?q=$encoded",
-        "https://www.bing.com/search?q=$encoded",
-        "https://search.brave.com/search?q=$encoded"
+        "https://html.duckduckgo.com/html/?q=" + encoded,
+        "https://lite.duckduckgo.com/lite/?q=" + encoded,
+        "https://www.bing.com/search?q=" + encoded,
+        "https://search.brave.com/search?q=" + encoded
     )
-    val anchorPattern = Regex("""(?is)<a\b[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""")
+    fun decodeHtml(value: String): String = android.text.Html.fromHtml(
+        value, android.text.Html.FROM_HTML_MODE_COMPACT
+    ).toString().trim()
+    fun unwrap(raw: String): String {
+        val decoded = decodeHtml(raw)
+        val uri = runCatching { Uri.parse(decoded) }.getOrNull() ?: return decoded
+        if (uri.host.orEmpty().lowercase(Locale.ROOT).endsWith("duckduckgo.com")) {
+            return uri.getQueryParameter("uddg") ?: uri.getQueryParameter("url") ?: decoded
+        }
+        return decoded
+    }
+    val queryTerms = term.lowercase(Locale.ROOT).split(Regex("[^\\p{L}\\p{N}]+"))
+        .filter { it.length >= 2 }.toSet()
     for (endpoint in endpoints) {
         val attempt = runCatching {
             val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 4500
                 readTimeout = 5500
                 instanceFollowRedirects = true
-                setRequestProperty(
-                    "User-Agent",
-                    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36"
-                )
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36")
                 setRequestProperty("Accept", "text/html,application/xhtml+xml")
                 setRequestProperty("Accept-Language", "en-US,en;q=0.8")
             }
             try {
                 val status = connection.responseCode
                 if (status !in 200..299) return@runCatching emptyList<AdultSearchHit>()
-                val html = connection.inputStream.bufferedReader(Charsets.UTF_8).use {
-                    it.readText().take(900_000)
-                }
-                anchorPattern.findAll(html).mapNotNull { match ->
-                    var href = match.groupValues[1]
-                    if (href.startsWith("//")) href = "https:$href"
-                    val unwrapped = runCatching {
-                        val parsed = Uri.parse(href)
-                        if (parsed.host.orEmpty().contains("duckduckgo.com")) {
-                            parsed.getQueryParameter("uddg")
-                                ?: parsed.getQueryParameter("url")
-                                ?: href
-                        } else href
-                    }.getOrDefault(href)
-                    if (!isApprovedAdultSourceUrl(unwrapped)) return@mapNotNull null
-                    val uri = runCatching { Uri.parse(unwrapped) }.getOrNull()
-                        ?: return@mapNotNull null
+                val html = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().take(900_000) }
+                val anchors = mutableListOf<Pair<String, String>>()
+                val ddg = Regex("""(?is)<a\b(?=[^>]*\bclass=["'][^"']*result__a[^"']*["'])[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""")
+                ddg.findAll(html).forEach { anchors += it.groupValues[1] to it.groupValues[2] }
+                val bing = Regex("""(?is)<li\b(?=[^>]*\bclass=["'][^"']*b_algo[^"']*["'])[^>]*>.*?<h2[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""")
+                bing.findAll(html).forEach { anchors += it.groupValues[1] to it.groupValues[2] }
+                anchors.mapNotNull { (rawHref, rawTitle) ->
+                    val href = unwrap(rawHref)
+                    val uri = runCatching { Uri.parse(href) }.getOrNull() ?: return@mapNotNull null
                     val host = uri.host.orEmpty().lowercase(Locale.ROOT)
+                    if (uri.scheme != "https" || host.isBlank()) return@mapNotNull null
                     val source = sources.firstOrNull { spec ->
                         val domain = spec.domain.orEmpty().lowercase(Locale.ROOT)
-                        host == domain || host.endsWith(".$domain")
+                        host == domain || host.endsWith("." + domain)
                     } ?: return@mapNotNull null
-                    val title = android.text.Html.fromHtml(
-                        match.groupValues[2],
-                        android.text.Html.FROM_HTML_MODE_COMPACT
-                    ).toString().replace(Regex("""\s+"""), " ").trim().take(180)
+                    if (!isSpecificAdultContentUrl(href)) return@mapNotNull null
+                    val title = decodeHtml(rawTitle).replace(Regex("\\s+"), " ").trim().take(180)
                     if (title.isBlank()) return@mapNotNull null
+                    val overlaps = queryTerms.count { title.lowercase(Locale.ROOT).contains(it) }
+                    if (queryTerms.isNotEmpty() && overlaps == 0) return@mapNotNull null
                     AdultSearchHit(title, uri.toString(), source)
                 }.distinctBy { it.url }.toList()
-            } finally {
-                connection.disconnect()
-            }
+            } finally { connection.disconnect() }
         }
         val results = attempt.getOrDefault(emptyList())
         if (results.isNotEmpty()) return results
@@ -364,6 +364,15 @@ private fun fetchAdultSourceBatch(
     return emptyList()
 }
 
+private fun isSpecificAdultContentUrl(rawUrl: String): Boolean {
+    val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return false
+    if (uri.scheme != "https" || uri.host.isNullOrBlank()) return false
+    val segments = uri.path.orEmpty().trim('/').lowercase(Locale.ROOT).split('/').filter { it.isNotBlank() }
+    if (segments.isEmpty()) return false
+    val generic = setOf("video", "videos", "category", "categories", "search", "tag", "tags", "channel", "channels", "user", "users", "model", "models", "pornstar", "pornstars", "latest", "popular", "new", "top", "browse", "home")
+    if (segments.size == 1 && segments.first() in generic) return false
+    return segments.size >= 2 || segments.first() !in generic
+}
 private fun isApprovedAdultSourceUrl(rawUrl: String): Boolean {
     val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return false
     if (uri.scheme != "https") return false
