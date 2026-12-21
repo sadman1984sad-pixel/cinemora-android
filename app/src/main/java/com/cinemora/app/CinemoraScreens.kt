@@ -4084,7 +4084,7 @@ private fun searchInternetArchiveFilms(rawQuery: String): List<DeepScoutResult> 
         .take(100)
     if (clean.length < 2) return emptyList()
     val safeQuery = clean.replace("\\", " ").replace("\"", " ")
-    val descriptionKeywords = clean.split(Regex("""\\s+"""))
+    val descriptionKeywords = clean.split(Regex("""\s+"""))
         .filter { token ->
             token.length >= 3 && token.lowercase(Locale.ROOT) !in setOf(
                 "the", "and", "with", "from", "that", "this", "about", "film", "movie",
@@ -4103,11 +4103,11 @@ private fun searchInternetArchiveFilms(rawQuery: String): List<DeepScoutResult> 
     val fields = listOf("identifier", "title", "year", "creator", "licenseurl", "description")
         .joinToString("&") { "fl[]=" + java.net.URLEncoder.encode(it, "UTF-8") }
     val searchUrl = "https://archive.org/advancedsearch.php?q=" +
-        java.net.URLEncoder.encode(query, "UTF-8") + "&" + fields + "&rows=6&page=1&output=json"
+        java.net.URLEncoder.encode(query, "UTF-8") + "&" + fields + "&rows=30&page=1&output=json"
     val docs = deepScoutJson(searchUrl).optJSONObject("response")
         ?.optJSONArray("docs") ?: return emptyList()
     val results = mutableListOf<DeepScoutResult>()
-    for (index in 0 until minOf(docs.length(), 6)) {
+    for (index in 0 until minOf(docs.length(), 24)) {
         val doc = docs.optJSONObject(index) ?: continue
         val identifier = doc.optString("identifier").trim()
         val title = doc.optString("title").trim()
@@ -4182,71 +4182,134 @@ private fun searchInternetArchiveFilms(rawQuery: String): List<DeepScoutResult> 
 
 /** Public search-index landing pages only; never bypass provider access controls. */
 private fun searchPublicWebPages(rawQuery: String): List<DeepScoutResult> {
-    val clean = rawQuery.trim().replace(Regex("""[^\p{L}\p{N}\s'-]"""), " ")
-        .replace(Regex("""\s+"""), " ").take(100)
+    val clean = rawQuery.trim()
+        .replace(Regex("""[^\p{L}\p{N}\s'-]"""), " ")
+        .replace(Regex("""\s+"""), " ")
+        .take(100)
     if (clean.length < 2) return emptyList()
-    val terms = listOf(
-        "\"$clean\" movie watch",
-        "site:mediafire.com \"$clean\"",
-        "(site:terabox.com OR site:1024terabox.com) \"$clean\"",
-        "(site:drive.google.com OR site:mega.nz OR site:dropbox.com) \"$clean\"",
-        "\"$clean\" film streaming page"
-    )
-    val found = mutableListOf<DeepScoutResult>()
-    for (term in terms) {
-        val endpoint = "https://html.duckduckgo.com/html/?q=" + java.net.URLEncoder.encode(term, "UTF-8")
-        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 6500
-            readTimeout = 8000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
-            setRequestProperty("Accept", "text/html")
-        }
-        try {
-            if (connection.responseCode !in 200..299) continue
-            val html = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().take(1_500_000) }
-            val anchorPattern = Regex("""(?is)<a[^>]+class=["'][^"']*result__a[^"']*["'][^>]+href=["']([^"']+)["'][^>]*>(.*?)</a>""")
-            for (match in anchorPattern.findAll(html)) {
-                if (found.size >= 50) break
-                var href = match.groupValues[1]
-                if (href.startsWith("//")) href = "https:$href"
-                if (href.contains("uddg=")) {
-                    href = runCatching {
-                        Uri.parse("https://duckduckgo.com$href").getQueryParameter("uddg") ?: href
-                    }.getOrDefault(href)
-                }
-                val uri = runCatching { Uri.parse(href) }.getOrNull() ?: continue
-                val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
-                if (uri.scheme != "https" || host.isBlank() || host.contains("duckduckgo.com") ||
-                    host == "localhost" || host.endsWith(".local") || host.endsWith(".onion") ||
-                    host.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))) continue
-                val title = android.text.Html.fromHtml(match.groupValues[2], android.text.Html.FROM_HTML_MODE_COMPACT)
-                    .toString().replace(Regex("""\s+"""), " ").trim().take(180)
-                if (title.isBlank()) continue
-                val source = when {
-                    host.contains("mediafire") -> "Cloud Media Scout • MediaFire"
-                    host.contains("terabox") || host.contains("1024tera") -> "Cloud Media Scout • TeraBox"
-                    host.contains("drive.google") -> "Cloud Media Scout • Google Drive"
-                    host.contains("mega.nz") -> "Cloud Media Scout • MEGA"
-                    host.contains("dropbox") -> "Cloud Media Scout • Dropbox"
-                    else -> "Deep Scout • فهرس ويب عام"
-                }
-                found += DeepScoutResult(
-                    title = title,
-                    description = "صفحة عامة اكتُشفت عبر فهرس الويب. لم يتم التحقق من وجود فيلم كامل أو صلاحية الوصول.",
-                    year = null,
-                    source = source,
-                    pageUrl = uri.toString(),
-                    playableEntry = null
-                )
-            }
-        } finally {
-            connection.disconnect()
-        }
-    }
-    return found.distinctBy { it.pageUrl }.take(50)
-}
+    val quoted = "\"" + clean + "\""
 
+    // Search only public video platforms, archives, broadcasters and reviewed
+    // free/ad-supported services. Never index generic cloud-storage shares.
+    val searchTerms = listOf(
+        quoted + " film (site:youtube.com OR site:youtu.be OR site:vimeo.com OR site:dailymotion.com OR site:archive.org)",
+        quoted + " documentary (site:bbc.com OR site:bbc.co.uk OR site:pbs.org OR site:arte.tv OR site:dw.com OR site:france.tv OR site:rtve.es)",
+        quoted + " movie (site:tubitv.com OR site:pluto.tv OR site:plex.tv OR site:filmzie.com OR site:mubi.com)",
+        quoted + " film (site:nfb.ca OR site:bfi.org.uk OR site:commons.wikimedia.org OR site:kanopy.com OR site:hoopladigital.com OR site:sbs.com.au)"
+    )
+    val searchEndpoints = listOf(
+        "https://html.duckduckgo.com/html/?q=",
+        "https://www.bing.com/search?q=",
+        "https://search.brave.com/search?q=",
+        "https://www.mojeek.com/search?q=",
+        "https://www.qwant.com/?q="
+    )
+    val allowedHosts = setOf(
+        "youtube.com", "youtu.be", "vimeo.com", "dailymotion.com", "archive.org",
+        "bbc.com", "bbc.co.uk", "pbs.org", "arte.tv", "dw.com", "france.tv",
+        "rtve.es", "tubitv.com", "pluto.tv", "plex.tv", "filmzie.com", "mubi.com",
+        "nfb.ca", "bfi.org.uk", "commons.wikimedia.org", "kanopy.com",
+        "hoopladigital.com", "sbs.com.au"
+    )
+    fun isAllowedHost(host: String): Boolean =
+        allowedHosts.any { host == it || host.endsWith("." + it) }
+    fun unwrap(rawHref: String): String {
+        val decoded = android.text.Html.fromHtml(rawHref, android.text.Html.FROM_HTML_MODE_COMPACT).toString().trim()
+        val uri = runCatching { Uri.parse(decoded) }.getOrNull() ?: return decoded
+        val host = uri.host.orEmpty().lowercase(Locale.ROOT)
+        if (host == "duckduckgo.com" || host.endsWith(".duckduckgo.com") ||
+            host == "search.brave.com" || host == "bing.com" || host.endsWith(".bing.com")) {
+            return uri.getQueryParameter("uddg")
+                ?: uri.getQueryParameter("url")
+                ?: uri.getQueryParameter("u")
+                ?: decoded
+        }
+        return decoded
+    }
+    fun sourceName(host: String): String = when {
+        host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be" -> "YouTube • منصة فيديو"
+        host == "vimeo.com" || host.endsWith(".vimeo.com") -> "Vimeo • أفلام مستقلة"
+        host == "dailymotion.com" || host.endsWith(".dailymotion.com") -> "Dailymotion • منصة فيديو"
+        host == "archive.org" || host.endsWith(".archive.org") -> "Internet Archive • أرشيف"
+        host.endsWith("bbc.com") || host.endsWith("bbc.co.uk") -> "BBC • مكتبة رسمية"
+        host.endsWith("pbs.org") -> "PBS • مكتبة وثائقية"
+        host.endsWith("arte.tv") -> "ARTE • مكتبة رسمية"
+        host.endsWith("dw.com") -> "DW • مكتبة رسمية"
+        host.endsWith("france.tv") -> "France TV • مكتبة رسمية"
+        host.endsWith("rtve.es") -> "RTVE • مكتبة رسمية"
+        host.endsWith("tubitv.com") -> "Tubi • بث مجاني مدعوم بالإعلانات"
+        host.endsWith("pluto.tv") -> "Pluto TV • بث مجاني"
+        host.endsWith("plex.tv") -> "Plex • مكتبة فيديو"
+        host.endsWith("filmzie.com") -> "Filmzie • سينما مستقلة"
+        host.endsWith("mubi.com") -> "MUBI • سينما"
+        host.endsWith("nfb.ca") -> "NFB • أرشيف كندي"
+        host.endsWith("bfi.org.uk") -> "BFI • أرشيف سينمائي"
+        host.endsWith("commons.wikimedia.org") -> "Wikimedia Commons • وسائط مفتوحة"
+        host.endsWith("kanopy.com") -> "Kanopy • مكتبة سينمائية"
+        host.endsWith("hoopladigital.com") -> "Hoopla • مكتبة رقمية"
+        host.endsWith("sbs.com.au") -> "SBS • مكتبة رسمية"
+        else -> "Deep Scout • مصدر عام موثوق النطاق"
+    }
+    val found = linkedMapOf<String, DeepScoutResult>()
+    for (term in searchTerms) {
+        if (found.size >= 60) break
+        val encoded = java.net.URLEncoder.encode(term, "UTF-8")
+        var termResults = emptyList<DeepScoutResult>()
+        for (base in searchEndpoints) {
+            val connection = runCatching {
+                (URL(base + encoded).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 4000
+                    readTimeout = 5000
+                    instanceFollowRedirects = true
+                    useCaches = false
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36")
+                    setRequestProperty("Accept", "text/html,application/xhtml+xml")
+                    setRequestProperty("Accept-Language", "en,en-US;q=0.8,ar;q=0.5")
+                }
+            }.getOrNull() ?: continue
+            try {
+                if (connection.responseCode !in 200..299) continue
+                val html = connection.inputStream.bufferedReader(Charsets.UTF_8).use {
+                    it.readText().take(1_200_000)
+                }
+                val anchors = linkedMapOf<String, String>()
+                val ddg = Regex("""(?is)<a\b(?=[^>]*\bclass=["'][^"']*result__a[^"']*["'])[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""")
+                ddg.findAll(html).forEach { anchors[it.groupValues[1]] = it.groupValues[2] }
+                val bing = Regex("""(?is)<li\b(?=[^>]*\bclass=["'][^"']*b_algo[^"']*["'])[^>]*>.*?<h2[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""")
+                bing.findAll(html).forEach { anchors[it.groupValues[1]] = it.groupValues[2] }
+                val generic = Regex("""(?is)<a\b[^>]*href=["'](https?://[^"']+)["'][^>]*>(.*?)</a>""")
+                generic.findAll(html).take(1000).forEach { anchors.putIfAbsent(it.groupValues[1], it.groupValues[2]) }
+
+                termResults = anchors.mapNotNull { (rawHref, rawTitle) ->
+                    val href = unwrap(rawHref)
+                    val uri = runCatching { Uri.parse(href) }.getOrNull() ?: return@mapNotNull null
+                    val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+                    if (!safePublicHttpsUrl(href) || !isAllowedHost(host)) return@mapNotNull null
+                    val title = android.text.Html.fromHtml(rawTitle, android.text.Html.FROM_HTML_MODE_COMPACT)
+                        .toString().replace(Regex("""\s+"""), " ").trim().take(180)
+                    if (title.isBlank()) return@mapNotNull null
+                    val year = Regex("""(?<!\d)(18[89]\d|19\d{2}|20\d{2}|2100)(?!\d)""")
+                        .find(title + " " + uri.path.orEmpty())?.value
+                    DeepScoutResult(
+                        title = title,
+                        description = "اكتشاف من فهرس ويب عام. لم يتم التحقق من تشغيل الفيديو أو إتاحته في منطقتك.",
+                        year = year,
+                        source = sourceName(host),
+                        pageUrl = uri.toString(),
+                        playableEntry = null
+                    )
+                }.distinctBy { it.pageUrl }.take(30)
+            } catch (_: Exception) {
+                termResults = emptyList()
+            } finally {
+                connection.disconnect()
+            }
+            if (termResults.isNotEmpty()) break
+        }
+        termResults.forEach { found.putIfAbsent(it.pageUrl, it) }
+    }
+    return found.values.take(60)
+}
 private fun safePublicHttpsUrl(rawUrl: String): Boolean {
     val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return false
     val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
