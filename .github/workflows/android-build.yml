@@ -109,4 +109,61 @@ jobs:
           emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -camera-back none"
           disable-animations: true
           script: |
-            sh -c 'set -eu; pkg=com.cinemora.app.standalone090; activity=$(adb shell cmd package resolve-activity --brief "$pkg" | tr -d "\r" | tail -n 1); echo "Resolved launcher activity: $activity"; apk="$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk"; echo "Installing CINEMORA 0.9.5 ($pkg)..."; adb wait-for-device; test -s "$apk"; adb install -r "$apk"; adb shell pm path "$pkg"; adb logcat -c; adb shell am force-stop "$pkg" || true; adb shell am start -n "$activity"; for phase in first cold-relaunch; do echo "Waiting for $phase app process..."; ready=0; for attempt in $(seq 1 60); do if adb shell pidof "$pkg" | grep -q '[0-9]'; then ready=1; break; fi; if adb logcat -d -t 2500 -s AndroidRuntime:E | grep -E "FATAL EXCEPTION.*com\\.cinemora|Process:[ ]com\\.cinemora"; then echo "Fatal CINEMORA exception detected during $phase"; exit 1; fi; sleep 2; done; if [ "$ready" -ne 1 ]; then echo "CINEMORA process did not become ready during $phase"; adb logcat -d -t 4000 -s AndroidRuntime:E; exit 1; fi; sleep 5; adb shell dumpsys activity activities | grep -F "$activity" || { echo "MainActivity not present after $phase"; adb logcat -d -t 4000 -s AndroidRuntime:E; exit 1; }; if adb logcat -d -t 4000 -s AndroidRuntime:E | grep -E "FATAL EXCEPTION.*com\\.cinemora|Process:[ ]com\\.cinemora"; then echo "Fatal CINEMORA exception detected after $phase"; exit 1; fi; if [ "$phase" = first ]; then adb shell am force-stop "$pkg"; sleep 2; adb shell am start -n "$activity"; fi; done; echo "CINEMORA 0.9.5 first-launch and cold-relaunch smoke tests passed."'
+            set -euo pipefail
+            pkg="com.cinemora.app.standalone090"
+            apk="$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk"
+
+            wait_for_launch() {
+              local phase="$1"
+              echo "Launching CINEMORA ($phase) through its installed LAUNCHER intent..."
+              adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
+              local ready=0
+              for attempt in $(seq 1 60); do
+                if adb shell pidof "$pkg" | grep -Eq '[0-9]'; then
+                  ready=1
+                  break
+                fi
+                if adb logcat -d -t 3000 -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION.*com\\.cinemora|Process:[ ]com\\.cinemora'; then
+                  echo "Fatal CINEMORA exception detected during $phase"
+                  adb logcat -d -t 5000
+                  return 1
+                fi
+                sleep 2
+              done
+              if [ "$ready" -ne 1 ]; then
+                echo "CINEMORA process did not start during $phase"
+                adb shell dumpsys package "$pkg" || true
+                adb logcat -d -t 5000
+                return 1
+              fi
+              sleep 5
+              adb shell dumpsys activity activities | grep -F "$pkg" || {
+                echo "CINEMORA is running but not visible in the activity stack after $phase"
+                adb shell dumpsys activity activities
+                adb logcat -d -t 5000
+                return 1
+              }
+              if adb logcat -d -t 5000 -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION.*com\\.cinemora|Process:[ ]com\\.cinemora'; then
+                echo "Fatal CINEMORA exception detected after $phase"
+                adb logcat -d -t 5000
+                return 1
+              fi
+              echo "CINEMORA $phase launch verified (pid: $(adb shell pidof "$pkg" | tr -d '\\r'))"
+            }
+
+            echo "Installing CINEMORA 0.9.5 ($pkg)..."
+            adb wait-for-device
+            test -s "$apk"
+            adb install -r "$apk"
+            adb shell pm path "$pkg"
+            adb logcat -c
+            adb shell am force-stop "$pkg" || true
+            wait_for_launch "first"
+            adb shell am force-stop "$pkg"
+            sleep 3
+            if adb shell pidof "$pkg" | grep -Eq '[0-9]'; then
+              echo "CINEMORA process survived force-stop unexpectedly"
+              exit 1
+            fi
+            wait_for_launch "cold-relaunch"
+            echo "CINEMORA 0.9.5 first-launch and cold-relaunch smoke tests passed."
