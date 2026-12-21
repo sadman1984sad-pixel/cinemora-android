@@ -2640,6 +2640,7 @@ fun CinemoraRoot() {
             loading = true
             try {
                 catalogError = null
+                libraryRefreshWarning = null
                 // The first refresh can run before Compose has recomposed with the disk cache.
                 // Re-read it here so a failed/offline refresh cannot replace saved lists with an empty state.
                 val cachedBeforeRefresh = withContext(Dispatchers.IO) { readCatalogCache(context) }
@@ -2766,9 +2767,9 @@ fun CinemoraRoot() {
                 warnings += "تعذر تحديث $failedSources من المصادر: $failedNames$remainder. بقيت النسخة المحفوظة كما هي."
             }
             loadResult.diagnostic?.let { warnings += it }
-            catalogError = warnings.takeIf { it.isNotEmpty() }?.joinToString(" ")
+            libraryRefreshWarning = warnings.takeIf { it.isNotEmpty() }?.joinToString(" ")
             } catch (error: Exception) {
-                catalogError = "تعذر إكمال التحديث: " + (error.message ?: "خطأ غير معروف") +
+                libraryRefreshWarning = "تعذر إكمال تحديث المكتبة: " + (error.message ?: "خطأ غير معروف") +
                     ". احتفظنا بالبيانات المحفوظة؛ حاول مرة أخرى عند استقرار الاتصال."
             } finally {
                 loading = false
@@ -2955,12 +2956,12 @@ fun CinemoraRoot() {
                                 saveCatalogCache(context, moviesSnapshot, channelsSnapshot, privateSnapshot)
                             }.isSuccess
                         }
-                        catalogError = if (saved) {
+                        channelRefreshMessage = if (saved) {
                             "تم الاتصال ببوابة ${portal.name} وإضافة ${imported.size} قناة. لم تُعلّم القنوات كعاملة قبل اختبار تشغيلها."
                         } else "تم جلب قنوات البوابة، لكن تعذر حفظها محلياً."
                     }.onFailure { error ->
                         updateStalkerPortalStatus(portal.id, "تعذر الاتصال", null)
-                        catalogError = "حُفظت بيانات بوابة MAG، لكن تعذر جلب القنوات: " +
+                        channelRefreshMessage = "حُفظت بيانات بوابة MAG، لكن تعذر جلب القنوات: " +
                             (error.message ?: "تحقق من البوابة وعنوان MAC وتفعيل الجهاز لدى المزود.")
                     }
                 }
@@ -3191,6 +3192,10 @@ fun CinemoraRoot() {
             onPrivateShelfAccessChanged = { privateShelfUnlocked = it },
             catalogLoading = loading,
             catalogError = catalogError,
+            libraryRefreshWarning = libraryRefreshWarning,
+            channelRefreshMessage = channelRefreshMessage,
+            channelRefreshing = channelRefreshing,
+            onRefreshChannelPlaylists = refreshChannelPlaylists,
             catalogResolving = resolvingCatalogItem,
             onLoadCatalog = loadCatalog,
             onAddPlaylist = addPlaylist,
@@ -4165,6 +4170,10 @@ private fun CinemoraHomeScreen(
     onPrivateShelfAccessChanged: (Boolean) -> Unit,
     catalogLoading: Boolean,
     catalogError: String?,
+    libraryRefreshWarning: String?,
+    channelRefreshMessage: String?,
+    channelRefreshing: Boolean,
+    onRefreshChannelPlaylists: () -> Unit,
     catalogResolving: Boolean,
     onLoadCatalog: () -> Unit,
     onAddPlaylist: (String) -> Boolean,
@@ -4412,6 +4421,10 @@ private fun CinemoraHomeScreen(
                 onPrivateShelfAccessChanged = onPrivateShelfAccessChanged,
                 isLoading = catalogLoading,
                 error = catalogError,
+                libraryRefreshWarning = libraryRefreshWarning,
+                channelRefreshMessage = channelRefreshMessage,
+                channelRefreshing = channelRefreshing,
+                onRefreshChannelPlaylists = onRefreshChannelPlaylists,
                 isResolving = catalogResolving,
                 onLoad = onLoadCatalog,
                 onAddPlaylist = onAddPlaylist,
@@ -4586,6 +4599,10 @@ private fun CatalogSection(
     onPrivateShelfAccessChanged: (Boolean) -> Unit,
     isLoading: Boolean,
     error: String?,
+    libraryRefreshWarning: String?,
+    channelRefreshMessage: String?,
+    channelRefreshing: Boolean,
+    onRefreshChannelPlaylists: () -> Unit,
     isResolving: Boolean,
     onLoad: () -> Unit,
     onAddPlaylist: (String) -> Boolean,
