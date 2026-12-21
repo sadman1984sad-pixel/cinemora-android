@@ -160,7 +160,7 @@ internal fun AdultSourceScoutPanel(query: String) {
         val candidates = loaded.second
         val merged = mergeAdultSources(adultSourceCatalogue, census + candidates)
         sourceCatalogue = merged
-        catalogueStatus = "الدليل: ${census.size} مصادر موصوفة من Adult Web Census + ${candidates.size} نطاقاً مرشحاً من NetAPI. النطاق المرشح ليس إثباتاً لوجود فيديو أو بث عامل."
+        catalogueStatus = "الدليل: ${census.size} مصادر موصوفة من Adult Web Census + ${candidates.size} نطاقاً من قائمة NetAPI الموسّعة الأقل دقة؛ قد تظهر مطابقات خاطئة. النطاق ليس إثباتاً لوجود فيديو أو بث عامل."
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -545,7 +545,7 @@ private suspend fun searchAdultSourcePages(
                     AdultSourceSpec(
                         name = source.name,
                         domain = source.domain,
-                        access = "نطاق مصنّف +18 وفق قائمة NetAPI الصارمة؛ نوع صفحة الفيديو والتشغيل غير مؤكد",
+                        access = "نطاق مصنّف +18 وفق قائمة NetAPI الموسّعة الأقل دقة؛ قد يتضمن النطاق نتائج خاطئة، ونوع صفحة الفيديو والتشغيل غير مؤكد",
                         category = "candidate"
                     )
                 } else source
@@ -731,20 +731,20 @@ private fun mergeAdultSources(
     return merged.values.toList()
 }
 
-private const val NETAPI_ADULT_STRICT_URL = "https://netapi.com/api2/netapi-adult-strict.txt"
-private const val NETAPI_CACHE_FILE = "netapi_adult_strict_domains.txt"
-private const val NETAPI_CACHE_PREFS = "netapi_adult_strict_cache"
+private const val NETAPI_ADULT_EXTENDED_URL = "https://netapi.com/api2/netapi-adult-extended.txt"
+private const val NETAPI_CACHE_FILE = "netapi_adult_extended_domains.txt"
+private const val NETAPI_CACHE_PREFS = "netapi_adult_extended_cache"
 private const val NETAPI_CACHE_TIME = "fetched_at"
 
 /**
- * NetAPI publishes a CC BY 4.0 strict adult-domain list. We use it only as a
+ * NetAPI publishes a CC BY 4.0 extended adult-domain list, including lower-confidence domains. We use it only as a
  * candidate-domain index, never as proof that a domain hosts video or is online.
  */
 private fun loadNetApiAdultCandidates(context: Context): List<AdultSourceSpec> {
     val prefs = context.getSharedPreferences(NETAPI_CACHE_PREFS, Context.MODE_PRIVATE)
     val fetchedAt = prefs.getLong(NETAPI_CACHE_TIME, 0L)
     val cached = runCatching {
-        context.openFileInput(NETAPI_CACHE_FILE).bufferedReader(Charsets.UTF_8).use { it.readText().take(5_000_000) }
+        context.openFileInput(NETAPI_CACHE_FILE).bufferedReader(Charsets.UTF_8).use { it.readText().take(25_000_000) }
     }.getOrNull()
     val freshForMs = 24L * 60L * 60L * 1000L
     if (!cached.isNullOrBlank() && System.currentTimeMillis() - fetchedAt < freshForMs) {
@@ -752,17 +752,17 @@ private fun loadNetApiAdultCandidates(context: Context): List<AdultSourceSpec> {
     }
 
     val downloaded = runCatching {
-        val connection = (URL(NETAPI_ADULT_STRICT_URL).openConnection() as HttpURLConnection).apply {
+        val connection = (URL(NETAPI_ADULT_EXTENDED_URL).openConnection() as HttpURLConnection).apply {
             connectTimeout = 7000
             readTimeout = 12000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "CINEMORA-Android/0.9.6 (NetAPI adult strict list; CC BY 4.0 attribution)")
+            setRequestProperty("User-Agent", "CINEMORA-Android/0.9.6 (NetAPI adult extended list; CC BY 4.0 attribution)")
             setRequestProperty("Accept", "text/plain")
         }
         try {
             if (connection.responseCode !in 200..299) error("NetAPI HTTP ${connection.responseCode}")
-            val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().take(5_000_000) }
-            if (body.length >= 5_000_000) error("NetAPI list exceeded safety size limit")
+            val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().take(25_000_000) }
+            if (body.length >= 25_000_000) error("NetAPI list exceeded safety size limit")
             if (body.lineSequence().count() < 100) error("NetAPI list looks incomplete")
             body
         } finally { connection.disconnect() }
@@ -789,11 +789,11 @@ private fun parseNetApiAdultCandidates(rawText: String): List<AdultSourceSpec> {
         val domain = line.split(Regex("\\s+")).lastOrNull().orEmpty().trimEnd('.')
         if (isValidPublicDomain(domain) && !containsAgeRiskSignal(domain)) domains += domain
     }
-    return domains.take(100_000).map { domain ->
+    return domains.take(500_000).map { domain ->
         AdultSourceSpec(
             name = domain,
             domain = domain,
-            access = "نطاق مصنّف +18 وفق قائمة NetAPI الصارمة؛ نوع صفحة الفيديو والتشغيل غير مؤكد",
+            access = "نطاق مصنّف +18 وفق قائمة NetAPI الموسّعة الأقل دقة؛ قد يتضمن النطاق نتائج خاطئة، ونوع صفحة الفيديو والتشغيل غير مؤكد",
             category = "candidate"
         )
     }
