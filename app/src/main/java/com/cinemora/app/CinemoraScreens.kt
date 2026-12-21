@@ -4392,9 +4392,8 @@ private fun CinemoraHomeScreen(
                                 listOf(
                                     "مكتبتي" to "مكتبتي",
                                     "المفضلة" to "المفضلة",
-                                    "التلفزيون" to "القنوات",
-                                    "اشتراكات IPTV" to "اشتراكات IPTV",
-                                    "قوائم M3U" to "قوائم M3U",
+                                    "مكتبة التلفزيون واشتراكات IPTV" to "اشتراكات IPTV",
+                                    "مكتبة M3U للأفلام والمسلسلات" to "قوائم M3U",
                                                 "وصل حديثاً" to "القائمة الجديدة"
                                 ).forEach { (label, destination) ->
                                     DropdownMenuItem(
@@ -5292,26 +5291,18 @@ private fun CatalogSection(
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
                     ) { Text("اختيار ملف M3U من الهاتف") }
                     Text(
-                        "اشتراكات الأفلام: $customPlaylistCount • اشتراكات القنوات: ${channelPlaylistUrls.size} • القوائم الخاصة: ${privatePlaylistUrls.size}",
+                        "قوائم الأفلام والمسلسلات المحفوظة: $customPlaylistCount • قوائم التلفزيون وMAG لها قسم مستقل.",
                         color = Muted, fontSize = 10.sp, lineHeight = 16.sp
                     )
                     SavedLocalFilesPanel(
-                        title = "ملفات M3U المستوردة من الهاتف • أفلام",
+                        title = "ملفات M3U المستوردة من الهاتف",
                         sources = localMovieFiles,
                         items = items,
-                        onBrowse = { source -> selectedCustomPlaylistSource = source; onShelfSelected("الأفلام"); page = 0 }
-                    )
-                    SavedLocalFilesPanel(
-                        title = "ملفات M3U المستوردة من الهاتف • قنوات",
-                        sources = localChannelFiles,
-                        items = channels,
-                        onBrowse = { source -> selectedChannelSource = source; onShelfSelected("القنوات"); page = 0 }
-                    )
-                    SavedLocalFilesPanel(
-                        title = "ملفات M3U المستوردة من الهاتف • خاص",
-                        sources = localPrivateFiles,
-                        items = privateItems,
-                        onBrowse = { source -> onShelfSelected("الخاص"); page = 0 }
+                        onBrowse = { source ->
+                            selectedCustomPlaylistSource = source
+                            onShelfSelected("محتوى M3U")
+                            page = 0
+                        }
                     )
                     SavedPlaylistsPanel(
                         title = "قوائم الأفلام والمسلسلات",
@@ -5322,21 +5313,6 @@ private fun CatalogSection(
                             onShelfSelected("محتوى M3U")
                             page = 0
                         }
-                    )
-                    SavedPlaylistsPanel(
-                        title = "قوائم القنوات واشتراكات IPTV",
-                        urls = channelPlaylistUrls,
-                        onRemove = onRemoveChannelPlaylist,
-                        onBrowse = { url ->
-                            selectedChannelSource = channelPlaylistSourceName(url)
-                            onShelfSelected("القنوات")
-                            page = 0
-                        }
-                    )
-                    SavedPlaylistsPanel(
-                        title = "القوائم الخاصة",
-                        urls = privatePlaylistUrls,
-                        onRemove = onRemovePrivatePlaylist
                     )
                 }
             }
