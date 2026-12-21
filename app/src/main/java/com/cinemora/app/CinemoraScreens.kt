@@ -3496,7 +3496,6 @@ private fun SmartFilmDiscoveryScreen(
 
         DeepScoutExtensionsPanel(
         query = query,
-        onQueryChange = { query = it },
         descriptionMode = descriptionMode,
         onDescriptionModeChange = { descriptionMode = it }
     )
