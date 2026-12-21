@@ -1089,7 +1089,7 @@ fun CinemoraPlayerScreen(
                 if (outcome?.first == true) {
                     val startPosition = player.currentPosition
                     kotlinx.coroutines.delay(2200L)
-                    val progressed = isChannelPlayback || player.currentPosition > startPosition + 250L
+                    val progressed = isChannelPlayback || isLiveStream || player.currentPosition > startPosition + 250L
                     if (progressed || player.playbackState == Player.STATE_ENDED) {
                         errorMessage = null
                         isBuffering = false
