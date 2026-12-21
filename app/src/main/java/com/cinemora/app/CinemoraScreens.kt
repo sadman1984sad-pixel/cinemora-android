@@ -4380,7 +4380,7 @@ private fun CinemoraHomeScreen(
                 }
                 NavigationBarItem(
                     selected = moreMenuExpanded || selectedShelf in
-                        listOf("القنوات", "إدارة M3U", "القائمة الجديدة", "القسم الخاص", "مكتبتي"),
+                        listOf("القنوات", "اشتراكات IPTV", "إدارة M3U", "قوائم M3U", "محتوى M3U", "القائمة الجديدة", "القسم الخاص", "مكتبتي"),
                     onClick = { moreMenuExpanded = true },
                     icon = {
                         Box {
@@ -4393,7 +4393,8 @@ private fun CinemoraHomeScreen(
                                     "مكتبتي" to "مكتبتي",
                                     "المفضلة" to "المفضلة",
                                     "التلفزيون" to "القنوات",
-                                    "إدارة قوائم M3U" to "إدارة M3U",
+                                    "اشتراكات IPTV" to "اشتراكات IPTV",
+                                    "قوائم M3U" to "قوائم M3U",
                                                 "وصل حديثاً" to "القائمة الجديدة"
                                 ).forEach { (label, destination) ->
                                     DropdownMenuItem(
@@ -4850,22 +4851,31 @@ private fun CatalogSection(
         }
     }
 
+    val userM3uSources = remember(customPlaylistSourceOptions, localMovieFiles) {
+        (customPlaylistSourceOptions + localMovieFiles).toSet()
+    }
     val shelfItems = when (selectedShelf) {
-        "إدارة M3U" -> emptyList()
+        "إدارة M3U", "قوائم M3U" -> emptyList()
+        "محتوى M3U" -> items.filter { it.source == selectedCustomPlaylistSource }
+        "اشتراكات IPTV" -> if (selectedChannelSource == "الكل") channels
+            else channels.filter { it.source == selectedChannelSource }
         "المفضلة" -> favoriteEntries
         "القائمة الجديدة" -> newItems.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) }
         "الأفلام" -> items.filter {
             it.contentType == "فيلم" && !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) &&
-                (selectedCustomPlaylistSource == "الكل" || it.source == selectedCustomPlaylistSource)
+                it.source !in userM3uSources && !it.source.startsWith("ملف محلي •")
         }
         "المسلسلات" -> items.filter {
             it.contentType == "مسلسل" &&
-                (selectedCustomPlaylistSource == "الكل" || it.source == selectedCustomPlaylistSource)
+                it.source !in userM3uSources && !it.source.startsWith("ملف محلي •")
         }
-        "القنوات" -> if (selectedChannelSource == "الكل") channels
+        "القنوات", "اشتراكات IPTV" -> if (selectedChannelSource == "الكل") channels
             else channels.filter { it.source == selectedChannelSource }
         "القسم الخاص" -> if (privateShelfUnlocked) privateItems else emptyList()
-        else -> items.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) }
+        else -> items.filterNot {
+            matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) ||
+                it.source in userM3uSources || it.source.startsWith("ملف محلي •")
+        }
     }
     // Public film taxonomy: deliberately excludes Vintage, age-restricted and private Sapphic shelves.
     // Legacy adult and discontinued Vintage entries are excluded from the public catalog.
@@ -4975,7 +4985,9 @@ private fun CatalogSection(
                         "التتبّع الذكي" -> "التتبّع الذكي وصيّاد الأفلام"
                         "القنوات" -> "تلفزيون سينيمورا"
                         "القائمة الجديدة" -> "وصل حديثاً"
-                        "إدارة M3U" -> "إدارة قوائم M3U"
+                        "إدارة M3U", "قوائم M3U" -> "إدارة قوائم M3U"
+                        "محتوى M3U" -> "محتوى قائمة M3U"
+                        "اشتراكات IPTV" -> "اشتراكات IPTV"
                         "القسم الخاص" -> "المكتبة الخاصة"
                         "الأفلام" -> "اكتشف الأفلام"
                         "المسلسلات" -> "المسلسلات"
@@ -5034,7 +5046,8 @@ private fun CatalogSection(
         if (selectedShelf == "الأفلام" || selectedShelf == "المكتبة" ||
             selectedShelf == "المسلسلات" || selectedShelf == "مكتبتي" || selectedShelf == "المفضلة" ||
             selectedShelf == "القسم الخاص" || selectedShelf == "القنوات" ||
-            selectedShelf == "القائمة الجديدة") {
+            selectedShelf == "القائمة الجديدة" || selectedShelf == "محتوى M3U" ||
+            selectedShelf == "اشتراكات IPTV") {
             Card(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -5234,7 +5247,7 @@ private fun CatalogSection(
             }
         }
 
-        if (selectedShelf == "إدارة M3U") {
+        if (selectedShelf == "إدارة M3U" || selectedShelf == "قوائم M3U") {
             Card(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -5306,7 +5319,7 @@ private fun CatalogSection(
                         onRemove = onRemovePlaylist,
                         onBrowse = { url ->
                             selectedCustomPlaylistSource = customPlaylistSourceName(url)
-                            onShelfSelected("الأفلام")
+                            onShelfSelected("محتوى M3U")
                             page = 0
                         }
                     )
@@ -5329,7 +5342,7 @@ private fun CatalogSection(
             }
         }
 
-        if (selectedShelf == "القنوات") {
+        if (selectedShelf == "القنوات" || selectedShelf == "اشتراكات IPTV") {
             Card(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
