@@ -1593,6 +1593,12 @@ private fun parseSmartSubscriptionPaste(raw: String): SmartSubscriptionPaste {
     val portalMatches = portalPattern.findAll(input).toList()
     val portalUrl = portalMatches.firstOrNull()?.groupValues?.getOrNull(1)
         ?.trim()?.trimStart('/')?.trimEnd('.', ',', ';', ':', ')', ']', '،', '؛')
+    val batchLabel = input.lineSequence().map { it.trim() }.firstOrNull { line ->
+        line.isNotBlank() && !line.contains("://") &&
+            normalizeMacAddress(line.removePrefix("MAC Addr:").trim()) == null &&
+            !Regex("(?i)^(?:portal|mac(?:\\s*addr(?:ess)?)?|exp(?:iration)?|expiry|channels?|serial|device|signature)\\b")
+                .containsMatchIn(line)
+    }?.trimEnd(':', '：').orEmpty()
 
     val username = Regex(
         "(?im)^\\s*(?:your\\s+)?username\\s*[:=：]\\s*([^\\s]+)"
@@ -1641,7 +1647,10 @@ private fun parseSmartSubscriptionPaste(raw: String): SmartSubscriptionPaste {
     } else null
 
     val playlistUrls = (explicitPlaylists + listOfNotNull(generatedXtreamPlaylist)).distinct()
-    val auxiliaryUrls = listOfNotNull(serverUrl, portalUrl, epgUrl).toSet()
+    val auxiliaryUrls = (
+        listOfNotNull(serverUrl, portalUrl, epgUrl) +
+            portalMatches.mapNotNull { it.groupValues.getOrNull(1) }
+        ).toSet()
     val unrecognized = urls.filter { it !in playlistUrls && it !in auxiliaryUrls }
 
     val inferredMagPortal = if (macMatches.isNotEmpty()) {
@@ -1690,7 +1699,9 @@ private fun parseSmartSubscriptionPaste(raw: String): SmartSubscriptionPaste {
             username = accountUser, password = accountPassword, serverUrl = accountServer,
             epgUrl = accountEpg, expirationDate = expiry, advertisedChannelCount = channelCount,
             serialNumber = serial, deviceId = device, signature = signatureValue,
-            name = "MAG • " + (index + 1)
+            name = if (batchLabel.isBlank()) "MAG • " + (index + 1)
+                else if (macMatches.size > 1) batchLabel + " • " + (index + 1)
+                else batchLabel
         )
     }.distinctBy { it.portalUrl.trimEnd('/') + "|" + it.macAddress }
 
