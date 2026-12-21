@@ -2993,17 +2993,18 @@ fun CinemoraRoot() {
     }
 
     val playCatalogEntry: (CatalogEntry) -> Unit = { entry ->
-        if (entry.contentType == "قناة") {
-            val sameSource = channelCatalog.filter {
-                it.contentType == "قناة" && it.source == entry.source && it.streamUrls.isNotEmpty()
+        // Build a queue only from the same source and content type as the selected item.
+        // This keeps each M3U list, IPTV subscription, and provider shelf isolated.
+        val sameSource = (catalog + channelCatalog + adultCatalog)
+            .filter {
+                it.source == entry.source &&
+                    it.contentType == entry.contentType &&
+                    it.streamUrls.isNotEmpty()
             }
-            selectedChannelQueue = sameSource
-            selectedChannelIndex = sameSource.indexOfFirst { catalogKey(it) == catalogKey(entry) }
-                .coerceAtLeast(0)
-        } else {
-            selectedChannelQueue = emptyList()
-            selectedChannelIndex = 0
-        }
+            .distinctBy(::catalogKey)
+        selectedChannelQueue = sameSource
+        selectedChannelIndex = sameSource.indexOfFirst { catalogKey(it) == catalogKey(entry) }
+            .coerceAtLeast(0)
         scope.launch {
             resolvingCatalogItem = true
             selectedCatalogKey = catalogKey(entry)
@@ -3051,10 +3052,17 @@ fun CinemoraRoot() {
             title = selectedTitle,
             sourceDiagnostic = selectedDiagnostic,
             requestHeaders = selectedRequestHeaders,
-            channelPosition = selectedChannelIndex.takeIf { selectedChannelQueue.isNotEmpty() },
+            channelPosition = selectedChannelIndex.takeIf {
+                selectedChannelQueue.getOrNull(selectedChannelIndex)?.contentType == "قناة"
+            },
             channelCount = selectedChannelQueue.size,
             onChannelStep = { step ->
                 selectedChannelQueue.getOrNull(selectedChannelIndex + step)?.let(playCatalogEntry)
+            },
+            queueItems = selectedChannelQueue.map { it.title },
+            queuePosition = selectedChannelIndex,
+            onQueueItemSelect = { index ->
+                selectedChannelQueue.getOrNull(index)?.let(playCatalogEntry)
             },
             onBack = {
                 showPlayer = false
