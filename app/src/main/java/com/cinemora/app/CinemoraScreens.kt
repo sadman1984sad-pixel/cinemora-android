@@ -2483,7 +2483,10 @@ fun CinemoraRoot() {
     var channelCatalog by remember(context) { mutableStateOf(emptyList<CatalogEntry>()) }
     var adultCatalog by remember(context) { mutableStateOf(emptyList<CatalogEntry>()) }
     var loading by remember { mutableStateOf(false) }
+    var channelRefreshing by remember { mutableStateOf(false) }
     var catalogError by remember { mutableStateOf<String?>(null) }
+    var libraryRefreshWarning by remember { mutableStateOf<String?>(null) }
+    var channelRefreshMessage by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val favoriteEntries = remember(catalog, channelCatalog, favoriteCatalogKeys) {
         (catalog + channelCatalog).distinctBy(::catalogKey)
