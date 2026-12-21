@@ -3285,6 +3285,7 @@ private fun SmartFilmDiscoveryScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
+    var descriptionMode by rememberSaveable { mutableStateOf(false) }
     var onlyPlayable by rememberSaveable { mutableStateOf(false) }
     var deepResults by remember { mutableStateOf(emptyList<DeepScoutResult>()) }
     var deepLoading by remember { mutableStateOf(false) }
@@ -3397,8 +3398,8 @@ private fun SmartFilmDiscoveryScreen(
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("فيلم، اسم بديل، ممثل، مخرج أو سنة") },
-                    placeholder = { Text("مثال: Eternity 2022 أو اسم ممثل") },
+                    label = { Text(if (descriptionMode) "وصف القصة أو مشهد من الفيلم" else "فيلم، اسم بديل، ممثل، مخرج أو سنة") },
+                    placeholder = { Text(if (descriptionMode) "اكتب ما تتذكره عن القصة أو المشهد…" else "مثال: Eternity 2022 أو اسم ممثل") },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Ivory, unfocusedTextColor = Ivory,
                         focusedBorderColor = Gold, unfocusedBorderColor = Border,
@@ -3417,7 +3418,7 @@ private fun SmartFilmDiscoveryScreen(
                         CircularProgressIndicator(Modifier.size(17.dp), color = Ink, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                     }
-                    Text(if (deepLoading) "جارٍ البحث في الويب والفهارس العامة…" else "ابدأ البحث العميق متعدد المصادر",
+                    Text(if (deepLoading) "جارٍ البحث في الويب والفهارس العامة…" else if (descriptionMode) "حلّل الوصف وابحث عن الفيلم" else "ابدأ البحث العميق متعدد المصادر",
                         fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
                 TextButton(
@@ -3493,8 +3494,15 @@ private fun SmartFilmDiscoveryScreen(
             }
         }
 
-        if (deepMessage != null) {
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF211E19))) {
+        DeepScoutExtensionsPanel(
+        query = query,
+        onQueryChange = { query = it },
+        descriptionMode = descriptionMode,
+        onDescriptionModeChange = { descriptionMode = it }
+    )
+
+    if (deepMessage != null) {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF211E19)))
                 Text(deepMessage.orEmpty(), modifier = Modifier.padding(12.dp), color = Gold,
                     fontSize = 10.sp, lineHeight = 16.sp)
             }
