@@ -805,7 +805,7 @@ fun CinemoraPlayerScreen(
         }
     }
 
-    LaunchedEffect(speechSubtitlesEnabled, youtubeVideoId, providerPageUrl, title) {
+    LaunchedEffect(speechSubtitlesEnabled, youtubeVideoId, providerPageUrl, title, selectedSpeechModelPath) {
         if (!speechSubtitlesEnabled) {
             playbackSpeechCapture.enabled = false
             playbackSpeechCapture.clearPending()
@@ -842,7 +842,7 @@ fun CinemoraPlayerScreen(
             }
             val modelFile = selectedSpeechModelPath?.let { path ->
                 File(path).takeIf(::isValidWhisperGgmlModel)
-            } ?: ensureWhisperTinyModel(context) { downloaded, total ->
+            } ?: ensureWhisperBaseModel(context) { downloaded, total ->
                 withContext(Dispatchers.Main) {
                     speechModelProgress = if (total > 0L) {
                         (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
