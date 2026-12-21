@@ -3285,6 +3285,7 @@ private fun SmartFilmDiscoveryScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
+    var descriptionMode by rememberSaveable { mutableStateOf(false) }
     var onlyPlayable by rememberSaveable { mutableStateOf(false) }
     var deepResults by remember { mutableStateOf(emptyList<DeepScoutResult>()) }
     var deepLoading by remember { mutableStateOf(false) }
@@ -3396,9 +3397,11 @@ private fun SmartFilmDiscoveryScreen(
                     value = query,
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("فيلم، اسم بديل، ممثل، مخرج أو سنة") },
-                    placeholder = { Text("مثال: Eternity 2022 أو اسم ممثل") },
+                    singleLine = !descriptionMode,
+                    minLines = if (descriptionMode) 3 else 1,
+                    maxLines = if (descriptionMode) 5 else 1,
+                    label = { Text(if (descriptionMode) "وصف القصة أو مشهد من الفيلم" else "فيلم، اسم بديل، ممثل، مخرج أو سنة") },
+                    placeholder = { Text(if (descriptionMode) "اكتب ما تتذكره عن القصة أو المشهد…" else "مثال: Eternity 2022 أو اسم ممثل") },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Ivory, unfocusedTextColor = Ivory,
                         focusedBorderColor = Gold, unfocusedBorderColor = Border,
@@ -3417,7 +3420,7 @@ private fun SmartFilmDiscoveryScreen(
                         CircularProgressIndicator(Modifier.size(17.dp), color = Ink, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                     }
-                    Text(if (deepLoading) "جارٍ البحث في الويب والفهارس العامة…" else "ابدأ البحث العميق متعدد المصادر",
+                    Text(if (deepLoading) "جارٍ البحث في الويب والفهارس العامة…" else if (descriptionMode) "حلّل الوصف وابحث عن الفيلم" else "ابدأ البحث العميق متعدد المصادر",
                         fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
                 TextButton(
@@ -3493,8 +3496,14 @@ private fun SmartFilmDiscoveryScreen(
             }
         }
 
+        DeepScoutExtensionsPanel(
+            query = query,
+            descriptionMode = descriptionMode,
+            onDescriptionModeChange = { descriptionMode = it }
+        )
+
         if (deepMessage != null) {
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF211E19))) {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF211E19)))
                 Text(deepMessage.orEmpty(), modifier = Modifier.padding(12.dp), color = Gold,
                     fontSize = 10.sp, lineHeight = 16.sp)
             }
@@ -3786,7 +3795,22 @@ private fun searchInternetArchiveFilms(rawQuery: String): List<DeepScoutResult> 
         .take(100)
     if (clean.length < 2) return emptyList()
     val safeQuery = clean.replace("\\", " ").replace("\"", " ")
-    val query = "mediatype:movies AND title:\"$safeQuery\""
+    val descriptionKeywords = clean.split(Regex("""\\s+"""))
+        .filter { token ->
+            token.length >= 3 && token.lowercase(Locale.ROOT) !in setOf(
+                "the", "and", "with", "from", "that", "this", "about", "film", "movie",
+                "امرأة", "امراه", "رجل", "في", "من", "على", "الى", "إلى", "عن", "بعد", "قبل",
+                "كانت", "كان", "حيث", "الذي", "التي"
+            )
+        }
+        .take(6)
+        .joinToString(" ")
+        .replace("\\", " ").replace("\"", " ")
+    val query = if (descriptionKeywords.isNotBlank() && clean.split(Regex("""\\s+""")).size >= 5) {
+        """mediatype:movies AND (title:"$safeQuery" OR description:"$safeQuery" OR description:"$descriptionKeywords")"""
+    } else {
+        """mediatype:movies AND (title:"$safeQuery" OR description:"$safeQuery")"""
+    }
     val fields = listOf("identifier", "title", "year", "creator", "licenseurl", "description")
         .joinToString("&") { "fl[]=" + java.net.URLEncoder.encode(it, "UTF-8") }
     val searchUrl = "https://archive.org/advancedsearch.php?q=" +
