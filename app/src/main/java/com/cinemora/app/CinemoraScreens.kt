@@ -4204,10 +4204,16 @@ private fun CinemoraHomeScreen(
             }
 
             val heroEntry = catalogItems.firstOrNull {
-                !it.logoUrl.isNullOrBlank() &&
-                    !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
+                !it.source.startsWith("مكتبة •") &&
+                    !it.source.startsWith("قائمة مضافة ") &&
+                    !it.source.startsWith("ملف محلي •") &&
+                    !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) &&
+                    !it.logoUrl.isNullOrBlank()
             } ?: catalogItems.firstOrNull {
-                !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
+                !it.source.startsWith("مكتبة •") &&
+                    !it.source.startsWith("قائمة مضافة ") &&
+                    !it.source.startsWith("ملف محلي •") &&
+                    !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
             }
             Box(
                 Modifier.fillMaxWidth().height(188.dp).clip(RoundedCornerShape(19.dp))
@@ -4888,7 +4894,13 @@ private fun CatalogSection(
                 (selectedChannelSource == "الكل" || entry.source == selectedChannelSource)
         }
         "المفضلة" -> favoriteEntries
-        "القائمة الجديدة" -> newItems.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) }
+        "القائمة الجديدة" -> newItems.filterNot {
+            matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) ||
+                it.source in userM3uSources ||
+                it.source.startsWith("مكتبة •") ||
+                it.source.startsWith("قائمة مضافة ") ||
+                it.source.startsWith("ملف محلي •")
+        }
         "الأفلام" -> items.filter {
             it.contentType == "فيلم" && !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) &&
                 it.source !in userM3uSources && !it.source.startsWith("ملف محلي •")
