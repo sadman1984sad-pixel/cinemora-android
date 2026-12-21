@@ -9,6 +9,17 @@ The publisher's current download page describes this as **884 profiled sites**. 
 
 Attribution: Adult Web Census (adultwebcensus.com). The publisher states that the CSV/JSON datasets are free to use with attribution; keep this attribution in the UI and documentation.
 
+## Additional candidate-domain feed
+
+The app also downloads the **NetAPI strict adult-domain list**:
+- https://netapi.com/api2/netapi-adult-strict.txt
+- Source and license page: https://netapi.com/list-of-adult-websites/
+- License: Creative Commons Attribution 4.0 (CC BY 4.0); display an active source link and attribution in the app.
+
+The publisher currently reports 77,257 domains in its strict list. These are **adult-classified candidate domains**, not 77,257 verified video websites. The app keeps them in a separate `candidate` category and labels them as unverified. It does not claim that they host video, are active, provide legal playback, or are available in the user's region.
+
+The raw feed is stored in app-private storage and refreshed no more than once per 24 hours. If download fails, the last cached copy is used. It is parsed as one public domain per line, deduplicated and validated. It is not treated as a collection of media URLs or scraped page content.
+
 ## Import and cache rules
 
 - Refresh the metadata feed at most once per 24 hours when the 18+ source panel is opened.
