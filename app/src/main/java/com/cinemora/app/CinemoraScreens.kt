@@ -4754,10 +4754,13 @@ private fun CatalogSection(
                 add("تم التعرف على Portal لكن لم يُعثر على MAC صالح مرتبط به")
             }
             if (!parsed.epgUrl.isNullOrBlank()) add("تم حفظ رابط EPG مشفّراً لربطه بدليل البرامج")
+            if (parsed.unrecognizedUrls.isNotEmpty()) {
+                add("تم تجاهل " + parsed.unrecognizedUrls.size + " روابط إضافية غير مدعومة")
+            }
             if (addedPlaylists == 0 && !portalAdded) add("لم تُضف اشتراكات جديدة؛ الروابط مكررة أو غير صالحة")
         }.joinToString(" • ")
         smartImportStatus = if (addedPlaylists > 0 || portalAdded) {
-            "$summary. جارٍ تحديث المصادر تلقائياً."
+            "$summary. يتم تحديث اشتراكات القنوات فقط دون تحديث مكتبة الأفلام."
         } else {
             summary
         }
@@ -4768,18 +4771,18 @@ private fun CatalogSection(
             ).hashCode().toString()
         if (addedPlaylists > 0 || portalAdded) {
             smartImportText = ""
-            autoLoadAfterSmartImport = true
+            // MAG entries are fetched by addStalkerPortal; only refresh M3U/Xtream here.
+            autoLoadAfterSmartImport = addedPlaylists > 0
         }
     }
 
-    // Wait for Compose to publish the newly saved playlist list before invoking
-    // the catalog loader, so its snapshot includes the just-imported subscription.
-    LaunchedEffect(autoLoadAfterSmartImport, channelPlaylistCount, isLoading) {
-        if (!autoLoadAfterSmartImport || isLoading) return@LaunchedEffect
+    // Wait for Compose to publish the newly saved list, then refresh only IPTV playlists.
+    LaunchedEffect(autoLoadAfterSmartImport, channelPlaylistCount) {
+        if (!autoLoadAfterSmartImport) return@LaunchedEffect
         kotlinx.coroutines.delay(350)
-        if (autoLoadAfterSmartImport && !isLoading) {
+        if (autoLoadAfterSmartImport) {
             autoLoadAfterSmartImport = false
-            onLoad()
+            onRefreshChannelPlaylists()
         }
     }
 
@@ -4790,14 +4793,11 @@ private fun CatalogSection(
         val validMag = parsed.magSubscriptions.isNotEmpty()
         val hasImportableItems = parsed.playlistUrls.isNotEmpty() || validMag
         if (!hasImportableItems) {
-            if (parsed.hasPortalLabel && parsed.macAddress.isNullOrBlank()) {
-                smartImportStatus = "تم التعرف على بوابة MAG؛ أضف MAC Address مفعّلاً من مزوّد الخدمة، أو أكمل الاستيراد عبر رابط M3U."
+            smartImportStatus = if (parsed.hasPortalLabel && parsed.macAddress.isNullOrBlank()) {
+                "تم التعرف على بوابة MAG، لكن لم يُعثر على MAC Address صالح. أضف MAC مفعّلاً من مزوّد الخدمة."
+            } else {
+                "لم يتم التعرف على اشتراك قابل للاستيراد. تحقق من Portal وMAC Addr أو رابط get.php."
             }
-            return@LaunchedEffect
-        }
-        val allLinksRecognized = parsed.urls.isNotEmpty() && parsed.unrecognizedUrls.isEmpty()
-        if (!allLinksRecognized) {
-            smartImportStatus = "بعض الروابط غير معروفة. تحقق من رابط M3U/get.php أو عنوان الخادم أو EPG أو Portal."
             return@LaunchedEffect
         }
         val fingerprint = (
@@ -4808,6 +4808,11 @@ private fun CatalogSection(
         if (fingerprint == lastAutoImportFingerprint) return@LaunchedEffect
         val hasHttp = parsed.urls.any { it.startsWith("http://", true) }
         if (hasHttp) {
+            val detectedItems = buildList {
+                if (parsed.magSubscriptions.isNotEmpty()) add(parsed.magSubscriptions.size.toString() + " MAG")
+                if (parsed.playlistUrls.isNotEmpty()) add(parsed.playlistUrls.size.toString() + " M3U/Xtream")
+            }.joinToString(" و ")
+            smartImportStatus = "تم التعرف على " + detectedItems + ". أكّد حفظ اتصالات HTTP غير المشفّرة."
             pendingSmartImport = parsed
             pendingHttpUrl = null
             pendingHttpTarget = null
