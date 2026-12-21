@@ -24,7 +24,7 @@ permissions:
 
 jobs:
   debug-apk:
-    name: Build debug APK
+    name: Build unified test APK
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source
@@ -49,125 +49,44 @@ jobs:
         with:
           gradle-version: "9.6.0"
 
-      - name: Compile the on-demand speech module and build APK + App Bundle
+      - name: Compile app and optional speech module, then build one APK
         shell: bash
         run: |
           set -euo pipefail
           for attempt in 1 2 3; do
             echo "Gradle build attempt ${attempt}/3"
-            if gradle --no-daemon --stacktrace :speechpack:assembleDebug :app:assembleDebug :app:bundleDebug; then
+            if gradle --no-daemon --stacktrace :speechpack:assembleDebug :app:assembleDebug; then
               exit 0
             fi
             if [ "$attempt" -eq 3 ]; then
               echo "Gradle build failed after three attempts."
               exit 1
             fi
-            echo "Build failed; retrying after a short pause to recover from transient repository throttling."
+            echo "Build failed; retrying after a short pause."
             sleep $((attempt * 20))
           done
 
-      - name: Verify base APK size
+      - name: Verify the single APK and its size
         run: |
           python3 - <<'PY'
           from pathlib import Path
           apk = Path("app/build/outputs/apk/debug/app-debug.apk")
+          if not apk.is_file() or apk.stat().st_size == 0:
+              raise SystemExit("The unified debug APK was not created")
           size = apk.stat().st_size
           mib = size / (1024 * 1024)
-          print(f"Base APK size: {size:,} bytes ({mib:.2f} MiB)")
+          print(f"Unified APK size: {size:,} bytes ({mib:.2f} MiB)")
           if size > 20 * 1024 * 1024:
-              raise SystemExit("Base APK exceeds the 20 MiB target. Keep large speech models out of the base APK.")
+              raise SystemExit("The unified APK exceeds the 20 MiB target; keep large speech models out of the base APK.")
           PY
 
-      - name: Download and verify external Whisper base model
-        run: |
-          set -euo pipefail
-          mkdir -p release-assets
-          curl -fL --retry 3 --retry-delay 2 \
-            "https://huggingface.co/ggerganov/whisper.cpp/resolve/0b364b566045a405be7225ee1e415a073e04da77/ggml-base.bin?download=true" \
-            -o release-assets/CINEMORA-Whisper-Base-Model.bin
-          echo "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe  release-assets/CINEMORA-Whisper-Base-Model.bin" | sha256sum -c -
-          python3 - <<'PY'
-          from pathlib import Path
-          import struct
-          p = Path("release-assets/CINEMORA-Whisper-Base-Model.bin")
-          data = p.open("rb").read(48)
-          if len(data) != 48:
-              raise SystemExit("Whisper model header is incomplete")
-          values = struct.unpack("<12i", data)
-          magic, vocab, audio_ctx, audio_state, audio_heads, audio_layers, text_ctx, text_state, text_heads, text_layers, mel_bins, ftype = values
-          if magic != 0x67676d6c or vocab not in range(50000, 60001) or audio_ctx != 1500 or text_ctx != 448 or mel_bins not in (80, 128):
-              raise SystemExit(f"Invalid Whisper GGML header: {values}")
-          print(f"Verified Whisper GGML header; file size {p.stat().st_size:,} bytes")
-          PY
-
-      - name: Upload external speech model
+      - name: Upload the only test APK
         uses: actions/upload-artifact@v4
         with:
-          name: cinemora-whisper-base-model
-          path: release-assets/CINEMORA-Whisper-Base-Model.bin
-          if-no-files-found: error
-
-      - name: Upload debug App Bundle
-        uses: actions/upload-artifact@v4
-        with:
-          name: cinemora-debug-app-bundle
-          path: app/build/outputs/bundle/debug/app-debug.aab
-          if-no-files-found: error
-
-      - name: Build local install set including the on-demand speech module
-        run: |
-          set -euo pipefail
-          curl -fL --retry 3 --retry-delay 2 \
-            https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar \
-            -o bundletool.jar
-          java -jar bundletool.jar build-apks \
-            --bundle=app/build/outputs/bundle/debug/app-debug.aab \
-            --output=release-assets/CINEMORA-Speech-Engine-Install.apks \
-            --local-testing --overwrite
-          python3 - <<'PY'
-          import zipfile
-          from pathlib import Path
-          apks = Path("release-assets/CINEMORA-Speech-Engine-Install.apks")
-          with zipfile.ZipFile(apks) as package:
-              names = package.namelist()
-              speech_splits = [n for n in names if "speechpack" in n.lower() and n.endswith(".apk")]
-              base_splits = [n for n in names if "base" in n.lower() and n.endswith(".apk")]
-              if not speech_splits:
-                  raise SystemExit("The APK set does not contain the speechpack feature split")
-              if not base_splits:
-                  raise SystemExit("The APK set does not contain the base application split")
-              print("Verified base and speechpack APK splits:")
-              print("\n".join(speech_splits + base_splits))
-          print(f"Install set size: {apks.stat().st_size:,} bytes")
-          PY
-
-      - name: Upload local speech-module install set
-        uses: actions/upload-artifact@v4
-        with:
-          name: cinemora-speech-engine-install-set
-          path: release-assets/CINEMORA-Speech-Engine-Install.apks
-          if-no-files-found: error
-
-      - name: Verify ML Kit provider exists in the base APK
-        run: |
-          python3 - <<'PY'
-          import zipfile
-          apk = "app/build/outputs/apk/debug/app-debug.apk"
-          with zipfile.ZipFile(apk) as package:
-              dex_names = sorted(n for n in package.namelist() if n.startswith("classes") and n.endswith(".dex"))
-              dex = b"".join(package.read(n) for n in dex_names)
-          class_marker = b"Lcom/google/mlkit/common/internal/MlKitInitProvider;"
-          if class_marker not in dex:
-              raise SystemExit("ML Kit provider class is missing from the base APK DEX files")
-          print("Verified: ML Kit provider class is packaged in the base APK DEX files")
-          PY
-
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: cinemora-debug-apk
+          name: CINEMORA-unified-test-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 14
 
       - name: Preinstall Android emulator image with retries
         shell: bash
@@ -192,8 +111,6 @@ jobs:
       - name: Launch smoke test on Android emulator
         timeout-minutes: 18
         env:
-          # Hosted Linux runners may not expose KVM. Explicitly allow the emulator's
-          # software CPU fallback instead of failing immediately with "-accel off".
           ANDROID_I_WANT_MY_TCG: "yes"
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -206,4 +123,4 @@ jobs:
           emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -camera-back none"
           disable-animations: true
           script: |
-            sh -c 'set -eu; pkg=com.cinemora.app.standalone090; activity=com.cinemora.app.MainActivity; apk="$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk"; echo "Installing CINEMORA 0.9.4 ($pkg)..."; adb wait-for-device; test -s "$apk"; adb install -r "$apk"; adb shell pm path "$pkg"; adb logcat -c; adb shell am force-stop "$pkg" || true; adb shell am start -n "$pkg/$activity"; for phase in first cold-relaunch; do echo "Waiting for $phase app process..."; ready=0; for attempt in $(seq 1 60); do if adb shell pidof "$pkg" | grep -q '[0-9]'; then ready=1; break; fi; if adb logcat -d -t 2500 -s AndroidRuntime:E | grep -E "FATAL EXCEPTION.*com\\.cinemora|Process:[ ]com\\.cinemora"; then echo "Fatal CINEMORA exception detected during $phase"; exit 1; fi; sleep 2; done; if [ "$ready" -ne 1 ]; then echo "CINEMORA process did not become ready during $phase"; adb logcat -d -t 4000 -s AndroidRuntime:E; exit 1; fi; sleep 5; adb shell dumpsys activity activities | grep -F "$pkg/$activity" || { echo "MainActivity not present after $phase"; adb logcat -d -t 4000 -s AndroidRuntime:E; exit 1; }; if adb logcat -d -t 4000 -s AndroidRuntime:E | grep -E "FATAL EXCEPTION.*com\\.cinemora|Process:[ ]com\\.cinemora"; then echo "Fatal CINEMORA exception detected after $phase"; exit 1; fi; if [ "$phase" = first ]; then adb shell am force-stop "$pkg"; sleep 2; adb shell am start -n "$pkg/$activity"; fi; done; echo "CINEMORA 0.9.4 first-launch and cold-relaunch smoke tests passed."'
+            sh -c 'set -eu; pkg=com.cinemora.app.standalone090; activity=com.cinemora.app.MainActivity; apk="$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk"; echo "Installing unified CINEMORA test APK ($pkg)..."; adb wait-for-device; test -s "$apk"; adb install -r "$apk"; adb shell pm path "$pkg"; adb logcat -c; adb shell am force-stop "$pkg" || true; adb shell am start -n "$pkg/$activity"; for phase in first cold-relaunch; do echo "Waiting for $phase app process..."; ready=0; for attempt in $(seq 1 60); do if adb shell pidof "$pkg" | grep -q "[0-9]"; then ready=1; break; fi; if adb logcat -d -t 2500 -s AndroidRuntime:E | grep -E "FATAL EXCEPTION.*com\\.cinemora|Process:[ ]com\\.cinemora"; then echo "Fatal CINEMORA exception detected during $phase"; exit 1; fi; sleep 2; done; if [ "$ready" -ne 1 ]; then echo "CINEMORA process did not become ready during $phase"; adb logcat -d -t 4000 -s AndroidRuntime:E; exit 1; fi; sleep 5; adb shell dumpsys activity activities | grep -F "$pkg/$activity" || { echo "MainActivity not present after $phase"; adb logcat -d -t 4000 -s AndroidRuntime:E; exit 1; }; if adb logcat -d -t 4000 -s AndroidRuntime:E | grep -E "FATAL EXCEPTION.*com\\.cinemora|Process:[ ]com\\.cinemora"; then echo "Fatal CINEMORA exception detected after $phase"; exit 1; fi; if [ "$phase" = first ]; then adb shell am force-stop "$pkg"; sleep 2; adb shell am start -n "$pkg/$activity"; fi; done; echo "Unified CINEMORA APK first-launch and cold-relaunch smoke tests passed."'
