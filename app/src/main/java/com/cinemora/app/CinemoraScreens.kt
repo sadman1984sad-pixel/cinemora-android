@@ -3397,7 +3397,9 @@ private fun SmartFilmDiscoveryScreen(
                     value = query,
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
+                    singleLine = !descriptionMode,
+                    minLines = if (descriptionMode) 3 else 1,
+                    maxLines = if (descriptionMode) 5 else 1,
                     label = { Text(if (descriptionMode) "وصف القصة أو مشهد من الفيلم" else "فيلم، اسم بديل، ممثل، مخرج أو سنة") },
                     placeholder = { Text(if (descriptionMode) "اكتب ما تتذكره عن القصة أو المشهد…" else "مثال: Eternity 2022 أو اسم ممثل") },
                     colors = OutlinedTextFieldDefaults.colors(
