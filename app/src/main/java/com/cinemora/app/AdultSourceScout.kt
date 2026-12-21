@@ -301,48 +301,67 @@ private fun fetchAdultSourceBatch(
 ): List<AdultSearchHit> {
     val siteQuery = sources.joinToString(" OR ") { "site:${it.domain}" }
     val query = "\"$term\" ($siteQuery)"
-    val endpoint = "https://html.duckduckgo.com/html/?q=" + URLEncoder.encode(query, "UTF-8")
-    val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-        connectTimeout = 6500
-        readTimeout = 8500
-        instanceFollowRedirects = true
-        setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
-        setRequestProperty("Accept", "text/html")
-    }
-    try {
-        if (connection.responseCode !in 200..299) return emptyList()
-        val html = connection.inputStream.bufferedReader(Charsets.UTF_8).use {
-            it.readText().take(900_000)
+    val encoded = URLEncoder.encode(query, "UTF-8")
+    val endpoints = listOf(
+        "https://html.duckduckgo.com/html/?q=$encoded",
+        "https://lite.duckduckgo.com/lite/?q=$encoded",
+        "https://www.bing.com/search?q=$encoded",
+        "https://search.brave.com/search?q=$encoded"
+    )
+    val anchorPattern = Regex("""(?is)<a\b[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""")
+    for (endpoint in endpoints) {
+        val attempt = runCatching {
+            val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 4500
+                readTimeout = 5500
+                instanceFollowRedirects = true
+                setRequestProperty(
+                    "User-Agent",
+                    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36"
+                )
+                setRequestProperty("Accept", "text/html,application/xhtml+xml")
+                setRequestProperty("Accept-Language", "en-US,en;q=0.8")
+            }
+            try {
+                val status = connection.responseCode
+                if (status !in 200..299) return@runCatching emptyList<AdultSearchHit>()
+                val html = connection.inputStream.bufferedReader(Charsets.UTF_8).use {
+                    it.readText().take(900_000)
+                }
+                anchorPattern.findAll(html).mapNotNull { match ->
+                    var href = match.groupValues[1]
+                    if (href.startsWith("//")) href = "https:$href"
+                    val unwrapped = runCatching {
+                        val parsed = Uri.parse(href)
+                        if (parsed.host.orEmpty().contains("duckduckgo.com")) {
+                            parsed.getQueryParameter("uddg")
+                                ?: parsed.getQueryParameter("url")
+                                ?: href
+                        } else href
+                    }.getOrDefault(href)
+                    if (!isApprovedAdultSourceUrl(unwrapped)) return@mapNotNull null
+                    val uri = runCatching { Uri.parse(unwrapped) }.getOrNull()
+                        ?: return@mapNotNull null
+                    val host = uri.host.orEmpty().lowercase(Locale.ROOT)
+                    val source = sources.firstOrNull { spec ->
+                        val domain = spec.domain.orEmpty().lowercase(Locale.ROOT)
+                        host == domain || host.endsWith(".$domain")
+                    } ?: return@mapNotNull null
+                    val title = android.text.Html.fromHtml(
+                        match.groupValues[2],
+                        android.text.Html.FROM_HTML_MODE_COMPACT
+                    ).toString().replace(Regex("""\s+"""), " ").trim().take(180)
+                    if (title.isBlank()) return@mapNotNull null
+                    AdultSearchHit(title, uri.toString(), source)
+                }.distinctBy { it.url }.toList()
+            } finally {
+                connection.disconnect()
+            }
         }
-        val linkPattern = Regex(
-            """(?is)<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>"""
-        )
-        return linkPattern.findAll(html).mapNotNull { match ->
-            var href = match.groupValues[1]
-            if (href.startsWith("//")) href = "https:$href"
-            val unwrapped = runCatching {
-                val parsed = Uri.parse(href)
-                if (parsed.host.orEmpty().contains("duckduckgo.com")) {
-                    parsed.getQueryParameter("uddg") ?: parsed.getQueryParameter("url") ?: href
-                } else href
-            }.getOrDefault(href)
-            if (!isApprovedAdultSourceUrl(unwrapped)) return@mapNotNull null
-            val uri = Uri.parse(unwrapped)
-            val host = uri.host.orEmpty().lowercase(Locale.ROOT)
-            val source = sources.firstOrNull { spec ->
-                val domain = spec.domain.orEmpty().lowercase(Locale.ROOT)
-                host == domain || host.endsWith(".$domain")
-            } ?: return@mapNotNull null
-            val title = android.text.Html.fromHtml(
-                match.groupValues[2],
-                android.text.Html.FROM_HTML_MODE_COMPACT
-            ).toString().replace(Regex("""\s+"""), " ").trim().take(180)
-            if (title.isBlank()) return@mapNotNull null
-            AdultSearchHit(title, uri.toString(), source)
-        }.toList()
-    } finally {
-        connection.disconnect()
+        val results = attempt.getOrDefault(emptyList())
+        if (results.isNotEmpty()) return results
     }
+    return emptyList()
 }
 
 private fun isApprovedAdultSourceUrl(rawUrl: String): Boolean {
