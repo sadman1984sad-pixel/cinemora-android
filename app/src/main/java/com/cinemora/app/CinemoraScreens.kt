@@ -4107,10 +4107,14 @@ private fun isAllowedArchiveLicense(value: String?): Boolean {
         license.contains("creativecommons.org/publicdomain/")
 }
 
-private fun deepScoutJson(url: String): org.json.JSONObject {
+private fun deepScoutJson(
+    url: String,
+    connectTimeoutMs: Int = 6500,
+    readTimeoutMs: Int = 7000
+): org.json.JSONObject {
     val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-        connectTimeout = 6500
-        readTimeout = 7000
+        connectTimeout = connectTimeoutMs
+        readTimeout = readTimeoutMs
         instanceFollowRedirects = true
         useCaches = false
         setRequestProperty("User-Agent", "CINEMORA-Android/0.9.0 (public-film-discovery)")
@@ -4170,8 +4174,8 @@ private suspend fun searchInternetArchiveFilms(rawQuery: String): List<DeepScout
     val docs = deepScoutJson(searchUrl).optJSONObject("response")
         ?.optJSONArray("docs") ?: return@coroutineScope emptyList()
 
-    val gate = kotlinx.coroutines.sync.Semaphore(6)
-    (0 until minOf(docs.length(), 32)).mapNotNull { index -> docs.optJSONObject(index) }.map { doc ->
+    val gate = kotlinx.coroutines.sync.Semaphore(8)
+    (0 until minOf(docs.length(), 24)).mapNotNull { index -> docs.optJSONObject(index) }.map { doc ->
         async(Dispatchers.IO) {
             gate.acquire()
             try {
@@ -4181,7 +4185,7 @@ private suspend fun searchInternetArchiveFilms(rawQuery: String): List<DeepScout
 
                 val metadataUrl = "https://archive.org/metadata/" +
                     java.net.URLEncoder.encode(identifier, "UTF-8")
-                val metadata = runCatching { deepScoutJson(metadataUrl) }.getOrNull()
+                val metadata = runCatching { deepScoutJson(metadataUrl, connectTimeoutMs = 3500, readTimeoutMs = 4500) }.getOrNull()
                 val meta = metadata?.optJSONObject("metadata")
                 val licenseUrl = meta?.optString("licenseurl").orEmpty()
                     .ifBlank { doc.optString("licenseurl") }
@@ -4258,7 +4262,7 @@ private suspend fun searchInternetArchiveFilms(rawQuery: String): List<DeepScout
                 gate.release()
             }
         }
-    }.awaitAll().filterNotNull().distinctBy { it.pageUrl }.take(32)
+    }.awaitAll().filterNotNull().distinctBy { it.pageUrl }.take(24)
 }
 
 /** Public search-index landing pages only; never bypass provider access controls. */
