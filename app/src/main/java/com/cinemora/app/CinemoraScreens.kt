@@ -2624,11 +2624,15 @@ fun CinemoraRoot() {
                             saveCatalogCache(context, moviesSnapshot, channelsSnapshot, privateSnapshot)
                         }.isSuccess
                     }
-                    catalogError = if (saved) {
+                    val importMessage = if (saved) {
                         "تم استيراد ${imported.size} عنصراً من ${uris.size} ملفات مختارة وحفظها محلياً. $warningText"
-                    } else "تمت قراءة القوائم، لكن تعذر حفظ المكتبة محلياً."
+                    } else "تمت قراءة القوائم، لكن تعذر حفظها محلياً."
+                    if (target == "channels") channelRefreshMessage = importMessage
+                    else catalogError = importMessage
                 }.onFailure { error ->
-                    catalogError = "تعذر استيراد ملفات M3U: " + (error.message ?: "خطأ في الملفات")
+                    val importError = "تعذر استيراد ملفات M3U: " + (error.message ?: "خطأ في الملفات")
+                    if (target == "channels") channelRefreshMessage = importError
+                    else catalogError = importError
                 }
             }
         }
@@ -3246,7 +3250,11 @@ fun CinemoraRoot() {
                             saveCatalogCache(context, catalog, channelCatalog, adultCatalog)
                         }.isSuccess
                     }
-                    if (!saved) catalogError = "تعذر حفظ الحذف محلياً؛ تحقق من مساحة التخزين."
+                    if (!saved) {
+                        val deleteError = "تعذر حفظ الحذف محلياً؛ تحقق من مساحة التخزين."
+                        if (entry.contentType == "قناة") channelRefreshMessage = deleteError
+                        else catalogError = deleteError
+                    }
                 }
                 playbackStatuses.remove(playbackKey)
                 statusPrefs.edit().remove(playbackKey).apply()
