@@ -400,7 +400,8 @@ private fun fetchStalkerPortalChannels(
                 if (key.isNotBlank()) collected[key] = item
             }
         }
-        for (page in 1..250) {
+        val firstPageToFetch = if (initialChannelArray == null) 1 else 2
+        for (page in firstPageToFetch..250) {
             if (initialAdvertisedTotal > 0 && collected.size >= initialAdvertisedTotal) break
             if (collected.size >= 50000) break
             val pageResponse = runCatching {
