@@ -1,12 +1,16 @@
 package com.cinemora.app
 
+import android.app.Activity
 import android.content.Context
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.os.Handler
 import android.os.Looper
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.webkit.JavascriptInterface
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -16,6 +20,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.pointerInteropFilter
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -28,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -543,11 +551,18 @@ fun CinemoraPlayerScreen(
     requestHeaders: Map<String, String> = emptyMap(),
     channelPosition: Int? = null,
     channelCount: Int = 0,
+    channelTitles: List<String> = emptyList(),
+    selectedChannelIndex: Int = 0,
+    onSelectChannel: (Int) -> Unit = {},
     onChannelStep: (Int) -> Unit = {},
     onBack: () -> Unit,
     onPlaybackResult: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val activity = context as? Activity
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val isChannelPlayback = channelPosition != null && channelTitles.isNotEmpty()
     val playbackSpeechCapture = remember(context) { PlaybackSpeechAudioCapture() }
     val player = remember(context, playbackSpeechCapture) {
         val httpFactory = DefaultHttpDataSource.Factory()
@@ -582,6 +597,7 @@ fun CinemoraPlayerScreen(
     var preferredSourceIndex by remember { mutableStateOf(0) }
     var currentSourceIndex by remember { mutableStateOf(0) }
     var expandedVideo by remember { mutableStateOf(false) }
+    var channelQueueVisible by rememberSaveable(channelPosition) { mutableStateOf(true) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
     var showSubtitleLanguageDialog by remember { mutableStateOf(false) }
     var pendingSubtitleUri by remember { mutableStateOf<Uri?>(null) }
@@ -614,6 +630,26 @@ fun CinemoraPlayerScreen(
     var displayedSpeechCaption by remember(title) { mutableStateOf("") }
     val currentSpeechSubtitleMode by rememberUpdatedState(smartSubtitleMode)
     val speechSubtitlesEnabled = smartSubtitleMode != "off"
+
+    DisposableEffect(activity, isChannelPlayback) {
+        val previousOrientation = activity?.requestedOrientation
+        if (isChannelPlayback) {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+        onDispose {
+            if (activity != null && isChannelPlayback) {
+                activity.requestedOrientation = previousOrientation
+                    ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+    }
+
+    LaunchedEffect(channelQueueVisible, isChannelPlayback) {
+        if (channelQueueVisible && isChannelPlayback) {
+            delay(3500L)
+            channelQueueVisible = false
+        }
+    }
 
     val playbackUrlList = remember(urls) {
         urls.filter { it.startsWith("https://") || it.startsWith("http://") }.distinct()
@@ -1324,8 +1360,45 @@ fun CinemoraPlayerScreen(
                         )
                     }
                 }
+                if (isChannelPlayback && channelQueueVisible) {
+                    Surface(
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 14.dp),
+                        color = Color(0xE6111A26),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            channelTitles.forEachIndexed { index, channelName ->
+                                Surface(
+                                    onClick = { onSelectChannel(index); channelQueueVisible = false },
+                                    color = if (index == selectedChannelIndex) Color(0xFFC6A66F) else Color(0xFF1A2737),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text(
+                                        channelName,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                        color = if (index == selectedChannelIndex) Color(0xFF070B12) else Color(0xFFEEF2F7),
+                                        fontSize = 12.sp,
+                                        fontWeight = if (index == selectedChannelIndex) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 Button(
-                    onClick = { expandedVideo = false },
+                    onClick = {
+                        if (isChannelPlayback) {
+                            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                            expandedVideo = false
+                        } else expandedVideo = false
+                    },
                     modifier = Modifier.align(Alignment.TopStart).padding(14.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -1333,7 +1406,7 @@ fun CinemoraPlayerScreen(
                         contentColor = Color(0xFFEEF2F7)
                     )
                 ) {
-                    Text("العودة إلى التفاصيل")
+                    Text(if (isChannelPlayback) "العودة للوضع العمودي" else "العودة إلى التفاصيل")
                 }
             }
         } else {
@@ -1404,6 +1477,19 @@ fun CinemoraPlayerScreen(
                             color = Color(0xFF9AA8B8),
                             fontSize = 11.sp
                         )
+                        if (isChannelPlayback) {
+                            OutlinedButton(
+                                onClick = {
+                                    activity?.requestedOrientation = if (isLandscape)
+                                        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                    else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                                    expandedVideo = !isLandscape
+                                    channelQueueVisible = true
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC6A66F))
+                            ) { Text(if (isLandscape) "العودة للوضع العمودي" else "تدوير الشاشة إلى الوضع الأفقي") }
+                        }
                         if (channelPosition != null && channelCount > 0) {
                             Row(
                                 Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -1439,6 +1525,12 @@ fun CinemoraPlayerScreen(
                     Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color.Black)
+                        .pointerInteropFilter { event ->
+                            if (isChannelPlayback && event.actionMasked == MotionEvent.ACTION_UP) {
+                                channelQueueVisible = !channelQueueVisible
+                            }
+                            false
+                        }
                 ) {
                     CinemoraPlaybackSurface(
                         player = player,
@@ -1478,10 +1570,41 @@ fun CinemoraPlayerScreen(
                             statusMessage = "قد تحتاج الصفحة إلى المتصفح الرسمي أو تكون مقيدة جغرافياً."
                         }
                     )
+                    if (isChannelPlayback && channelQueueVisible) {
+                        Surface(
+                            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                .padding(horizontal = 7.dp, vertical = 7.dp),
+                            color = Color(0xE6111A26),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 7.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                channelTitles.forEachIndexed { index, channelName ->
+                                    Surface(
+                                        onClick = { onSelectChannel(index); channelQueueVisible = false },
+                                        color = if (index == selectedChannelIndex) Color(0xFFC6A66F) else Color(0xFF1A2737),
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Text(
+                                            channelName,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                            color = if (index == selectedChannelIndex) Color(0xFF070B12) else Color(0xFFEEF2F7),
+                                            fontSize = 11.sp,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (speechSubtitlesEnabled && displayedSpeechCaption.isNotBlank()) {
                         Surface(
                             modifier = Modifier.align(Alignment.BottomCenter)
-                                .fillMaxWidth(0.94f).padding(bottom = 8.dp),
+                                .fillMaxWidth(0.94f).padding(bottom = if (isChannelPlayback && channelQueueVisible) 76.dp else 8.dp),
                             color = Color(0xD9000000),
                             shape = RoundedCornerShape(9.dp)
                         ) {
