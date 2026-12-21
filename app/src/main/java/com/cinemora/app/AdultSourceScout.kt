@@ -703,7 +703,7 @@ private fun mergeAdultSources(
     val merged = LinkedHashMap<String, AdultSourceSpec>()
     (local + remote).forEach { source ->
         val domain = source.domain?.lowercase(Locale.ROOT) ?: return@forEach
-        if (isValidPublicDomain(domain)) merged[domain] = source
+        if (isValidPublicDomain(domain)) merged.putIfAbsent(domain, source)
     }
     return merged.values.toList()
 }
