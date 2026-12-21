@@ -52,7 +52,8 @@ private data class AdultSourceSpec(
 private data class AdultSearchHit(
     val title: String,
     val url: String,
-    val source: AdultSourceSpec
+    val source: AdultSourceSpec,
+    val productionYear: Int? = null
 )
 
 /*
@@ -102,6 +103,8 @@ internal fun AdultSourceScoutPanel(query: String) {
     var expanded by remember { mutableStateOf(true) }
     var adultConfirmed by remember { mutableStateOf(false) }
     var searchText by remember(query) { mutableStateOf(query) }
+    var yearFrom by remember { mutableStateOf("1990") }
+    var yearTo by remember { mutableStateOf("1999") }
     var results by remember { mutableStateOf(emptyList<AdultSearchHit>()) }
     var searching by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
@@ -173,20 +176,49 @@ internal fun AdultSourceScoutPanel(query: String) {
                             label = { Text("عنوان الفيلم أو كلمات البحث") },
                             placeholder = { Text("اكتب عنواناً أو كلمات مفتاحية") }
                         )
+                        Text("فلتر سنة الإنتاج • افتراضياً 1990–1999",
+                            color = Color(0xFFE0A0A8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = yearFrom,
+                                onValueChange = { yearFrom = it.filter(Char::isDigit).take(4) },
+                                modifier = Modifier.weight(1f), singleLine = true, label = { Text("من سنة") }
+                            )
+                            OutlinedTextField(
+                                value = yearTo,
+                                onValueChange = { yearTo = it.filter(Char::isDigit).take(4) },
+                                modifier = Modifier.weight(1f), singleLine = true, label = { Text("إلى سنة") }
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("1980" to "1989", "1990" to "1999", "2000" to "2009").forEach { range ->
+                                OutlinedButton(
+                                    onClick = { yearFrom = range.first; yearTo = range.second },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("${range.first}–${range.second}", fontSize = 9.sp) }
+                            }
+                        }
                         Button(
                             onClick = {
+                                val from = yearFrom.toIntOrNull()
+                                val to = yearTo.toIntOrNull()
                                 if (searching || searchText.trim().length < 2) return@Button
+                                if (from == null || to == null || from !in 1888..2100 || to !in 1888..2100 || from > to) {
+                                    status = "أدخل نطاق سنوات صحيحاً: من 1888 إلى 2100، وسنة البداية لا تتجاوز النهاية."
+                                    return@Button
+                                }
                                 searching = true
-                                status = "يجري البحث في فهارس المواقع العامة…"
+                                status = "يجري البحث عن أعمال سنة إنتاجها بين $from و$to…"
                                 scope.launch {
                                     try {
                                         results = withTimeout(35000L) {
-                                            searchAdultSourcePages(searchText.trim())
+                                            searchAdultSourcePages(searchText.trim(), from, to)
                                         }
                                         status = if (results.isEmpty()) {
-                                            "لم تُعثر على نتائج عامة مفهرسة. قد يمنع الموقع الفهرسة أو يتطلب الدخول."
+                                            "لم تُعثر على نتائج عامة مفهرسة ضمن سنوات الإنتاج $from–$to. قد يمنع الموقع الفهرسة أو يتطلب الدخول."
                                         } else {
-                                            "عُثر على ${results.size} نتيجة عامة. الروابط قد تتطلب تحقق عمر أو حساباً أو اشتراكاً."
+                                            val confirmed = results.count { it.productionYear != null }
+                                            "عُثر على ${results.size} نتيجة؛ تم التعرف على سنة الإنتاج في $confirmed منها. النتائج التي لا تعرض سنة إنتاج تبقى بحاجة إلى تحقق يدوي."
                                         }
                                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                         throw cancelled
@@ -223,6 +255,10 @@ internal fun AdultSourceScoutPanel(query: String) {
                                             fontWeight = FontWeight.Bold)
                                         Text(hit.title, color = Color(0xFFF4E9EC), fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            hit.productionYear?.let { "سنة الإنتاج: $it" } ?: "سنة الإنتاج: غير مؤكدة — يلزم التحقق",
+                                            color = Color(0xFFC9B5BB), fontSize = 9.sp
+                                        )
                                         Text(hit.source.access, color = Color(0xFFC9B5BB), fontSize = 9.sp)
                                         OutlinedButton(
                                             onClick = { pendingOpen = hit },
@@ -280,7 +316,11 @@ internal fun AdultSourceScoutPanel(query: String) {
     }
 }
 
-private suspend fun searchAdultSourcePages(rawQuery: String): List<AdultSearchHit> = coroutineScope {
+private suspend fun searchAdultSourcePages(
+    rawQuery: String,
+    productionYearFrom: Int,
+    productionYearTo: Int
+): List<AdultSearchHit> = coroutineScope {
     val clean = rawQuery
         .replace(Regex("""[^\u0600-\u06FF\p{L}\p{N}\s'-]"""), " ")
         .replace(Regex("""\s+"""), " ")
@@ -291,16 +331,27 @@ private suspend fun searchAdultSourcePages(rawQuery: String): List<AdultSearchHi
     val searchable = adultSourceCatalogue.filter { !it.domain.isNullOrBlank() }
     val batches = searchable.chunked(6)
     batches.map { batch ->
-        async(Dispatchers.IO) { fetchAdultSourceBatch(clean, batch) }
-    }.awaitAll().flatten().distinctBy { it.url }.take(50)
+        async(Dispatchers.IO) { fetchAdultSourceBatch(clean, batch, productionYearFrom, productionYearTo) }
+    }.awaitAll().flatten()
+        .filter { it.productionYear == null || it.productionYear in productionYearFrom..productionYearTo }
+        .distinctBy { it.url }
+        .sortedWith(compareBy<AdultSearchHit> { it.productionYear == null }.thenByDescending { it.productionYear ?: 0 })
+        .take(50)
 }
 
 private fun fetchAdultSourceBatch(
     term: String,
-    sources: List<AdultSourceSpec>
+    sources: List<AdultSourceSpec>,
+    productionYearFrom: Int,
+    productionYearTo: Int
 ): List<AdultSearchHit> {
     val siteQuery = sources.joinToString(" OR ") { "site:" + it.domain }
-    val query = "\"" + term + "\" (" + siteQuery + ")"
+    val yearQuery = if (productionYearTo - productionYearFrom <= 30) {
+        (productionYearFrom..productionYearTo).joinToString(" OR ") { "\"$it\"" }
+    } else {
+        "\"$productionYearFrom\".."\"$productionYearTo\""
+    }
+    val query = "\"" + term + "\" (" + siteQuery + ") (" + yearQuery + ")"
     val encoded = URLEncoder.encode(query, "UTF-8")
     val endpoints = listOf(
         "https://html.duckduckgo.com/html/?q=" + encoded,
@@ -354,7 +405,11 @@ private fun fetchAdultSourceBatch(
                     if (title.isBlank()) return@mapNotNull null
                     val overlaps = queryTerms.count { title.lowercase(Locale.ROOT).contains(it) }
                     if (queryTerms.isNotEmpty() && overlaps == 0) return@mapNotNull null
-                    AdultSearchHit(title, uri.toString(), source)
+                    val yearText = title + " " + uri.path.orEmpty()
+                    val productionYear = Regex("""(?<!\d)(18[89]\d|19\d{2}|20\d{2}|2100)(?!\d)""")
+                        .find(yearText)?.value?.toIntOrNull()
+                    if (productionYear != null && productionYear !in productionYearFrom..productionYearTo) return@mapNotNull null
+                    AdultSearchHit(title, uri.toString(), source, productionYear)
                 }.distinctBy { it.url }.toList()
             } finally { connection.disconnect() }
         }
