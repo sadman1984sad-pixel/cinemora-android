@@ -324,8 +324,8 @@ private fun isApprovedCommunityUrl(uri: Uri): Boolean {
 private suspend fun searchPublicCommunityPages(rawQuery: String): List<CommunityScoutHit> =
     withContext(Dispatchers.IO) {
         val clean = rawQuery.trim()
-            .replace(Regex("""[^؀-ۿp{L}p{N}s'-]"""), " ")
-            .replace(Regex("""s+"""), " ")
+            .replace(Regex("""[^\u0600-\u06FF\p{L}\p{N}\s'-]"""), " ")
+            .replace(Regex("""\s+"""), " ")
             .take(90)
         if (clean.length < 2) return@withContext emptyList()
         val searches = listOf(
