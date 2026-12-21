@@ -20,6 +20,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.foundation.rememberScrollState
@@ -1365,6 +1366,29 @@ fun CinemoraPlayerScreen(
                             lineHeight = 24.sp,
                             textAlign = TextAlign.Center
                         )
+                    }
+                }
+                if (isChannelPlayback && channelQueueVisible) {
+                    Surface(
+                        modifier = Modifier.align(Alignment.TopEnd).padding(14.dp),
+                        color = Color(0xE6111A26),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            TextButton(onClick = { showSubtitleDialog = true }) {
+                                Text("CC", color = Color(0xFFC6A66F))
+                            }
+                            TextButton(onClick = { showAudioDialog = true }) {
+                                Text("الصوت", color = Color(0xFFC6A66F))
+                            }
+                            TextButton(onClick = { showQualityDialog = true }) {
+                                Text("الجودة", color = Color(0xFFC6A66F))
+                            }
+                        }
                     }
                 }
                 if (isChannelPlayback && channelQueueVisible) {
