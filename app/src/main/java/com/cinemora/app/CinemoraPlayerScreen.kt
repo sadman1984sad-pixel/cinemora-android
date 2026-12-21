@@ -1266,7 +1266,7 @@ fun CinemoraPlayerScreen(
                             .build()
                         showQualityDialog = false
                     }, modifier = Modifier.fillMaxWidth()) {
-                        Text("تلقائية (اختيار المشغل)", color = Color(0xFFC6A66F))
+                        Text("تلقائي ذكي • يكيّف الجودة مع سرعة الاتصال", color = Color(0xFFC6A66F))
                     }
                     videoGroups.forEach { group ->
                         for (index in 0 until group.length) {
@@ -1391,16 +1391,53 @@ fun CinemoraPlayerScreen(
                         )
                     }
                 }
-                Button(
-                    onClick = { expandedVideo = false },
+                Surface(
                     modifier = Modifier.align(Alignment.TopStart).padding(14.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xDD171920),
-                        contentColor = Color(0xFFEEF2F7)
-                    )
+                    color = Color(0xCC111A26),
+                    shape = RoundedCornerShape(14.dp)
                 ) {
-                    Text("العودة إلى التفاصيل")
+                    TextButton(onClick = { expandedVideo = false }) {
+                        Text("رجوع", color = Color(0xFFEEF2F7))
+                    }
+                }
+                Surface(
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .fillMaxWidth(0.94f).padding(bottom = 22.dp),
+                    color = Color(0xD9111A26),
+                    shape = RoundedCornerShape(20.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("CINEMORA PLAYER", color = Color(0xFFC6A66F), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text("تلقائي ذكي", color = Color(0xFFB9D9C5), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            TextButton(onClick = { showQualityDialog = true }) {
+                                Text("الجودة", color = Color(0xFFC6A66F))
+                            }
+                            Button(
+                                onClick = { if (player.isPlaying) player.pause() else player.play() },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFFC6A66F),
+                                    contentColor = Color(0xFF070B12)
+                                )
+                            ) { Text(if (player.isPlaying) "إيقاف مؤقت" else "تشغيل") }
+                            TextButton(onClick = { showAudioDialog = true }) {
+                                Text("الصوت", color = Color(0xFFC6A66F))
+                            }
+                        }
+                    }
                 }
             }
         } else {
