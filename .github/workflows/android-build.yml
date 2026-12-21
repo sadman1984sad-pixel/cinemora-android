@@ -50,8 +50,56 @@ jobs:
         with:
           gradle-version: "9.6.0"
 
-      - name: Assemble debug APK
-        run: gradle --no-daemon --stacktrace :app:assembleDebug
+      - name: Compile the on-demand speech module and build APK + App Bundle
+        run: gradle --no-daemon --stacktrace :speechpack:assembleDebug :app:assembleDebug :app:bundleDebug
+
+      - name: Verify base APK size
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          apk = Path("app/build/outputs/apk/debug/app-debug.apk")
+          size = apk.stat().st_size
+          mib = size / (1024 * 1024)
+          print(f"Base APK size: {size:,} bytes ({mib:.2f} MiB)")
+          if size > 20 * 1024 * 1024:
+              raise SystemExit("Base APK exceeds the 20 MiB target. Keep large speech models out of the base APK.")
+          PY
+
+      - name: Download and verify external Whisper base model
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          curl -fL --retry 3 --retry-delay 2 \
+            "https://huggingface.co/ggerganov/whisper.cpp/resolve/0b364b566045a405be7225ee1e415a073e04da77/ggml-base.bin?download=true" \
+            -o release-assets/CINEMORA-Whisper-Base-Model.bin
+          echo "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe  release-assets/CINEMORA-Whisper-Base-Model.bin" | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct
+          p = Path("release-assets/CINEMORA-Whisper-Base-Model.bin")
+          data = p.open("rb").read(48)
+          if len(data) != 48:
+              raise SystemExit("Whisper model header is incomplete")
+          values = struct.unpack("<12i", data)
+          magic, vocab, audio_ctx, audio_state, audio_heads, audio_layers, text_ctx, text_state, text_heads, text_layers, mel_bins, ftype = values
+          if magic != 0x67676d6c or vocab not in range(50000, 60001) or audio_ctx != 1500 or text_ctx != 448 or mel_bins not in (80, 128):
+              raise SystemExit(f"Invalid Whisper GGML header: {values}")
+          print(f"Verified Whisper GGML header; file size {p.stat().st_size:,} bytes")
+          PY
+
+      - name: Upload external speech model
+        uses: actions/upload-artifact@v4
+        with:
+          name: cinemora-whisper-base-model
+          path: release-assets/CINEMORA-Whisper-Base-Model.bin
+          if-no-files-found: error
+
+      - name: Upload debug App Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: cinemora-debug-app-bundle
+          path: app/build/outputs/bundle/debug/app-debug.aab
+          if-no-files-found: error
 
       - name: Verify ML Kit provider exists in the base APK
         run: |
