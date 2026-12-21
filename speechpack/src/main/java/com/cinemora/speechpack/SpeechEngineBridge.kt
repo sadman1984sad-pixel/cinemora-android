@@ -11,6 +11,8 @@ import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 
 object SpeechEngineBridge {
     private val languageIdentifier by lazy { LanguageIdentification.getClient() }
@@ -18,15 +20,19 @@ object SpeechEngineBridge {
 
     @JvmStatic
     fun loadModel(context: Context, modelPath: String): Any =
-        Whisper.loadModel(context, modelPath)
+        runBlocking(Dispatchers.IO) {
+            Whisper.loadModel(context, modelPath)
+        }
 
     @JvmStatic
     fun transcribe(model: Any, audioPath: String, language: String, threads: Int): Any =
-        Whisper.transcribe(
-            model as dev.ffmpegkit.whisper.WhisperModel,
-            audioPath,
-            WhisperConfig(language = language, threads = threads)
-        )
+        runBlocking(Dispatchers.Default) {
+            Whisper.transcribe(
+                model as dev.ffmpegkit.whisper.WhisperModel,
+                audioPath,
+                WhisperConfig(language = language, threads = threads)
+            )
+        }
 
     @JvmStatic
     fun releaseModel(model: Any) {
