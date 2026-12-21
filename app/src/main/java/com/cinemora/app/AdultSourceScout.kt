@@ -230,6 +230,14 @@ internal fun AdultSourceScoutPanel(query: String) {
                             placeholder = { Text("اكتب عنواناً أو كلمات مفتاحية") }
                         )
                         Text(catalogueStatus, color = Color(0xFFC9B5BB), fontSize = 9.sp, lineHeight = 14.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = {
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://adultwebcensus.com/"))) }
+                            }) { Text("Adult Web Census • المصدر", color = Color(0xFFE0A0A8), fontSize = 9.sp) }
+                            TextButton(onClick = {
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://netapi.com/list-of-adult-websites/"))) }
+                            }) { Text("NetAPI • CC BY 4.0", color = Color(0xFFE0A0A8), fontSize = 9.sp) }
+                        }
                         Text(
                             "مصادر موصوفة: ${sourceCatalogue.count { it.category != "mature" && it.category != "candidate" }} • سينما ناضجة: ${sourceCatalogue.count { it.category == "mature" }} • نطاقات مرشحة: ${sourceCatalogue.count { it.category == "candidate" }}",
                             color = Color(0xFFC9B5BB), fontSize = 9.sp, lineHeight = 14.sp
@@ -452,11 +460,26 @@ private suspend fun searchAdultSourcePages(
         } else decoded
     }
 
-    val searchTerms = listOf(
-        "\"$clean\" adult video",
-        "\"$clean\" adult clip",
-        "\"$clean\" full video"
-    )
+    val matureOnly = catalogue.isNotEmpty() && catalogue.all { it.category == "mature" }
+    val includesMature = catalogue.any { it.category == "mature" }
+    val searchTerms = when {
+        matureOnly -> listOf(
+            "\"$clean\" film",
+            "\"$clean\" movie streaming",
+            "\"$clean\" official film"
+        )
+        includesMature -> listOf(
+            "\"$clean\" adult video",
+            "\"$clean\" adult clip",
+            "\"$clean\" mature film",
+            "\"$clean\" full video"
+        )
+        else -> listOf(
+            "\"$clean\" adult video",
+            "\"$clean\" adult clip",
+            "\"$clean\" full video"
+        )
+    }
     val engines = listOf(
         "https://html.duckduckgo.com/html/?q=",
         "https://www.bing.com/search?q=",
