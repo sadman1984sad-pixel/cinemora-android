@@ -3794,7 +3794,22 @@ private fun searchInternetArchiveFilms(rawQuery: String): List<DeepScoutResult> 
         .take(100)
     if (clean.length < 2) return emptyList()
     val safeQuery = clean.replace("\\", " ").replace("\"", " ")
-    val query = "mediatype:movies AND title:\"$safeQuery\""
+    val descriptionKeywords = clean.split(Regex("""\s+"""))
+        .filter { token ->
+            token.length >= 3 && token.lowercase(Locale.ROOT) !in setOf(
+                "the", "and", "with", "from", "that", "this", "about", "film", "movie",
+                "امرأة", "امراه", "رجل", "في", "من", "على", "الى", "إلى", "عن", "بعد", "قبل",
+                "كانت", "كان", "حيث", "الذي", "التي"
+            )
+        }
+        .take(6)
+        .joinToString(" ")
+        .replace("\\\\", " ").replace("\\\"", " ")
+    val query = if (descriptionKeywords.isNotBlank() && clean.split(Regex("""\s+""")).size >= 5) {
+        "mediatype:movies AND (title:\\"$safeQuery\\" OR description:\\"$safeQuery\\" OR description:\\"$descriptionKeywords\\")"
+    } else {
+        "mediatype:movies AND (title:\\"$safeQuery\\" OR description:\\"$safeQuery\\")"
+    }
     val fields = listOf("identifier", "title", "year", "creator", "licenseurl", "description")
         .joinToString("&") { "fl[]=" + java.net.URLEncoder.encode(it, "UTF-8") }
     val searchUrl = "https://archive.org/advancedsearch.php?q=" +
