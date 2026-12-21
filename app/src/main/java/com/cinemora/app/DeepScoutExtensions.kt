@@ -303,6 +303,7 @@ internal fun DeepScoutExtensionsPanel(
                 )
             }
         }
+        AdultSourceScoutPanel(query = query)
     }
 }
 
