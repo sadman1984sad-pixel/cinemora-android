@@ -4894,7 +4894,7 @@ private fun CatalogSection(
     val userIptvSources = remember(channelPlaylistUrls, localChannelFiles, stalkerPortals) {
         (channelPlaylistUrls.map(::channelPlaylistSourceName) +
             localChannelFiles +
-            stalkerPortals.map { it.name }).toSet()
+            stalkerPortals.map { "MAG / Stalker Portal • " + it.name }).toSet()
     }
     val shelfItems = when (selectedShelf) {
         "إدارة M3U", "قوائم M3U" -> emptyList()
