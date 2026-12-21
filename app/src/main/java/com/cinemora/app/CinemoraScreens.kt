@@ -4115,7 +4115,7 @@ private suspend fun searchInternetArchiveFilms(rawQuery: String): List<DeepScout
     } else {
         """mediatype:movies AND (title:"$safeQuery" OR description:"$safeQuery")"""
     }
-    val fields = listOf("identifier", "title", "year", "creator", "licenseurl", "description")
+    val fields = listOf("identifier", "title", "year", "creator", "licenseurl", "description", "runtime")
         .joinToString("&") { "fl[]=" + java.net.URLEncoder.encode(it, "UTF-8") }
     val searchUrl = "https://archive.org/advancedsearch.php?q=" +
         java.net.URLEncoder.encode(query, "UTF-8") + "&" + fields + "&rows=40&page=1&output=json"
@@ -4172,6 +4172,9 @@ private suspend fun searchInternetArchiveFilms(rawQuery: String): List<DeepScout
                     else -> value.toString()
                 }
                 val year = doc.optString("year").takeIf { it.matches(Regex("""\d{4}""")) }
+                val durationSeconds = parseDiscoveryDuration(
+                    meta?.optString("runtime").orEmpty().ifBlank { doc.optString("runtime") }
+                )
                 val entry = streamUrl?.let {
                     CatalogEntry(
                         title = title,
@@ -4198,7 +4201,8 @@ private suspend fun searchInternetArchiveFilms(rawQuery: String): List<DeepScout
                     source = "Internet Archive",
                     pageUrl = pageUrl,
                     playableEntry = entry,
-                    licenseUrl = licenseUrl
+                    licenseUrl = licenseUrl,
+                    durationSeconds = durationSeconds
                 )
             } catch (_: Exception) {
                 null
@@ -4368,6 +4372,25 @@ private fun formatDiscoveryDuration(totalSeconds: Long): String {
         minutes > 0L -> "${minutes}د ${seconds}ث"
         else -> "${seconds}ث"
     }
+}
+
+private fun parseDiscoveryDuration(raw: String): Long? {
+    val text = raw.trim().replace(Regex("""\s+"""), " ")
+    val clock = Regex("""(?<!\d)(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?!\d)""").find(text)
+    if (clock != null) {
+        val hours = clock.groupValues[1].toLongOrNull() ?: 0L
+        val minutes = clock.groupValues[2].toLongOrNull() ?: return null
+        val seconds = clock.groupValues[3].toLongOrNull() ?: return null
+        return hours * 3600L + minutes * 60L + seconds
+    }
+    val hours = Regex("""(\d+)\s*(?:h|hr|hrs|hour|hours|ساعة|ساعات)""", RegexOption.IGNORE_CASE)
+        .find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+    val minutes = Regex("""(\d+)\s*(?:m|min|mins|minute|minutes|دقيقة|دقائق)""", RegexOption.IGNORE_CASE)
+        .find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+    val seconds = Regex("""(\d+)\s*(?:s|sec|secs|second|seconds|ثانية|ثواني)""", RegexOption.IGNORE_CASE)
+        .find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+    val total = hours * 3600L + minutes * 60L + seconds
+    return total.takeIf { it > 0L }
 }
 
 /**
