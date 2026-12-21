@@ -413,122 +413,136 @@ private suspend fun searchAdultSourcePages(
     productionYearFrom: Int,
     productionYearTo: Int,
     catalogue: List<AdultSourceSpec>
-): List<AdultSearchHit> = coroutineScope {
+): List<AdultSearchHit> = withContext(Dispatchers.IO) {
     val clean = rawQuery
         .replace(Regex("""[^\u0600-\u06FF\p{L}\p{N}\s'-]"""), " ")
         .replace(Regex("""\s+"""), " ")
         .trim()
         .take(90)
-    if (clean.length < 2) return@coroutineScope emptyList()
+    if (clean.length < 2 || containsAgeRiskSignal(clean)) return@withContext emptyList()
 
-    val searchable = catalogue.filter { !it.domain.isNullOrBlank() }
-    val batches = searchable.chunked(50)
-    val requestGate = kotlinx.coroutines.sync.Semaphore(6)
-    batches.map { batch ->
-        async(Dispatchers.IO) {
-            requestGate.acquire()
-            try { fetchAdultSourceBatch(clean, batch, productionYearFrom, productionYearTo) }
-            finally { requestGate.release() }
+    // Use the source list as a domain allowlist, not as thousands of site: clauses.
+    // The NetAPI feed contributes candidate adult domains; their content type is
+    // deliberately not presented as verified video until a matching page is found.
+    val domainIndex = catalogue.mapNotNull { item ->
+        item.domain?.lowercase(Locale.ROOT)?.let { it to item }
+    }.toMap()
+    fun matchSource(hostValue: String): AdultSourceSpec? {
+        var host = hostValue.lowercase(Locale.ROOT).trimEnd('.')
+        while (host.isNotEmpty()) {
+            domainIndex[host]?.let { return it }
+            val dot = host.indexOf('.')
+            if (dot < 0) break
+            host = host.substring(dot + 1)
         }
-    }.awaitAll().flatten()
-        .filter { it.productionYear == null || it.productionYear in productionYearFrom..productionYearTo }
-        .distinctBy { it.url }
-        .sortedWith(compareBy<AdultSearchHit> { it.productionYear == null }.thenByDescending { it.productionYear ?: 0 })
-        .take(50)
-}
-
-private fun fetchAdultSourceBatch(
-    term: String,
-    sources: List<AdultSourceSpec>,
-    productionYearFrom: Int,
-    productionYearTo: Int
-): List<AdultSearchHit> {
-    val siteQuery = sources.joinToString(" OR ") { "site:" + it.domain }
-    // Broad search first: quoted year ranges tend to suppress indexed results.
-    // Reliable years are filtered after parsing; unknown years stay visible.
-    val query = "\"" + term + "\" (" + siteQuery + ")"
-    val encoded = URLEncoder.encode(query, "UTF-8")
-    val endpoints = listOf(
-        "https://html.duckduckgo.com/html/?q=" + encoded,
-        "https://lite.duckduckgo.com/lite/?q=" + encoded,
-        "https://www.bing.com/search?q=" + encoded,
-        "https://search.brave.com/search?q=" + encoded
-    )
-    fun decodeHtml(value: String): String = android.text.Html.fromHtml(
-        value, android.text.Html.FROM_HTML_MODE_COMPACT
+        return null
+    }
+    fun decode(raw: String): String = android.text.Html.fromHtml(
+        raw, android.text.Html.FROM_HTML_MODE_COMPACT
     ).toString().trim()
-    fun unwrap(raw: String): String {
-        val decoded = decodeHtml(raw)
+    fun unwrap(rawHref: String): String {
+        val decoded = decode(rawHref)
         val uri = runCatching { Uri.parse(decoded) }.getOrNull() ?: return decoded
-        if (uri.host.orEmpty().lowercase(Locale.ROOT).endsWith("duckduckgo.com")) {
-            return uri.getQueryParameter("uddg") ?: uri.getQueryParameter("url") ?: decoded
-        }
-        return decoded
+        val host = uri.host.orEmpty().lowercase(Locale.ROOT)
+        return if (host == "duckduckgo.com" || host.endsWith(".duckduckgo.com") ||
+            host == "bing.com" || host.endsWith(".bing.com") || host == "search.brave.com" ||
+            host == "www.mojeek.com" || host == "www.qwant.com"
+        ) {
+            uri.getQueryParameter("uddg") ?: uri.getQueryParameter("url") ?: uri.getQueryParameter("u") ?: decoded
+        } else decoded
     }
-    val queryTerms = term.lowercase(Locale.ROOT).split(Regex("[^\\p{L}\\p{N}]+"))
-        .filter { it.length >= 2 }.toSet()
-    for (endpoint in endpoints) {
-        val attempt = runCatching {
-            val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 4500
-                readTimeout = 5500
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36")
-                setRequestProperty("Accept", "text/html,application/xhtml+xml")
-                setRequestProperty("Accept-Language", "en-US,en;q=0.8")
-            }
-            try {
-                val status = connection.responseCode
-                if (status !in 200..299) return@runCatching emptyList<AdultSearchHit>()
-                val html = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().take(900_000) }
-                val anchors = mutableListOf<Pair<String, String>>()
-                val ddg = Regex("""(?is)<a\b(?=[^>]*\bclass=["'][^"']*result__a[^"']*["'])[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""")
-                ddg.findAll(html).forEach { anchors += it.groupValues[1] to it.groupValues[2] }
-                val bing = Regex("""(?is)<li\b(?=[^>]*\bclass=["'][^"']*b_algo[^"']*["'])[^>]*>.*?<h2[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""")
-                bing.findAll(html).forEach { anchors += it.groupValues[1] to it.groupValues[2] }
-                // Brave and changing engine templates often keep ordinary absolute anchors.
-                // Collect a bounded generic set too, then strictly filter by the approved host list.
-                val genericAnchors = Regex("""(?is)<a\b[^>]*href=["'](https?://[^"']+)["'][^>]*>(.*?)</a>""")
-                genericAnchors.findAll(html).take(1200).forEach {
-                    anchors += it.groupValues[1] to it.groupValues[2]
+
+    val searchTerms = listOf(
+        "\"$clean\" adult video",
+        "\"$clean\" adult clip",
+        "\"$clean\" full video"
+    )
+    val engines = listOf(
+        "https://html.duckduckgo.com/html/?q=",
+        "https://www.bing.com/search?q=",
+        "https://search.brave.com/search?q=",
+        "https://www.mojeek.com/search?q=",
+        "https://www.qwant.com/?q="
+    )
+    val found = LinkedHashMap<String, AdultSearchHit>()
+    for (term in searchTerms) {
+        for (engine in engines) {
+            if (found.size >= 100) break
+            val endpoint = engine + URLEncoder.encode(term, "UTF-8")
+            val html = runCatching {
+                val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 4000
+                    readTimeout = 5000
+                    instanceFollowRedirects = true
+                    useCaches = false
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36")
+                    setRequestProperty("Accept", "text/html,application/xhtml+xml")
+                    setRequestProperty("Accept-Language", "en,en-US;q=0.8,ar;q=0.5")
                 }
-                anchors.mapNotNull { (rawHref, rawTitle) ->
-                    val href = unwrap(rawHref)
-                    val uri = runCatching { Uri.parse(href) }.getOrNull() ?: return@mapNotNull null
-                    val host = uri.host.orEmpty().lowercase(Locale.ROOT)
-                    if (uri.scheme != "https" || host.isBlank()) return@mapNotNull null
-                    val source = sources.firstOrNull { spec ->
-                        val domain = spec.domain.orEmpty().lowercase(Locale.ROOT)
-                        host == domain || host.endsWith("." + domain)
-                    } ?: return@mapNotNull null
-                    if (!isSpecificAdultContentUrl(href) || containsAgeRiskSignal(href)) return@mapNotNull null
-                    val title = decodeHtml(rawTitle).replace(Regex("\\s+"), " ").trim().take(180)
-                    if (title.isBlank() || containsAgeRiskSignal(title)) return@mapNotNull null
-                    val overlaps = queryTerms.count { title.lowercase(Locale.ROOT).contains(it) }
-                    if (queryTerms.isNotEmpty() && overlaps == 0) return@mapNotNull null
-                    val yearText = title + " " + uri.path.orEmpty()
-                    val productionYear = Regex("""(?<!\d)(18[89]\d|19\d{2}|20\d{2}|2100)(?!\d)""")
-                        .find(yearText)?.value?.toIntOrNull()
-                    if (productionYear != null && productionYear !in productionYearFrom..productionYearTo) return@mapNotNull null
-                    // Search engines often expose duration in the result snippet or structured text near the link.
-                    // Keep it nullable rather than guessing when the index provides no reliable duration.
-                    val hrefIndex = html.indexOf(rawHref).takeIf { it >= 0 } ?: 0
-                    val nearbyText = html.substring(
-                        (hrefIndex - 900).coerceAtLeast(0),
-                        (hrefIndex + rawHref.length + 1400).coerceAtMost(html.length)
+                try {
+                    if (connection.responseCode !in 200..299) error("Search index unavailable")
+                    connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().take(1_200_000) }
+                } finally { connection.disconnect() }
+            }.getOrNull() ?: continue
+
+            val anchors = LinkedHashMap<String, String>()
+            val ddg = Regex("""(?is)<a\b(?=[^>]*\bclass=["'][^"']*result__a[^"']*["'])[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""")
+            ddg.findAll(html).forEach { anchors[it.groupValues[1]] = it.groupValues[2] }
+            val bing = Regex("""(?is)<li\b(?=[^>]*\bclass=["'][^"']*b_algo[^"']*["'])[^>]*>.*?<h2[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""")
+            bing.findAll(html).forEach { anchors[it.groupValues[1]] = it.groupValues[2] }
+            val generic = Regex("""(?is)<a\b[^>]*href=["'](https?://[^"']+)["'][^>]*>(.*?)</a>""")
+            generic.findAll(html).take(1000).forEach { anchors.putIfAbsent(it.groupValues[1], it.groupValues[2]) }
+
+            var matchedFromEngine = 0
+            for ((rawHref, rawTitle) in anchors) {
+                val href = unwrap(rawHref)
+                val uri = runCatching { Uri.parse(href) }.getOrNull() ?: continue
+                val host = uri.host.orEmpty().lowercase(Locale.ROOT)
+                if (uri.scheme != "https" || host.isBlank() || !isValidPublicDomain(host)) continue
+                val source = matchSource(host) ?: continue
+                if (!isSpecificAdultContentUrl(href) || containsAgeRiskSignal(href)) continue
+                val title = decode(rawTitle).replace(Regex("""\s+"""), " ").trim().take(180)
+                if (title.isBlank() || containsAgeRiskSignal(title)) continue
+
+                val yearText = title + " " + uri.path.orEmpty()
+                val year = Regex("""(?<!\d)(18[89]\d|19\d{2}|20\d{2}|2100)(?!\d)""")
+                    .find(yearText)?.value?.toIntOrNull()
+                if (year != null && year !in productionYearFrom..productionYearTo) continue
+
+                val hrefIndex = html.indexOf(rawHref).takeIf { it >= 0 } ?: 0
+                val nearby = html.substring(
+                    (hrefIndex - 700).coerceAtLeast(0),
+                    (hrefIndex + rawHref.length + 1200).coerceAtMost(html.length)
+                )
+                val nearbyText = decode(nearby)
+                val duration = if (Regex("(?i)(duration|runtime|length|مدة|المدة)").containsMatchIn(nearbyText)) {
+                    parseVideoDuration(nearbyText)
+                } else null
+                val labelledSource = if (source.category == "candidate") {
+                    AdultSourceSpec(
+                        name = source.name,
+                        domain = source.domain,
+                        access = "نطاق مصنّف +18 وفق قائمة NetAPI الصارمة؛ نوع صفحة الفيديو والتشغيل غير مؤكد",
+                        category = "candidate"
                     )
-                    val durationSeconds = parseVideoDuration(decodeHtml(nearbyText))
-                    AdultSearchHit(title, uri.toString(), source, productionYear, durationSeconds)
-                }.distinctBy { it.url }.toList()
-            } finally { connection.disconnect() }
+                } else source
+                found.putIfAbsent(
+                    uri.toString(),
+                    AdultSearchHit(title, uri.toString(), labelledSource, year, duration)
+                )
+                matchedFromEngine++
+                if (found.size >= 100) break
+            }
+            // Try another engine for this phrase only when the current one produced no approved-domain hits.
+            if (matchedFromEngine > 0) break
         }
-        val results = attempt.getOrDefault(emptyList())
-        if (results.isNotEmpty()) return results
     }
-    return emptyList()
+
+    found.values
+        .filter { it.productionYear == null || it.productionYear in productionYearFrom..productionYearTo }
+        .sortedWith(compareBy<AdultSearchHit> { it.productionYear == null }.thenByDescending { it.productionYear ?: 0 })
+        .take(100)
 }
-
-
 /** Parses common indexed video-duration formats; returns null when no duration is present. */
 private fun parseVideoDuration(raw: String): Long? {
     val text = raw.replace(Regex("""\s+"""), " ")
