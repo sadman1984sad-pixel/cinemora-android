@@ -58,7 +58,6 @@ private data class CommunityScoutHit(
 @Composable
 internal fun DeepScoutExtensionsPanel(
     query: String,
-    onQueryChange: (String) -> Unit,
     descriptionMode: Boolean,
     onDescriptionModeChange: (Boolean) -> Unit
 ) {
@@ -148,24 +147,6 @@ internal fun DeepScoutExtensionsPanel(
                         label = { Text("وصف قصة / مشهد", fontSize = 10.sp) }
                     )
                 }
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = if (descriptionMode) 3 else 1,
-                    maxLines = if (descriptionMode) 5 else 1,
-                    label = {
-                        Text(if (descriptionMode) "اكتب ما تتذكره من القصة أو المشهد" else "اسم الفيلم أو الممثل أو سنة الإصدار")
-                    },
-                    placeholder = {
-                        Text(
-                            if (descriptionMode)
-                                "مثال: امرأة تعود إلى قريتها بعد سنوات وتكتشف رسالة قديمة تغيّر حياتها…"
-                            else
-                                "مثال: Casablanca أو اسم ممثل"
-                        )
-                    }
-                )
                 Text(
                     "يمكن وصف الفيلم كاملاً أو مشهد واحد أو شخصية أو النهاية. البحث يقارن الكلمات مع بيانات الأفلام وفهارس الويب؛ النتائج احتمالات وليست تحديداً مؤكداً.",
                     color = Color(0xFF9AA8B8),
@@ -365,7 +346,7 @@ private fun fetchCommunitySearchResults(term: String): List<CommunityScoutHit> {
             if (!isApprovedCommunityUrl(uri)) return@mapNotNull null
             val title = android.text.Html.fromHtml(
                 match.groupValues[2], android.text.Html.FROM_HTML_MODE_COMPACT
-            ).toString().replace(Regex("""s+"""), " ").trim().take(160)
+            ).toString().replace(Regex("""\s+"""), " ").trim().take(160)
             if (title.isBlank()) return@mapNotNull null
             val host = uri.host.orEmpty().lowercase(Locale.ROOT)
             val platform = when {
