@@ -637,7 +637,6 @@ private fun loadAdultCensusSources(context: Context): List<AdultSourceSpec> {
 
 private fun parseAdultCensusSources(rawJson: String): List<AdultSourceSpec> {
     val rows = runCatching { org.json.JSONArray(rawJson) }.getOrNull() ?: return emptyList()
-    val riskySignals = listOf("teen", "schoolgirl", "schoolboy", "underage", "minor", "loli", "shota", "barelylegal", "preteen", "child")
     val allowedCategories = setOf("tube", "cam", "creator", "premium", "other")
     val output = ArrayList<AdultSourceSpec>(rows.length())
     for (index in 0 until rows.length()) {
@@ -647,8 +646,7 @@ private fun parseAdultCensusSources(rawJson: String): List<AdultSourceSpec> {
         val category = row.optString("category").trim().lowercase(Locale.ROOT)
         val status = row.optString("status").trim().lowercase(Locale.ROOT)
         if (!isValidPublicDomain(domain) || status != "live" || category !in allowedCategories) continue
-        val safetyText = (domain + " " + name).lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
-        if (riskySignals.any { safetyText.contains(it) }) continue
+        if (containsAgeRiskSignal(domain) || containsAgeRiskSignal(name)) continue
         val label = when (category) {
             "tube" -> "منصة فيديو +18"
             "cam" -> "منصة بث مباشر +18"
