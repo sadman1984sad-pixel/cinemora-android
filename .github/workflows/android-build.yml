@@ -101,6 +101,40 @@ jobs:
           path: app/build/outputs/bundle/debug/app-debug.aab
           if-no-files-found: error
 
+      - name: Build local install set including the on-demand speech module
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 2 \
+            https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar \
+            -o bundletool.jar
+          java -jar bundletool.jar build-apks \
+            --bundle=app/build/outputs/bundle/debug/app-debug.aab \
+            --output=release-assets/CINEMORA-Speech-Engine-Install.apks \
+            --local-testing --overwrite
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          apks = Path("release-assets/CINEMORA-Speech-Engine-Install.apks")
+          with zipfile.ZipFile(apks) as package:
+              names = package.namelist()
+              speech_splits = [n for n in names if "speechpack" in n.lower() and n.endswith(".apk")]
+              base_splits = [n for n in names if "base" in n.lower() and n.endswith(".apk")]
+              if not speech_splits:
+                  raise SystemExit("The APK set does not contain the speechpack feature split")
+              if not base_splits:
+                  raise SystemExit("The APK set does not contain the base application split")
+              print("Verified base and speechpack APK splits:")
+              print("\n".join(speech_splits + base_splits))
+          print(f"Install set size: {apks.stat().st_size:,} bytes")
+          PY
+
+      - name: Upload local speech-module install set
+        uses: actions/upload-artifact@v4
+        with:
+          name: cinemora-speech-engine-install-set
+          path: release-assets/CINEMORA-Speech-Engine-Install.apks
+          if-no-files-found: error
+
       - name: Verify ML Kit provider exists in the base APK
         run: |
           python3 - <<'PY'
