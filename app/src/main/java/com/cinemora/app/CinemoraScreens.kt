@@ -6918,8 +6918,10 @@ private fun SavedLocalM3uFilesPanel(
     sources: List<String>,
     counts: Map<String, Int>,
     onSelect: (String) -> Unit,
-    onRemove: (String) -> Unit
+    onRemove: (String) -> Unit,
+    onRemoveMany: (List<String>) -> Unit
 ) {
+    var selectedSources by remember { mutableStateOf(emptySet<String>()) }
     if (sources.isEmpty()) return
     Card(
         Modifier.fillMaxWidth(),
@@ -6932,12 +6934,25 @@ private fun SavedLocalM3uFilesPanel(
         ) {
             Text("ملفات M3U المحلية المستوردة • ${sources.size}", color = Gold,
                 fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            BulkDeleteActions(
+                totalCount = sources.size,
+                selectedCount = selectedSources.size,
+                itemLabel = "ملف M3U محلي",
+                onSelectAll = { selectedSources = sources.toSet() },
+                onClearSelection = { selectedSources = emptySet() },
+                onDeleteSelected = { onRemoveMany(selectedSources.toList()); selectedSources = emptySet() },
+                onDeleteAll = { onRemoveMany(sources); selectedSources = emptySet() }
+            )
             sources.forEachIndexed { index, source ->
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Checkbox(checked = source in selectedSources,
+                        onCheckedChange = { checked ->
+                            selectedSources = if (checked) selectedSources + source else selectedSources - source
+                        })
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(source.substringAfter("ملف محلي • "), color = Ivory,
                             fontSize = 10.sp, maxLines = 2)
@@ -6964,11 +6979,22 @@ private fun SavedLocalFilesPanel(
     sources: List<String>,
     items: List<CatalogEntry>,
     onBrowse: (String) -> Unit,
-    onRemove: ((String) -> Unit)? = null
+    onRemove: ((String) -> Unit)? = null,
+    onRemoveMany: (List<String>) -> Unit
 ) {
+    var selectedSources by remember(title) { mutableStateOf(emptySet<String>()) }
     if (sources.isEmpty()) return
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("$title • ${sources.size}", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        BulkDeleteActions(
+            totalCount = sources.size,
+            selectedCount = selectedSources.size,
+            itemLabel = "ملف M3U محلي",
+            onSelectAll = { selectedSources = sources.toSet() },
+            onClearSelection = { selectedSources = emptySet() },
+            onDeleteSelected = { onRemoveMany(selectedSources.toList()); selectedSources = emptySet() },
+            onDeleteAll = { onRemoveMany(sources); selectedSources = emptySet() }
+        )
         sources.forEachIndexed { index, source ->
             val count = items.count { it.source == source }
             Card(
@@ -6979,8 +7005,12 @@ private fun SavedLocalFilesPanel(
                 Row(
                     Modifier.fillMaxWidth().padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    Checkbox(checked = source in selectedSources,
+                        onCheckedChange = { checked ->
+                            selectedSources = if (checked) selectedSources + source else selectedSources - source
+                        })
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(source.removePrefix("ملف محلي • ").substringBeforeLast(" • "),
                             color = Ivory, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -7006,8 +7036,10 @@ private fun SavedPlaylistsPanel(
     title: String,
     urls: List<String>,
     onRemove: (String) -> Unit,
+    onRemoveMany: (List<String>) -> Unit,
     onBrowse: ((String) -> Unit)? = null
 ) {
+    var selectedUrls by remember(title) { mutableStateOf(emptySet<String>()) }
     if (urls.isEmpty()) return
     Column(
         Modifier.fillMaxWidth(),
@@ -7015,6 +7047,15 @@ private fun SavedPlaylistsPanel(
     ) {
         Text(title + " • " + urls.size, color = Gold,
             fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        BulkDeleteActions(
+            totalCount = urls.size,
+            selectedCount = selectedUrls.size,
+            itemLabel = "اشتراك M3U / Xtream",
+            onSelectAll = { selectedUrls = urls.toSet() },
+            onClearSelection = { selectedUrls = emptySet() },
+            onDeleteSelected = { onRemoveMany(selectedUrls.toList()); selectedUrls = emptySet() },
+            onDeleteAll = { onRemoveMany(urls); selectedUrls = emptySet() }
+        )
         urls.forEachIndexed { index, url ->
             var expanded by remember(url) { mutableStateOf(false) }
             var revealPassword by remember(url) { mutableStateOf(false) }
@@ -7036,8 +7077,12 @@ private fun SavedPlaylistsPanel(
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
+                        Checkbox(checked = url in selectedUrls,
+                            onCheckedChange = { checked ->
+                                selectedUrls = if (checked) selectedUrls + url else selectedUrls - url
+                            })
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(address.host.orEmpty().ifBlank { "مصدر محلي محفوظ" },
                                 color = Ivory, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
