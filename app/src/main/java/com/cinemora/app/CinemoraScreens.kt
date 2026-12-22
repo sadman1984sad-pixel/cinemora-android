@@ -3604,6 +3604,7 @@ private fun SmartFilmDiscoveryScreen(
     var deepResults by remember { mutableStateOf(emptyList<DeepScoutResult>()) }
     var deepLoading by remember { mutableStateOf(false) }
     var deepMessage by remember { mutableStateOf<String?>(null) }
+    var adultSourceEvidence by remember { mutableStateOf("") }
     var inAppPageUrl by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(query) {
         kotlinx.coroutines.delay(280L)
@@ -3877,9 +3878,12 @@ private fun SmartFilmDiscoveryScreen(
             }
         }
 
-        val aiEvidence = deepResults.take(30).joinToString("\n") { result ->
-            listOf(result.title, result.year.orEmpty(), result.source, result.description, result.pageUrl).filter { it.isNotBlank() }.joinToString(" • ")
-        }
+        val aiEvidence = (
+            deepResults.take(30).map { result ->
+                listOf(result.title, result.year.orEmpty(), result.source, result.description, result.pageUrl)
+                    .filter { it.isNotBlank() }.joinToString(" • ")
+            } + adultSourceEvidence.lineSequence().filter { it.isNotBlank() }.take(50).toList()
+        ).joinToString("\n")
         AiFilmInterviewerPanel(
             initialClue = appliedQuery,
             searchEvidence = aiEvidence,
@@ -3896,7 +3900,10 @@ private fun SmartFilmDiscoveryScreen(
         )
 
         // The adult source finder is part of Deep Scout, but remains explicitly age-gated.
-        AdultSourceScoutPanel(query = appliedQuery)
+        AdultSourceScoutPanel(
+            query = appliedQuery,
+            onEvidenceChange = { adultSourceEvidence = it }
+        )
 
         if (deepMessage != null) {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF211E19))) {
