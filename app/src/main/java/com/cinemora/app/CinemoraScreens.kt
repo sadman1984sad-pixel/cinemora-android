@@ -3175,78 +3175,95 @@ fun CinemoraRoot() {
                 true
             }
         }
-    val removeStalkerPortal: (String) -> Unit = { id ->
-        val updated = stalkerPortals.filterNot { it.id == id }
-        stalkerPortals = updated
-        writeStalkerPortals(context, updated)
-        channelCatalog = channelCatalog.filterNot { entry ->
-            entry.streamUrls.any { marker ->
-                Uri.parse(marker).takeIf { it.scheme == "cinemora-stalker" }
-                    ?.getQueryParameter("subscription") == id
+    val removeStalkerPortals: (List<String>) -> Unit = { ids ->
+        val removeIds = ids.toSet()
+        if (removeIds.isNotEmpty()) {
+            val updated = stalkerPortals.filterNot { it.id in removeIds }
+            stalkerPortals = updated
+            writeStalkerPortals(context, updated)
+            channelCatalog = channelCatalog.filterNot { entry ->
+                entry.streamUrls.any { marker ->
+                    Uri.parse(marker).takeIf { it.scheme == "cinemora-stalker" }
+                        ?.getQueryParameter("subscription") in removeIds
+                }
             }
-        }
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                saveIptvCatalogCache(context, channelCatalog)
+            scope.launch {
+                withContext(Dispatchers.IO) { saveIptvCatalogCache(context, channelCatalog) }
             }
         }
     }
-    val removePlaylist: (String) -> Unit = { value ->
-        val localFile = value.startsWith("ملف محلي •")
-        val matchedUrl = customPlaylistUrls.firstOrNull {
-            it == value || customPlaylistSourceName(it) == value
+    val removeStalkerPortal: (String) -> Unit = { id -> removeStalkerPortals(listOf(id)) }
+
+    val removePlaylists: (List<String>) -> Unit = { values ->
+        val localFiles = values.filter { it.startsWith("ملف محلي •") }.toSet()
+        val matches = values.mapNotNull { value ->
+            val index = customPlaylistUrls.indexOfFirst {
+                it == value || customPlaylistSourceName(it) == value
+            }
+            if (index >= 0) Triple(value, customPlaylistUrls[index], index + 1) else null
         }
-        val legacyIndex = matchedUrl?.let { customPlaylistUrls.indexOf(it) + 1 }
-        if (matchedUrl != null) {
-            val updated = customPlaylistUrls.filterNot { it == matchedUrl }
+        val matchedUrls = matches.map { it.second }.toSet()
+        if (matchedUrls.isNotEmpty()) {
+            val updated = customPlaylistUrls.filterNot { it in matchedUrls }
             customPlaylistUrls = updated
             playlistPrefs.writePlaylistUrls("urls", updated)
         }
-        if (localFile) {
-            localMovieFiles = localMovieFiles.filterNot { it == value }
+        if (localFiles.isNotEmpty()) {
+            localMovieFiles = localMovieFiles.filterNot { it in localFiles }
             playlistPrefs.edit().putStringSet("local_files", localMovieFiles.toSet()).apply()
         }
         val sourceNames = buildSet {
-            add(value)
-            matchedUrl?.let { add(customPlaylistSourceName(it)) }
-            legacyIndex?.let { add("قائمة مضافة $it") }
+            addAll(values)
+            matchedUrls.forEach { add(customPlaylistSourceName(it)) }
+            matches.forEach { add("قائمة مضافة ${it.third}") }
         }
-        m3uCatalog = m3uCatalog.filterNot { it.source in sourceNames }
-        newCatalogItems = newCatalogItems.filterNot { it.source in sourceNames }
-        scope.launch {
-            val saved = withContext(Dispatchers.IO) {
-                runCatching { saveM3uCatalogCache(context, m3uCatalog) }.isSuccess
+        if (sourceNames.isNotEmpty()) {
+            m3uCatalog = m3uCatalog.filterNot { it.source in sourceNames }
+            newCatalogItems = newCatalogItems.filterNot { it.source in sourceNames }
+            scope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching { saveM3uCatalogCache(context, m3uCatalog) }.isSuccess
+                }
+                m3uMessage = if (saved) "تم حذف ${values.size} قائمة/ملف M3U ومحتوياتها المحفوظة فقط."
+                    else "حُذفت العناصر من الشاشة، لكن تعذر تحديث التخزين المحلي."
             }
-            m3uMessage = if (saved) "تم حذف قائمة M3U المحددة ومحتوياتها المحفوظة فقط."
-                else "حُذفت القائمة من الشاشة، لكن تعذر تحديث التخزين المحلي."
         }
     }
-    val removeChannelPlaylist: (String) -> Unit = { value ->
-        val matchedUrl = channelPlaylistUrls.firstOrNull {
-            it == value || channelPlaylistSourceName(it) == value
+    val removePlaylist: (String) -> Unit = { value -> removePlaylists(listOf(value)) }
+
+    val removeChannelPlaylists: (List<String>) -> Unit = { values ->
+        val localFiles = values.filter { it.startsWith("ملف محلي •") }.toSet()
+        val matches = values.mapNotNull { value ->
+            val index = channelPlaylistUrls.indexOfFirst {
+                it == value || channelPlaylistSourceName(it) == value
+            }
+            if (index >= 0) Triple(value, channelPlaylistUrls[index], index + 1) else null
         }
-        val legacyIndex = matchedUrl?.let { channelPlaylistUrls.indexOf(it) + 1 }
-        val sourceToRemove = matchedUrl?.let(::channelPlaylistSourceName) ?: value
-        if (matchedUrl != null) {
-            val updated = channelPlaylistUrls.filterNot { it == matchedUrl }
+        val matchedUrls = matches.map { it.second }.toSet()
+        if (matchedUrls.isNotEmpty()) {
+            val updated = channelPlaylistUrls.filterNot { it in matchedUrls }
             channelPlaylistUrls = updated
             channelPrefs.writePlaylistUrls("urls", updated)
         }
-        if (value.startsWith("ملف محلي •")) {
-            localChannelFiles = localChannelFiles.filterNot { it == value }
+        if (localFiles.isNotEmpty()) {
+            localChannelFiles = localChannelFiles.filterNot { it in localFiles }
             channelPrefs.edit().putStringSet("local_files", localChannelFiles.toSet()).apply()
         }
         val sourcesToRemove = buildSet {
-            add(sourceToRemove)
-            if (legacyIndex != null) add("قائمة قنوات مضافة $legacyIndex")
+            values.filterNot { it in localFiles }.forEach { value ->
+                val matched = matches.firstOrNull { it.first == value }?.second
+                add(matched?.let(::channelPlaylistSourceName) ?: value)
+            }
+            matches.forEach { add("قائمة قنوات مضافة ${it.third}") }
         }
-        channelCatalog = channelCatalog.filterNot { it.source in sourcesToRemove }
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                runCatching { saveIptvCatalogCache(context, channelCatalog) }
+        if (sourcesToRemove.isNotEmpty()) {
+            channelCatalog = channelCatalog.filterNot { it.source in sourcesToRemove }
+            scope.launch {
+                withContext(Dispatchers.IO) { saveIptvCatalogCache(context, channelCatalog) }
             }
         }
     }
+    val removeChannelPlaylist: (String) -> Unit = { value -> removeChannelPlaylists(listOf(value)) }
     val removeAdultPlaylist: (String) -> Unit = { value ->
         val updated = adultPlaylistUrls.filterNot { it == value }
         adultPlaylistUrls = updated
@@ -3468,6 +3485,43 @@ fun CinemoraRoot() {
                 newCatalogKeys = emptySet()
                 newCatalogItems = emptyList()
                 newItemsPrefs.edit().remove("keys").apply()
+            },
+            onDeleteCatalogItems = { entries ->
+                val uniqueEntries = entries.distinctBy(::catalogKey)
+                val playbackKeys = uniqueEntries.map(::catalogKey).toSet()
+                val m3uEntries = uniqueEntries.filter { entry -> m3uCatalog.any { catalogKey(it) == catalogKey(entry) } }
+                val iptvEntries = uniqueEntries.filter { entry -> channelCatalog.any { catalogKey(it) == catalogKey(entry) } }
+                val libraryEntries = uniqueEntries.filterNot { entry ->
+                    entry in m3uEntries || entry in iptvEntries
+                }
+                val m3uDeleted = m3uEntries.map(::deletionKey).toSet()
+                val iptvDeleted = iptvEntries.map(::deletionKey).toSet()
+                val libraryDeleted = libraryEntries.map(::deletionKey).toSet()
+                deletedM3uKeys = deletedM3uKeys + m3uDeleted
+                deletedIptvKeys = deletedIptvKeys + iptvDeleted
+                deletedCatalogKeys = deletedCatalogKeys + libraryDeleted
+                m3uDeletedPrefs.edit().putStringSet("keys", deletedM3uKeys.toMutableSet()).apply()
+                iptvDeletedPrefs.edit().putStringSet("keys", deletedIptvKeys.toMutableSet()).apply()
+                deletedPrefs.edit().putStringSet("keys", deletedCatalogKeys.toMutableSet()).apply()
+                m3uCatalog = m3uCatalog.filterNot { catalogKey(it) in playbackKeys }
+                channelCatalog = channelCatalog.filterNot { catalogKey(it) in playbackKeys }
+                catalog = catalog.filterNot { catalogKey(it) in playbackKeys }
+                adultCatalog = adultCatalog.filterNot { catalogKey(it) in playbackKeys }
+                newCatalogItems = newCatalogItems.filterNot { catalogKey(it) in playbackKeys }
+                val remainingFavorites = favoriteCatalogKeys - playbackKeys
+                favoriteCatalogKeys = remainingFavorites
+                favoritesPrefs.edit().putStringSet("keys", remainingFavorites.toMutableSet()).apply()
+                playbackKeys.forEach { playbackStatuses.remove(it) }
+                val statusEditor = statusPrefs.edit()
+                playbackKeys.forEach(statusEditor::remove)
+                statusEditor.apply()
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        runCatching { saveM3uCatalogCache(context, m3uCatalog) }
+                        runCatching { saveIptvCatalogCache(context, channelCatalog) }
+                        runCatching { saveCatalogCache(context, catalog, emptyList(), adultCatalog) }
+                    }
+                }
             },
             onDeleteCatalogItem = { entry ->
                 val playbackKey = catalogKey(entry)
