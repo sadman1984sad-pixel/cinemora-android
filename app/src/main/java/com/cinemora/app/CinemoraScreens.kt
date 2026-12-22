@@ -6049,12 +6049,14 @@ private fun CatalogSection(
                             onShelfSelected("إدارة M3U")
                             page = 0
                         },
-                        onRemove = onRemovePlaylist
+                        onRemove = onRemovePlaylist,
+                        onRemoveMany = onRemovePlaylists
                     )
                     SavedPlaylistsPanel(
                         title = "قوائم الأفلام والمسلسلات",
                         urls = customPlaylistUrls,
                         onRemove = onRemovePlaylist,
+                        onRemoveMany = onRemovePlaylists,
                         onBrowse = { url ->
                             selectedCustomPlaylistSource = customPlaylistSourceName(url)
                             onShelfSelected("إدارة M3U")
@@ -6307,7 +6309,8 @@ private fun CatalogSection(
                     ) { Text("التحقق من بوابة MAG وجلب القنوات") }
                     SavedStalkerPortalsPanel(
                         portals = stalkerPortals,
-                        onRemove = onRemoveStalkerPortal
+                        onRemove = onRemoveStalkerPortal,
+                        onRemoveMany = onRemoveStalkerPortals
                     )
                     if (magMessage != null) {
                         Text(magMessage.orEmpty(), color = Gold, fontSize = 11.sp, lineHeight = 16.sp)
@@ -6321,6 +6324,7 @@ private fun CatalogSection(
                         title = "إدارة قوائم القنوات المضافة",
                         urls = channelPlaylistUrls,
                         onRemove = onRemoveChannelPlaylist,
+                        onRemoveMany = onRemoveChannelPlaylists,
                         onBrowse = { url ->
                             selectedChannelSource = channelPlaylistSourceName(url)
                             onShelfSelected("القنوات")
@@ -6333,7 +6337,8 @@ private fun CatalogSection(
                         counts = channels.filter { it.source.startsWith("ملف محلي •") }
                             .groupingBy { it.source }.eachCount(),
                         onSelect = { source -> selectedChannelSource = source; page = 0 },
-                        onRemove = onRemoveChannelPlaylist
+                        onRemove = onRemoveChannelPlaylist,
+                        onRemoveMany = onRemoveChannelPlaylists
                     )
                     if (playlistMessage != null) {
                         Text(playlistMessage.orEmpty(), color = Gold, fontSize = 11.sp)
@@ -6398,7 +6403,8 @@ private fun CatalogSection(
                     SavedPlaylistsPanel(
                         title = "إدارة القوائم الخاصة",
                         urls = privatePlaylistUrls,
-                        onRemove = onRemovePrivatePlaylist
+                        onRemove = onRemovePrivatePlaylist,
+                        onRemoveMany = onRemoveAdultPlaylists
                     )
                     if (playlistMessage != null) {
                         Text(playlistMessage.orEmpty(), color = Gold, fontSize = 11.sp)
