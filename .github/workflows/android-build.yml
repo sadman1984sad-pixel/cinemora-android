@@ -157,7 +157,7 @@ jobs:
               ready=0
               for attempt in $(seq 1 60); do
                 if adb shell pidof "$pkg" | grep -Eq '[0-9]'; then ready=1; break; fi
-                if adb logcat -d -t 3000 -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION.*com\\.cinemora|Process:[ ]com\\.cinemora'; then
+                if adb logcat -d -t 3000 -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION.*com\.cinemora|Process:[ ]com\.cinemora'; then
                   adb logcat -d -t 8000 || true
                   return 1
                 fi
@@ -170,7 +170,7 @@ jobs:
               fi
               sleep 5
               adb shell dumpsys activity activities | grep -F "$pkg" || { adb shell dumpsys activity activities || true; adb logcat -d -t 8000 || true; return 1; }
-              if adb logcat -d -t 8000 -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION.*com\\.cinemora|Process:[ ]com\\.cinemora'; then
+              if adb logcat -d -t 8000 -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION.*com\.cinemora|Process:[ ]com\.cinemora'; then
                 adb logcat -d -t 8000 || true
                 return 1
               fi
