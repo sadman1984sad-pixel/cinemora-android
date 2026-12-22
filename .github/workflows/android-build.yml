@@ -40,6 +40,11 @@ jobs:
         with:
           packages: platform-tools
 
+      - name: Set up stable CI test signing key
+        run: |
+          base64 --decode .github/keys/cinemora-ci-debug.keystore.b64 > app/ci-debug.keystore
+          chmod 600 app/ci-debug.keystore
+
       - name: Install Android 36 SDK
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
@@ -70,13 +75,6 @@ jobs:
               raise SystemExit("ML Kit provider class is missing from the base APK DEX files")
           print("Verified: ML Kit provider class is packaged in the base APK DEX files")
           PY
-
-      - name: Upload unified test APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: CINEMORA-0.9.7-Neon-Purple-Android-APK
-          path: app/build/outputs/apk/debug/CINEMORA_0.9.7_Neon_Purple_Android.apk
-          if-no-files-found: error
 
       - name: Preinstall Android emulator image with retries
         shell: bash
@@ -116,3 +114,11 @@ jobs:
           disable-animations: false
           working-directory: ${{ github.workspace }}
           script: bash .github/scripts/android15-smoke-test.sh
+
+      # Publish only after the API 35 install and first/cold-launch checks succeed.
+      - name: Upload verified Android 15 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: CINEMORA-0.9.7-Android15-Verified-APK
+          path: app/build/outputs/apk/debug/CINEMORA_0.9.7_Neon_Purple_Android.apk
+          if-no-files-found: error
