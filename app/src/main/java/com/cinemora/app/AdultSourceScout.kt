@@ -158,7 +158,7 @@ internal fun AdultSourceScoutPanel(
     var sourceCatalogue by remember { mutableStateOf(adultSourceCatalogue) }
     var catalogueStatus by remember { mutableStateOf("الدليل الأساسي جاهز؛ جارٍ تحديث سجل المصادر المرجعي…") }
     var results by remember { mutableStateOf(emptyList<AdultSearchHit>()) }
-    var visibleResultCount by remember { mutableIntStateOf(8) }
+    var visibleResultCount by remember { mutableStateOf(8) }
     var sourceMode by remember { mutableStateOf("all") }
     var searching by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
