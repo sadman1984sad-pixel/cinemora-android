@@ -83,7 +83,7 @@ jobs:
         run: |
           set -euo pipefail
           yes | sdkmanager --licenses > /dev/null || true
-          image="system-images;android-28;default;x86"
+          image="system-images;android-35;google_apis;x86_64"
           for attempt in 1 2 3; do
             echo "Installing emulator image (attempt ${attempt}/3)..."
             if sdkmanager --install "$image" --channel=0; then
@@ -91,7 +91,7 @@ jobs:
               exit 0
             fi
             echo "SDK image download failed; removing partial files before retry."
-            rm -rf "$ANDROID_HOME/system-images/android-28/default/x86"
+            rm -rf "$ANDROID_HOME/system-images/android-35/google_apis/x86_64"
             rm -rf "$HOME/.android/cache"
             sleep 5
           done
@@ -106,9 +106,9 @@ jobs:
           ANDROID_I_WANT_MY_TCG: "yes"
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 28
-          target: default
-          arch: x86
+          api-level: 35
+          target: google_apis
+          arch: x86_64
           profile: pixel_2
           force-avd-creation: true
           emulator-boot-timeout: 600
