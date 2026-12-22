@@ -126,7 +126,6 @@ jobs:
 
       # Publish only after the API 35 install and first/cold-launch checks succeed.
       - name: Upload verified Android 15 APK
-        if: steps.test-signing.outputs.configured == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: CINEMORA-0.9.7-Android15-Verified-APK
