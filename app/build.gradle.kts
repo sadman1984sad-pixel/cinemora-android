@@ -3,10 +3,24 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// This key is only for repeatable CI test APKs; production releases must use a private release key.
+val ciDebugKeystore = rootProject.file("app/ci-debug.keystore")
+
 android {
     namespace = "com.cinemora.app"
     compileSdk = 36
     buildToolsVersion = "36.0.0"
+    signingConfigs {
+        if (ciDebugKeystore.exists()) {
+            create("ciDebug") {
+                storeFile = ciDebugKeystore
+                storePassword = "cinemora-ci-test-only"
+                keyAlias = "cinemora-ci"
+                keyPassword = "cinemora-ci-test-only"
+                storeType = "JKS"
+            }
+        }
+    }
     defaultConfig {
         applicationId = "com.cinemora.app"
         minSdk = 24
@@ -16,6 +30,7 @@ android {
     }
     buildTypes {
         getByName("debug") {
+            if (ciDebugKeystore.exists()) signingConfig = signingConfigs.getByName("ciDebug")
             // Use a fresh standalone package identity so 0.9.0 installs alongside older previews without replacing them.
             applicationIdSuffix = ".standalone090"
         }
