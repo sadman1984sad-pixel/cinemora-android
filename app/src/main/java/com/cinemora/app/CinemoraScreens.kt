@@ -5070,10 +5070,6 @@ private fun CinemoraHomeScreen(
                 onClearNewItems = onClearNewItems,
                 onDeleteItem = onDeleteCatalogItem,
                 onDeleteItems = onDeleteCatalogItems,
-                onRemovePlaylists = onRemovePlaylists,
-                onRemoveChannelPlaylists = onRemoveChannelPlaylists,
-                onRemoveStalkerPortals = onRemoveStalkerPortals,
-                onRemoveAdultPlaylists = onRemoveAdultPlaylists,
                 onExportM3u = onExportM3u,
                 exportMessage = exportMessage,
                 onPlay = onPlayCatalog
