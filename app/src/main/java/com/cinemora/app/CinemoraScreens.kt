@@ -3250,6 +3250,7 @@ fun CinemoraRoot() {
             channelPrefs.edit().putStringSet("local_files", localChannelFiles.toSet()).apply()
         }
         val sourcesToRemove = buildSet {
+            addAll(values)
             values.filterNot { it in localFiles }.forEach { value ->
                 val matched = matches.firstOrNull { it.first == value }?.second
                 add(matched?.let(::channelPlaylistSourceName) ?: value)
@@ -3517,6 +3518,8 @@ fun CinemoraRoot() {
                 val remainingFavorites = favoriteCatalogKeys - playbackKeys
                 favoriteCatalogKeys = remainingFavorites
                 favoritesPrefs.edit().putStringSet("keys", remainingFavorites.toMutableSet()).apply()
+                newCatalogKeys = newCatalogKeys - playbackKeys
+                newItemsPrefs.edit().putStringSet("keys", newCatalogKeys.toMutableSet()).apply()
                 playbackKeys.forEach { playbackStatuses.remove(it) }
                 val statusEditor = statusPrefs.edit()
                 playbackKeys.forEach(statusEditor::remove)
