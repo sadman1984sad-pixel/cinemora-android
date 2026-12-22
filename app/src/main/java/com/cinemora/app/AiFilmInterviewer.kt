@@ -151,7 +151,7 @@ Keep the normal Arabic response useful and conversational. Do not output any oth
         .put("store", false)
         .put("system_instruction", systemPrompt)
         .put("input", conversation)
-        .put("generation_config", JSONObject().put("temperature", 0.55).put("max_output_tokens", 650))
+        .put("generation_config", JSONObject().put("thinking_level", "low").put("max_output_tokens", 650))
     val endpoint = "https://generativelanguage.googleapis.com/v1beta/interactions"
     val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
@@ -159,6 +159,7 @@ Keep the normal Arabic response useful and conversational. Do not output any oth
         readTimeout = 35000
         doOutput = true
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        setRequestProperty("Api-Revision", "2026-05-20")
         setRequestProperty("x-goog-api-key", apiKey)
         setRequestProperty("Accept", "application/json")
     }
