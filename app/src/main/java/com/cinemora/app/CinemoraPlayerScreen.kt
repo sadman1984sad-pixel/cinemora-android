@@ -569,8 +569,12 @@ fun CinemoraPlayerScreen(
     channelPosition: Int? = null,
     channelCount: Int = 0,
     channelTitles: List<String> = emptyList(),
+    queuePosition: Int? = null,
+    queueTitles: List<String> = emptyList(),
+    queueContentType: String = "قائمة التشغيل",
     selectedChannelIndex: Int = 0,
     onSelectChannel: (Int) -> Unit = {},
+    onQueueSelect: (Int) -> Unit = {},
     onChannelStep: (Int) -> Unit = {},
     onBack: () -> Unit,
     onPlaybackResult: (Boolean) -> Unit = {}
@@ -1704,6 +1708,47 @@ fun CinemoraPlayerScreen(
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 7.dp),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB78CFF))
                                 ) { Text("القناة التالية", fontSize = 11.sp) }
+                            }
+                        }
+                        if (queuePosition != null && queueTitles.size > 1) {
+                            val queueStart = (queuePosition - 3).coerceIn(
+                                0, (queueTitles.size - 7).coerceAtLeast(0)
+                            )
+                            val queueEnd = minOf(queueStart + 7, queueTitles.size)
+                            Column(
+                                Modifier.fillMaxWidth().padding(top = 9.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(queueContentType, color = Color(0xFFB78CFF),
+                                        fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text("${queuePosition + 1} / ${queueTitles.size}",
+                                        color = Color(0xFFA99FBD), fontSize = 10.sp)
+                                }
+                                Row(
+                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    (queueStart until queueEnd).forEach { index ->
+                                        Surface(
+                                            color = if (index == queuePosition) Color(0xFF392451) else Color(0xFF241833),
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.clickable { onQueueSelect(index) }
+                                        ) {
+                                            Text(
+                                                queueTitles[index],
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                color = if (index == queuePosition) Color(0xFFF4F0FF) else Color(0xFFA99FBD),
+                                                fontSize = 10.sp,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
