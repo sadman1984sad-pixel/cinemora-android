@@ -112,7 +112,7 @@ private val adultSourceCatalogue = listOf(
     AdultSourceSpec("Adult Time", "adulttime.xxx", "قد يتطلب اشتراكاً"),
     AdultSourceSpec("Vixen Plus", "vixenplus.com", "قد يتطلب اشتراكاً"),
     AdultSourceSpec("HotMovs", "hotmovs.com", "موقع فيديو +18؛ قد يفرض تحققاً عمرياً أو قيوداً حسب البلد"),
-    AdultSourceSpec("CineDirecto", "cinedirecto.com", "دليل روابط أفلام يحيل إلى مواقع خارجية؛ لا يستضيف الفيديو بنفسه", category = "candidate"),
+    AdultSourceSpec("CineDirecto", "cinedirecto.com", "دليل روابط أفلام يحيل إلى مواقع خارجية؛ لا يستضيف الفيديو بنفسه", category = "directory"),
     AdultSourceSpec("YouJizz", "youjizz.com", "محتوى مقيّد عمرياً"),
     AdultSourceSpec("Porn.com", "porn.com", "محتوى مقيّد عمرياً"),
     AdultSourceSpec("Motherless", "motherless.com", "محتوى مقيّد عمرياً؛ راجع شروط المنصة"),
