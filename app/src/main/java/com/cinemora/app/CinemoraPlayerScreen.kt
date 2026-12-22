@@ -1444,6 +1444,7 @@ fun CinemoraPlayerScreen(
                             }
                         }
                     },
+                    resizeMode = videoResizeMode,
                     onYouTubePlaying = {
                         hasRenderedFirstFrame = true
                         isBuffering = false
