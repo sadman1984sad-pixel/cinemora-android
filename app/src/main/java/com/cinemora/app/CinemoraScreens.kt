@@ -3455,6 +3455,9 @@ fun CinemoraRoot() {
             stalkerPortals = stalkerPortals,
             onAddStalkerPortal = addStalkerPortal,
             onRemoveStalkerPortal = removeStalkerPortal,
+            onRemoveStalkerPortals = removeStalkerPortals,
+            onRemovePlaylists = removePlaylists,
+            onRemoveChannelPlaylists = removeChannelPlaylists,
             customPlaylistUrls = customPlaylistUrls,
             channelPlaylistUrls = channelPlaylistUrls,
             privatePlaylistUrls = adultPlaylistUrls,
@@ -3514,6 +3517,40 @@ fun CinemoraRoot() {
                 playbackKeys.forEach { playbackStatuses.remove(it) }
                 val statusEditor = statusPrefs.edit()
                 playbackKeys.forEach(statusEditor::remove)
+                statusEditor.apply()
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        runCatching { saveM3uCatalogCache(context, m3uCatalog) }
+                        runCatching { saveIptvCatalogCache(context, channelCatalog) }
+                        runCatching { saveCatalogCache(context, catalog, emptyList(), adultCatalog) }
+                    }
+                }
+            },
+            onDeleteCatalogItems = { entries ->
+                val uniqueEntries = entries.distinctBy(::catalogKey)
+                val playbackKeys = uniqueEntries.map(::catalogKey).toSet()
+                val m3uEntries = uniqueEntries.filter { entry -> m3uCatalog.any { catalogKey(it) == catalogKey(entry) } }
+                val iptvEntries = uniqueEntries.filter { entry -> channelCatalog.any { catalogKey(it) == catalogKey(entry) } }
+                val libraryEntries = uniqueEntries.filterNot { entry -> entry in m3uEntries || entry in iptvEntries }
+                val m3uDeleted = m3uEntries.map(::deletionKey).toSet()
+                val iptvDeleted = iptvEntries.map(::deletionKey).toSet()
+                val libraryDeleted = libraryEntries.map(::deletionKey).toSet()
+                deletedM3uKeys = deletedM3uKeys + m3uDeleted
+                deletedIptvKeys = deletedIptvKeys + iptvDeleted
+                deletedCatalogKeys = deletedCatalogKeys + libraryDeleted
+                m3uDeletedPrefs.edit().putStringSet("keys", deletedM3uKeys.toMutableSet()).apply()
+                iptvDeletedPrefs.edit().putStringSet("keys", deletedIptvKeys.toMutableSet()).apply()
+                deletedPrefs.edit().putStringSet("keys", deletedCatalogKeys.toMutableSet()).apply()
+                m3uCatalog = m3uCatalog.filterNot { catalogKey(it) in playbackKeys }
+                channelCatalog = channelCatalog.filterNot { catalogKey(it) in playbackKeys }
+                catalog = catalog.filterNot { catalogKey(it) in playbackKeys }
+                adultCatalog = adultCatalog.filterNot { catalogKey(it) in playbackKeys }
+                newCatalogItems = newCatalogItems.filterNot { catalogKey(it) in playbackKeys }
+                val remainingFavorites = favoriteCatalogKeys - playbackKeys
+                favoriteCatalogKeys = remainingFavorites
+                favoritesPrefs.edit().putStringSet("keys", remainingFavorites.toMutableSet()).apply()
+                val statusEditor = statusPrefs.edit()
+                playbackKeys.forEach { statusEditor.remove(it) }
                 statusEditor.apply()
                 scope.launch {
                     withContext(Dispatchers.IO) {
@@ -4774,6 +4811,9 @@ private fun CinemoraHomeScreen(
     stalkerPortals: List<StalkerPortalSubscription>,
     onAddStalkerPortal: (String, String, String, String, String, String, String, String, String, String, String, String, String) -> Boolean,
     onRemoveStalkerPortal: (String) -> Unit,
+    onRemoveStalkerPortals: (List<String>) -> Unit,
+    onRemovePlaylists: (List<String>) -> Unit,
+    onRemoveChannelPlaylists: (List<String>) -> Unit,
     privatePinHash: String,
     privateShelfUnlocked: Boolean,
     onPrivateShelfAccessChanged: (Boolean) -> Unit,
@@ -4796,6 +4836,7 @@ private fun CinemoraHomeScreen(
     onSetPrivatePin: (String) -> Unit,
     onClearNewItems: () -> Unit,
     onDeleteCatalogItem: (CatalogEntry) -> Unit,
+    onDeleteCatalogItems: (List<CatalogEntry>) -> Unit,
     onExportM3u: (List<CatalogEntry>) -> Unit,
     exportMessage: String?,
     onPlayCatalog: (CatalogEntry) -> Unit
@@ -5029,6 +5070,9 @@ private fun CinemoraHomeScreen(
                 stalkerPortals = stalkerPortals,
                 onAddStalkerPortal = onAddStalkerPortal,
                 onRemoveStalkerPortal = onRemoveStalkerPortal,
+                onRemoveStalkerPortals = onRemoveStalkerPortals,
+                onRemovePlaylists = onRemovePlaylists,
+                onRemoveChannelPlaylists = onRemoveChannelPlaylists,
                 privatePinHash = privatePinHash,
                 privateShelfUnlocked = privateShelfUnlocked,
                 onPrivateShelfAccessChanged = onPrivateShelfAccessChanged,
@@ -5051,6 +5095,10 @@ private fun CinemoraHomeScreen(
                 onSetPrivatePin = onSetPrivatePin,
                 onClearNewItems = onClearNewItems,
                 onDeleteItem = onDeleteCatalogItem,
+                onDeleteItems = onDeleteCatalogItems,
+                onRemovePlaylists = onRemovePlaylists,
+                onRemoveChannelPlaylists = onRemoveChannelPlaylists,
+                onRemoveStalkerPortals = onRemoveStalkerPortals,
                 onExportM3u = onExportM3u,
                 exportMessage = exportMessage,
                 onPlay = onPlayCatalog
@@ -5211,6 +5259,9 @@ private fun CatalogSection(
     stalkerPortals: List<StalkerPortalSubscription>,
     onAddStalkerPortal: (String, String, String, String, String, String, String, String, String, String, String, String, String) -> Boolean,
     onRemoveStalkerPortal: (String) -> Unit,
+    onRemoveStalkerPortals: (List<String>) -> Unit,
+    onRemovePlaylists: (List<String>) -> Unit,
+    onRemoveChannelPlaylists: (List<String>) -> Unit,
     privatePinHash: String,
     privateShelfUnlocked: Boolean,
     onPrivateShelfAccessChanged: (Boolean) -> Unit,
@@ -5233,6 +5284,10 @@ private fun CatalogSection(
     onSetPrivatePin: (String) -> Unit,
     onClearNewItems: () -> Unit,
     onDeleteItem: (CatalogEntry) -> Unit,
+    onDeleteItems: (List<CatalogEntry>) -> Unit,
+    onRemovePlaylists: (List<String>) -> Unit,
+    onRemoveChannelPlaylists: (List<String>) -> Unit,
+    onRemoveStalkerPortals: (List<String>) -> Unit,
     onExportM3u: (List<CatalogEntry>) -> Unit,
     exportMessage: String?,
     onPlay: (CatalogEntry) -> Unit
