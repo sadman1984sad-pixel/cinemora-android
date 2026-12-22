@@ -3820,6 +3820,9 @@ private fun SmartFilmDiscoveryScreen(
             onDescriptionModeChange = { descriptionMode = it }
         )
 
+        // The adult source finder is part of Deep Scout, but remains explicitly age-gated.
+        AdultSourceScoutPanel(query = appliedQuery)
+
         if (deepMessage != null) {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF211E19))) {
                 Text(deepMessage.orEmpty(), modifier = Modifier.padding(12.dp), color = Gold,
