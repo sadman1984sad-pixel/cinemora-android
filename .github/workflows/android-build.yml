@@ -16,7 +16,7 @@ on:
 
 concurrency:
   group: cinemora-android-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -71,6 +71,17 @@ jobs:
       - name: Name the unified test APK
         run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/CINEMORA_0.9.7_Neon_Purple_Android.apk
 
+      - name: Verify APK signature and package metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="app/build/outputs/apk/debug/CINEMORA_0.9.7_Neon_Purple_Android.apk"
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | tee "$RUNNER_TEMP/cinemora-badging.txt"
+          grep -F "package: name='com.cinemora.app.standalone090'" "$RUNNER_TEMP/cinemora-badging.txt"
+          sha256sum "$apk" | tee "$RUNNER_TEMP/cinemora-apk.sha256"
+
       - name: Verify ML Kit provider exists in the base APK
         run: |
           python3 - <<'PY'
@@ -123,6 +134,11 @@ jobs:
           disable-animations: false
           working-directory: ${{ github.workspace }}
           script: bash .github/scripts/android15-smoke-test.sh
+
+      - name: Confirm the tested APK is unchanged
+        shell: bash
+        run: sha256sum --check "$RUNNER_TEMP/cinemora-apk.sha256"
+
 
       # Publish only after the API 35 install and first/cold-launch checks succeed.
       - name: Upload verified Android 15 APK
