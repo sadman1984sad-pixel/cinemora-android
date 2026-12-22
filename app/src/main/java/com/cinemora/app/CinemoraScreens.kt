@@ -3814,6 +3814,18 @@ private fun SmartFilmDiscoveryScreen(
             }
         }
 
+        val aiEvidence = deepResults.take(30).joinToString("\n") { result ->
+            listOf(result.title, result.year.orEmpty(), result.source, result.description, result.pageUrl).filter { it.isNotBlank() }.joinToString(" • ")
+        }
+        AiFilmInterviewerPanel(
+            initialClue = appliedQuery,
+            searchEvidence = aiEvidence,
+            onSearchClues = { clueQuery ->
+                query = clueQuery
+                launchDeepSearch(clueQuery)
+            }
+        )
+
         DeepScoutExtensionsPanel(
             query = appliedQuery,
             descriptionMode = descriptionMode,
