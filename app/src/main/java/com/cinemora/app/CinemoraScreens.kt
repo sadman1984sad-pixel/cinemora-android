@@ -3336,17 +3336,19 @@ fun CinemoraRoot() {
     }
 
     val playCatalogEntry: (CatalogEntry) -> Unit = { entry ->
-        if (entry.contentType == "قناة") {
-            val sameSource = channelCatalog.filter {
-                it.contentType == "قناة" && it.source == entry.source && it.streamUrls.isNotEmpty()
-            }
-            selectedChannelQueue = sameSource
-            selectedChannelIndex = sameSource.indexOfFirst { catalogKey(it) == catalogKey(entry) }
-                .coerceAtLeast(0)
+        val queuePool = if (entry.contentType == "قناة") {
+            channelCatalog
         } else {
-            selectedChannelQueue = emptyList()
-            selectedChannelIndex = 0
+            catalog + m3uCatalog + adultCatalog
         }
+        val sameSource = queuePool.filter {
+            it.contentType == entry.contentType &&
+                it.source == entry.source &&
+                it.streamUrls.isNotEmpty()
+        }.distinctBy(::catalogKey)
+        selectedChannelQueue = sameSource
+        selectedChannelIndex = sameSource.indexOfFirst { catalogKey(it) == catalogKey(entry) }
+            .coerceAtLeast(0)
         scope.launch {
             resolvingCatalogItem = true
             selectedCatalogKey = catalogKey(entry)
@@ -3394,10 +3396,25 @@ fun CinemoraRoot() {
             title = selectedTitle,
             sourceDiagnostic = selectedDiagnostic,
             requestHeaders = selectedRequestHeaders,
-            channelPosition = selectedChannelIndex.takeIf { selectedChannelQueue.isNotEmpty() },
-            channelCount = selectedChannelQueue.size,
+            channelPosition = selectedChannelIndex.takeIf {
+                selectedChannelQueue.isNotEmpty() && selectedChannelQueue.firstOrNull()?.contentType == "قناة"
+            },
+            channelCount = selectedChannelQueue.size.takeIf {
+                selectedChannelQueue.firstOrNull()?.contentType == "قناة"
+            } ?: 0,
             channelTitles = selectedChannelQueue.map { it.title },
+            queuePosition = selectedChannelIndex.takeIf {
+                selectedChannelQueue.size > 1 && selectedChannelQueue.firstOrNull()?.contentType != "قناة"
+            },
+            queueTitles = selectedChannelQueue.map { it.title },
+            queueContentType = when (selectedChannelQueue.firstOrNull()?.contentType) {
+                "مسلسل", "حلقة" -> "حلقات المصدر"
+                else -> "عناصر المصدر"
+            },
             selectedChannelIndex = selectedChannelIndex,
+            onQueueSelect = { index ->
+                selectedChannelQueue.getOrNull(index)?.let(playCatalogEntry)
+            },
             onSelectChannel = { index ->
                 selectedChannelQueue.getOrNull(index)?.let(playCatalogEntry)
             },
