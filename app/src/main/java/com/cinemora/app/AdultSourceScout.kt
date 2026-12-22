@@ -79,7 +79,7 @@ private data class AdultSearchHit(
  * The catalogue is a starting point, not a claim to enumerate the whole web.
  */
 private val adultSourceCatalogue = listOf(
-    AdultSourceSpec("TXXX", null, "لم يتم التحقق من النطاق الرسمي"),
+    AdultSourceSpec("TXXX", "txxx.com", "موقع فيديو للبالغين؛ وجود الموقع معروف لكن توفر عنوان محدد أو تشغيله غير مؤكد"),
     AdultSourceSpec("DesiGirl", null, "لم يتم التحقق من النطاق الرسمي"),
     AdultSourceSpec("XNXX", "xnxx.com", "محتوى مقيّد عمرياً"),
     AdultSourceSpec("XVideos", "xvideos.com", "محتوى مقيّد عمرياً"),
