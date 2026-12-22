@@ -20,7 +20,7 @@ NetAPI's published snapshot on 2026-12-20 06:29 UTC reported **390,594 extended-
 
 The raw feed is stored in app-private storage and refreshed no more than once per 24 hours. If download fails, the last cached copy is used. It is parsed as one public domain per line, deduplicated and validated. It is not treated as a collection of media URLs or scraped page content.
 
-CINEMORA also has two locally curated routing entries based on the user's supplied test: **CineDirecto** (`cinedirecto.com`) is labelled as an external-link directory, while **HotMovs** (`hotmovs.com`) is labelled as an age-restricted video destination. Their presence allows indexed result links to be recognised; it does not guarantee that any specific title or player remains available.
+CINEMORA also has three locally curated routing entries: **TXXX** (`txxx.com`) is listed as an adult video destination; its inclusion confirms only the site/domain entry, not the availability or playability of any specific title. **CineDirecto** (`cinedirecto.com`) is labelled as an external-link directory, while **HotMovs** (`hotmovs.com`) is labelled as an age-restricted video destination. Their presence allows indexed result links to be recognised; it does not guarantee that any specific title or player remains available.
 
 ## Import and cache rules
 
