@@ -8,8 +8,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.viewinterop.AndroidView
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -103,6 +111,8 @@ private val adultSourceCatalogue = listOf(
     AdultSourceSpec("TeamSkeet", "teamskeet.com", "قد يتطلب اشتراكاً"),
     AdultSourceSpec("Adult Time", "adulttime.xxx", "قد يتطلب اشتراكاً"),
     AdultSourceSpec("Vixen Plus", "vixenplus.com", "قد يتطلب اشتراكاً"),
+    AdultSourceSpec("HotMovs", "hotmovs.com", "موقع فيديو +18؛ قد يفرض تحققاً عمرياً أو قيوداً حسب البلد"),
+    AdultSourceSpec("CineDirecto", "cinedirecto.com", "دليل روابط أفلام يحيل إلى مواقع خارجية؛ لا يستضيف الفيديو بنفسه", category = "candidate"),
     AdultSourceSpec("YouJizz", "youjizz.com", "محتوى مقيّد عمرياً"),
     AdultSourceSpec("Porn.com", "porn.com", "محتوى مقيّد عمرياً"),
     AdultSourceSpec("Motherless", "motherless.com", "محتوى مقيّد عمرياً؛ راجع شروط المنصة"),
@@ -149,6 +159,7 @@ internal fun AdultSourceScoutPanel(query: String) {
     var searching by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var pendingOpen by remember { mutableStateOf<AdultSearchHit?>(null) }
+    var inAppPageUrl by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(context) {
         val loaded = withContext(Dispatchers.IO) {
@@ -360,10 +371,19 @@ internal fun AdultSourceScoutPanel(query: String) {
                                             color = Color(0xFFC9B5BB), fontSize = 9.sp
                                         )
                                         Text(hit.source.access, color = Color(0xFFC9B5BB), fontSize = 9.sp)
-                                        OutlinedButton(
-                                            onClick = { pendingOpen = hit },
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) { Text("عرض التحذير ثم الفتح في المتصفح") }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = { inAppPageUrl = hit.url },
+                                                modifier = Modifier.weight(1f)
+                                            ) { Text("افتح داخل CINEMORA", fontSize = 10.sp) }
+                                            OutlinedButton(
+                                                onClick = { pendingOpen = hit },
+                                                modifier = Modifier.weight(1f)
+                                            ) { Text("المتصفح الخارجي", fontSize = 10.sp) }
+                                        }
                                     }
                                 }
                             }
@@ -382,6 +402,64 @@ internal fun AdultSourceScoutPanel(query: String) {
                 }
             }
         }
+    }
+
+    inAppPageUrl?.let { pageUrl ->
+        AlertDialog(
+            onDismissRequest = { inAppPageUrl = null },
+            title = { Text("متصفح CINEMORA") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "يجري فتح صفحة المصدر داخل التطبيق. ابدأ الفيديو بلمسة داخل الصفحة. إذا منع الموقع التشغيل المضمّن أو طلب تطبيقه الرسمي، استخدم زر المتصفح الخارجي. لن نتجاوز التحقق العمري أو قيود البلد أو الاشتراك."
+                    )
+                    AndroidView(
+                        modifier = Modifier.fillMaxWidth().height(470.dp),
+                        factory = { viewContext ->
+                            WebView(viewContext).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.loadsImagesAutomatically = true
+                                settings.mediaPlaybackRequiresUserGesture = true
+                                settings.javaScriptCanOpenWindowsAutomatically = false
+                                settings.setSupportMultipleWindows(false)
+                                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                CookieManager.getInstance().setAcceptCookie(true)
+                                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                                webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(
+                                        view: WebView,
+                                        request: WebResourceRequest
+                                    ): Boolean {
+                                        val scheme = request.url.scheme?.lowercase(Locale.ROOT)
+                                        return scheme !in setOf("http", "https")
+                                    }
+                                }
+                                webChromeClient = WebChromeClient()
+                                loadUrl(pageUrl)
+                            }
+                        },
+                        update = { view ->
+                            if (view.url != pageUrl) view.loadUrl(pageUrl)
+                        }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    inAppPageUrl = null
+                    runCatching {
+                        val view = Intent(Intent.ACTION_VIEW, Uri.parse(pageUrl))
+                        context.startActivity(Intent.createChooser(view, "اختر المتصفح"))
+                    }.onFailure {
+                        status = "تعذر فتح المتصفح الخارجي."
+                    }
+                }) { Text("فتح الصفحة في المتصفح") }
+            },
+            dismissButton = {
+                TextButton(onClick = { inAppPageUrl = null }) { Text("إغلاق") }
+            }
+        )
     }
 
     pendingOpen?.let { hit ->
@@ -462,24 +540,37 @@ private suspend fun searchAdultSourcePages(
 
     val matureOnly = catalogue.isNotEmpty() && catalogue.all { it.category == "mature" }
     val includesMature = catalogue.any { it.category == "mature" }
+    val yearMatch = Regex("""(?<!\\d)(18[89]\\d|19\\d{2}|20\\d{2}|2100)(?!\\d)""").find(clean)?.value
+    val titleOnly = clean.replace(Regex("""(?<!\\d)(18[89]\\d|19\\d{2}|20\\d{2}|2100)(?!\\d)"""), " ")
+        .replace(Regex("""\\s+"""), " ").trim().ifBlank { clean }
     val searchTerms = when {
         matureOnly -> listOf(
             "\"$clean\" film",
             "\"$clean\" movie streaming",
-            "\"$clean\" official film"
+            "\"$titleOnly\" watch online",
+            "\"$titleOnly\" full movie",
+            "\"$titleOnly\" película completa",
+            "\"$titleOnly\" pelicula completa"
         )
         includesMature -> listOf(
             "\"$clean\" adult video",
             "\"$clean\" adult clip",
-            "\"$clean\" mature film",
-            "\"$clean\" full video"
+            "\"$clean\" full video",
+            "\"$titleOnly\" watch online",
+            "\"$titleOnly\" película completa",
+            "\"$titleOnly\" pelicula completa"
         )
         else -> listOf(
             "\"$clean\" adult video",
             "\"$clean\" adult clip",
-            "\"$clean\" full video"
+            "\"$clean\" full video",
+            "\"$titleOnly\" watch online",
+            "\"$titleOnly\" película completa",
+            "\"$titleOnly\" pelicula completa"
         )
-    }
+    }.let { terms ->
+        if (yearMatch != null) (terms + "\"$titleOnly\" \"$yearMatch\" video") else terms
+    }.distinct()
     val engines = listOf(
         "https://html.duckduckgo.com/html/?q=",
         "https://www.bing.com/search?q=",
