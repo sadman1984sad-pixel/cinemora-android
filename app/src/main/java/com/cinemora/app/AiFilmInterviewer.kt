@@ -232,6 +232,16 @@ internal fun AiFilmInterviewerPanel(
             )
         )
     }
+    var seededClue by rememberSaveable { mutableStateOf("") }
+    androidx.compose.runtime.LaunchedEffect(initialClue) {
+        val clue = initialClue.trim()
+        if (clue.length >= 2 && clue != seededClue) {
+            if (messages.none { it.role == "user" }) {
+                messages.add(FilmInterviewMessage("user", "القرينة الأولى التي أبدأ منها: $clue"))
+            }
+            seededClue = clue
+        }
+    }
 
     fun send(text: String, evidence: String = "") {
         val clean = text.trim()
@@ -294,7 +304,7 @@ internal fun AiFilmInterviewerPanel(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
                     )
                     Text(
-                        "لا يضيف هذا الخيار أي نموذج إلى الهاتف. تُرسل رسائل المحادثة إلى Google Gemini عبر الإنترنت. يُخزّن المفتاح مشفّراً في Android Keystore، لكن استخدام مفتاح مباشر داخل تطبيق على جهازك ليس بديلاً عن خادم وسيط آمن إذا كان المفتاح حساساً.",
+                        "لا يضيف هذا الخيار أي نموذج إلى الهاتف. تُرسل رسائل المحادثة إلى Google Gemini عبر الإنترنت، وقد تنطبق حدود استخدام أو رسوم بحسب حسابك وخطتك. يُخزّن المفتاح مشفّراً في Android Keystore، لكن استخدام مفتاح مباشر داخل تطبيق على جهازك ليس بديلاً عن خادم وسيط آمن إذا كان المفتاح حساساً.",
                         color = Color(0xFF9AA8B8), fontSize = 9.sp, lineHeight = 14.sp
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
