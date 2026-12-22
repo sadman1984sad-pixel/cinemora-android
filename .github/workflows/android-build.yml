@@ -115,4 +115,116 @@ jobs:
           emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -camera-back none"
           disable-animations: false
           script: |
-            echo 'c2V0IC1ldQpwa2c9ImNvbS5jaW5lbW9yYS5hcHAuc3RhbmRhbG9uZTA5MCIKYXBrPSIkR0lUSFVCX1dPUktTUEFDRS9hcHAvYnVpbGQvb3V0cHV0cy9hcGsvZGVidWcvYXBwLWRlYnVnLmFwayIKYWRiIHN0YXJ0LXNlcnZlciA+L2Rldi9udWxsIDI+JjEgfHwgdHJ1ZQphZGIgd2FpdC1mb3ItZGV2aWNlCgp3YWl0X2Zvcl9wYWNrYWdlX21hbmFnZXIoKSB7CiAgZm9yIGF0dGVtcHQgaW4gJChzZXEgMSA2MCk7IGRvCiAgICBpZiBhZGIgc2hlbGwgY21kIHBhY2thZ2UgbGlzdCBwYWNrYWdlcyA+L2Rldi9udWxsIDI+JjE7IHRoZW4KICAgICAgZWNobyAiQW5kcm9pZCBwYWNrYWdlIG1hbmFnZXIgaXMgcmVzcG9uc2l2ZS4iCiAgICAgIHJldHVybiAwCiAgICBmaQogICAgZWNobyAiV2FpdGluZyBmb3IgQW5kcm9pZCBwYWNrYWdlIG1hbmFnZXIgKCR7YXR0ZW1wdH0vNjApLi4uIgogICAgc2xlZXAgMgogIGRvbmUKICBlY2hvICJBbmRyb2lkIHBhY2thZ2UgbWFuYWdlciBkaWQgbm90IGJlY29tZSByZXNwb25zaXZlLiIKICBhZGIgbG9nY2F0IC1kIC10IDgwMDAgfHwgdHJ1ZQogIHJldHVybiAxCn0KCmluc3RhbGxfYXBrX3dpdGhfcmV0cmllcygpIHsKICBmb3IgYXR0ZW1wdCBpbiAxIDIgMyA0IDU7IGRvCiAgICBlY2hvICJJbnN0YWxsaW5nIENJTkVNT1JBIEFQSyAoYXR0ZW1wdCAke2F0dGVtcHR9LzUpLi4uIgogICAgaWYgYWRiIGluc3RhbGwgLXIgIiRhcGsiOyB0aGVuCiAgICAgIHJldHVybiAwCiAgICBmaQogICAgZWNobyAiQVBLIGluc3RhbGwgZGlkIG5vdCBjb21wbGV0ZTsgcmVzdGFydGluZyBBREIgYW5kIGNoZWNraW5nIHBhY2thZ2Ugc2VydmljZS4iCiAgICBhZGIga2lsbC1zZXJ2ZXIgfHwgdHJ1ZQogICAgYWRiIHN0YXJ0LXNlcnZlciB8fCB0cnVlCiAgICBzbGVlcCA1CiAgICBhZGIgd2FpdC1mb3ItZGV2aWNlCiAgICB3YWl0X2Zvcl9wYWNrYWdlX21hbmFnZXIKICBkb25lCiAgZWNobyAiQVBLIGluc3RhbGxhdGlvbiBmYWlsZWQgYWZ0ZXIgZml2ZSBhdHRlbXB0cy4iCiAgYWRiIGxvZ2NhdCAtZCAtdCA4MDAwIHx8IHRydWUKICByZXR1cm4gMQp9Cgp3YWl0X2Zvcl9sYXVuY2goKSB7CiAgcGhhc2U9IiQxIgogIGVjaG8gIkxhdW5jaGluZyBDSU5FTU9SQSAoJHBoYXNlKS4uLiIKICBhZGIgc2hlbGwgbW9ua2V5IC1wICIkcGtnIiAtYyBhbmRyb2lkLmludGVudC5jYXRlZ29yeS5MQVVOQ0hFUiAxCiAgcmVhZHk9MAogIGZvciBhdHRlbXB0IGluICQoc2VxIDEgNjApOyBkbwogICAgaWYgYWRiIHNoZWxsIHBpZG9mICIkcGtnIiB8IGdyZXAgLUVxICdbMC05XSc7IHRoZW4gcmVhZHk9MTsgYnJlYWs7IGZpCiAgICBpZiBhZGIgbG9nY2F0IC1kIC10IDMwMDAgLXMgQW5kcm9pZFJ1bnRpbWU6RSB8IGdyZXAgLUUgJ0ZBVEFMIEVYQ0VQVElPTi4qY29tXC5jaW5lbW9yYXxQcm9jZXNzOlsgXWNvbVwuY2luZW1vcmEnOyB0aGVuCiAgICAgIGFkYiBsb2djYXQgLWQgLXQgODAwMCB8fCB0cnVlCiAgICAgIHJldHVybiAxCiAgICBmaQogICAgc2xlZXAgMgogIGRvbmUKICBpZiBbICIkcmVhZHkiIC1uZSAxIF07IHRoZW4KICAgIGFkYiBzaGVsbCBkdW1wc3lzIHBhY2thZ2UgIiRwa2ciIHx8IHRydWUKICAgIGFkYiBsb2djYXQgLWQgLXQgODAwMCB8fCB0cnVlCiAgICByZXR1cm4gMQogIGZpCiAgc2xlZXAgNQogIGFkYiBzaGVsbCBkdW1wc3lzIGFjdGl2aXR5IGFjdGl2aXRpZXMgfCBncmVwIC1GICIkcGtnIiB8fCB7CiAgICBhZGIgc2hlbGwgZHVtcHN5cyBhY3Rpdml0eSBhY3Rpdml0aWVzIHx8IHRydWUKICAgIGFkYiBsb2djYXQgLWQgLXQgODAwMCB8fCB0cnVlCiAgICByZXR1cm4gMQogIH0KICBpZiBhZGIgbG9nY2F0IC1kIC10IDgwMDAgLXMgQW5kcm9pZFJ1bnRpbWU6RSB8IGdyZXAgLUUgJ0ZBVEFMIEVYQ0VQVElPTi4qY29tXC5jaW5lbW9yYXxQcm9jZXNzOlsgXWNvbVwuY2luZW1vcmEnOyB0aGVuCiAgICBhZGIgbG9nY2F0IC1kIC10IDgwMDAgfHwgdHJ1ZQogICAgcmV0dXJuIDEKICBmaQogIGVjaG8gIkNJTkVNT1JBICRwaGFzZSBsYXVuY2ggdmVyaWZpZWQuIgp9CgplY2hvICJJbnN0YWxsaW5nIENJTkVNT1JBIDAuOS43ICgkcGtnKS4uLiIKdGVzdCAtcyAiJGFwayIKYWRiIHN0YXJ0LXNlcnZlciB8fCB0cnVlCmFkYiB3YWl0LWZvci1kZXZpY2UKd2FpdF9mb3JfcGFja2FnZV9tYW5hZ2VyCmluc3RhbGxfYXBrX3dpdGhfcmV0cmllcwphZGIgc2hlbGwgcG0gcGF0aCAiJHBrZyIKYWRiIGxvZ2NhdCAtYyB8fCB0cnVlCmFkYiBzaGVsbCBhbSBmb3JjZS1zdG9wICIkcGtnIiB8fCB0cnVlCndhaXRfZm9yX2xhdW5jaCBmaXJzdAphZGIgc2hlbGwgYW0gZm9yY2Utc3RvcCAiJHBrZyIKc3RvcHBlZD0wCmZvciBhdHRlbXB0IGluICQoc2VxIDEgMTUpOyBkbwogIGlmIGFkYiBzaGVsbCBkdW1wc3lzIHBhY2thZ2UgIiRwa2ciIHwgZ3JlcCAtRXEgJ1VzZXIgMDouKnN0b3BwZWQ9dHJ1ZSc7IHRoZW4gc3RvcHBlZD0xOyBicmVhazsgZmkKICBzbGVlcCAxCmRvbmUKaWYgWyAiJHN0b3BwZWQiIC1uZSAxIF07IHRoZW4KICBlY2hvICJQYWNrYWdlIGRpZCBub3QgZW50ZXIgZm9yY2Utc3RvcHBlZCBzdGF0ZSIKICBhZGIgc2hlbGwgZHVtcHN5cyBwYWNrYWdlICIkcGtnIiB8fCB0cnVlCiAgYWRiIGxvZ2NhdCAtZCAtdCA4MDAwIHx8IHRydWUKICBleGl0IDEKZmkKd2FpdF9mb3JfbGF1bmNoIGNvbGQtcmVsYXVuY2gKZWNobyAiQ0lORU1PUkEgZmlyc3QtbGF1bmNoIGFuZCBjb2xkLXJlbGF1bmNoIHNtb2tlIHRlc3RzIHBhc3NlZC4i' | base64 -d | bash
+            set -eu
+            pkg="com.cinemora.app.standalone090"
+            apk="$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk"
+            echo "SMOKE_STAGE=wait_for_device"
+            adb start-server >/dev/null 2>&1 || true
+            adb wait-for-device
+            test -s "$apk"
+            echo "SMOKE_STAGE=wait_for_package_manager"
+            pm_ready=0
+            attempt=1
+            while [ "$attempt" -le 90 ]; do
+              if adb shell cmd package list packages >/dev/null 2>&1; then
+                pm_ready=1
+                break
+              fi
+              echo "Waiting for Android package manager ($attempt/90)..."
+              sleep 2
+              attempt=$((attempt + 1))
+            done
+            if [ "$pm_ready" -ne 1 ]; then
+              echo "Android package manager did not become responsive."
+              adb logcat -d -t 8000 || true
+              exit 1
+            fi
+            echo "SMOKE_STAGE=install_apk"
+            adb install -r "$apk"
+            echo "SMOKE_STAGE=verify_installed_package"
+            adb shell pm path "$pkg"
+            adb logcat -c >/dev/null 2>&1 || true
+            echo "SMOKE_STAGE=first_launch"
+            adb shell am force-stop "$pkg" || true
+            adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
+            first_ready=0
+            attempt=1
+            while [ "$attempt" -le 60 ]; do
+              if adb shell pidof "$pkg" 2>/dev/null | grep -Eq '[0-9]'; then
+                first_ready=1
+                break
+              fi
+              crash="$(adb logcat -d -t 3000 -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION.*com\\.cinemora|Process:[ ]com\\.cinemora' || true)"
+              if [ -n "$crash" ]; then
+                echo "$crash"
+                adb logcat -d -t 8000 || true
+                exit 1
+              fi
+              sleep 2
+              attempt=$((attempt + 1))
+            done
+            if [ "$first_ready" -ne 1 ]; then
+              echo "CINEMORA first launch did not start."
+              adb shell dumpsys package "$pkg" || true
+              adb logcat -d -t 8000 || true
+              exit 1
+            fi
+            sleep 5
+            adb shell dumpsys activity activities | grep -F "$pkg" >/dev/null
+            if adb logcat -d -t 8000 -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION.*com\\.cinemora|Process:[ ]com\\.cinemora'; then
+              adb logcat -d -t 8000 || true
+              exit 1
+            fi
+            echo "SMOKE_STAGE=first_launch_passed"
+            echo "SMOKE_STAGE=force_stop_for_cold_relaunch"
+            adb shell am force-stop "$pkg"
+            sleep 2
+            stopped=0
+            attempt=1
+            while [ "$attempt" -le 15 ]; do
+              stopped_state="$(adb shell dumpsys package "$pkg" | grep -E 'User 0:.*stopped=true' || true)"
+              if [ -n "$stopped_state" ]; then
+                stopped=1
+                break
+              fi
+              sleep 1
+              attempt=$((attempt + 1))
+            done
+            if [ "$stopped" -ne 1 ]; then
+              echo "Package did not enter force-stopped state."
+              adb shell dumpsys package "$pkg" || true
+              adb logcat -d -t 8000 || true
+              exit 1
+            fi
+            echo "SMOKE_STAGE=cold_relaunch"
+            adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
+            cold_ready=0
+            attempt=1
+            while [ "$attempt" -le 60 ]; do
+              if adb shell pidof "$pkg" 2>/dev/null | grep -Eq '[0-9]'; then
+                cold_ready=1
+                break
+              fi
+              crash="$(adb logcat -d -t 3000 -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION.*com\\.cinemora|Process:[ ]com\\.cinemora' || true)"
+              if [ -n "$crash" ]; then
+                echo "$crash"
+                adb logcat -d -t 8000 || true
+                exit 1
+              fi
+              sleep 2
+              attempt=$((attempt + 1))
+            done
+            if [ "$cold_ready" -ne 1 ]; then
+              echo "CINEMORA cold relaunch did not start."
+              adb shell dumpsys package "$pkg" || true
+              adb logcat -d -t 8000 || true
+              exit 1
+            fi
+            sleep 5
+            adb shell dumpsys activity activities | grep -F "$pkg" >/dev/null
+            if adb logcat -d -t 8000 -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION.*com\\.cinemora|Process:[ ]com\\.cinemora'; then
+              adb logcat -d -t 8000 || true
+              exit 1
+            fi
+            echo "SMOKE_STAGE=cold_relaunch_passed"
+            echo "CINEMORA first-launch and cold-relaunch smoke tests passed."
