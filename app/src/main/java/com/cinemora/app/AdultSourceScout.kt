@@ -540,9 +540,9 @@ private suspend fun searchAdultSourcePages(
 
     val matureOnly = catalogue.isNotEmpty() && catalogue.all { it.category == "mature" }
     val includesMature = catalogue.any { it.category == "mature" }
-    val yearMatch = Regex("""(?<!\\d)(18[89]\\d|19\\d{2}|20\\d{2}|2100)(?!\\d)""").find(clean)?.value
-    val titleOnly = clean.replace(Regex("""(?<!\\d)(18[89]\\d|19\\d{2}|20\\d{2}|2100)(?!\\d)"""), " ")
-        .replace(Regex("""\\s+"""), " ").trim().ifBlank { clean }
+    val yearMatch = Regex("""(?<!\d)(18[89]\d|19\d{2}|20\d{2}|2100)(?!\d)""").find(clean)?.value
+    val titleOnly = clean.replace(Regex("""(?<!\d)(18[89]\d|19\d{2}|20\d{2}|2100)(?!\d)"""), " ")
+        .replace(Regex("""\s+"""), " ").trim().ifBlank { clean }
     val searchTerms = when {
         matureOnly -> listOf(
             "\"$clean\" film",
@@ -877,7 +877,7 @@ private fun parseNetApiAdultCandidates(rawText: String): List<AdultSourceSpec> {
     rawText.lineSequence().forEach { rawLine ->
         val line = rawLine.trim().lowercase(Locale.ROOT)
         if (line.isBlank() || line.startsWith("#") || line.startsWith("!")) return@forEach
-        val domain = line.split(Regex("\\s+")).lastOrNull().orEmpty().trimEnd('.')
+        val domain = line.split(Regex("\s+")).lastOrNull().orEmpty().trimEnd('.')
         if (isValidPublicDomain(domain) && !containsAgeRiskSignal(domain)) domains += domain
     }
     return domains.take(500_000).map { domain ->
