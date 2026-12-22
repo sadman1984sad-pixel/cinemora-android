@@ -158,6 +158,7 @@ internal fun AdultSourceScoutPanel(
     var sourceCatalogue by remember { mutableStateOf(adultSourceCatalogue) }
     var catalogueStatus by remember { mutableStateOf("الدليل الأساسي جاهز؛ جارٍ تحديث سجل المصادر المرجعي…") }
     var results by remember { mutableStateOf(emptyList<AdultSearchHit>()) }
+    var visibleResultCount by remember { mutableIntStateOf(8) }
     var sourceMode by remember { mutableStateOf("all") }
     var searching by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
@@ -181,7 +182,7 @@ internal fun AdultSourceScoutPanel(
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF20151A))
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF151021))
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(13.dp),
@@ -191,20 +192,20 @@ internal fun AdultSourceScoutPanel(
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
                             "ADULT VIDEO SOURCES • 18+",
-                            color = Color(0xFFE0A0A8),
+                            color = Color(0xFFB78CFF),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 1.sp
                         )
                         Text(
                             "دليل مصادر الفيديو المقيّدة عمرياً",
-                            color = Color(0xFFF4E9EC),
+                            color = Color(0xFFF4F0FF),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     TextButton(onClick = { expanded = !expanded }) {
-                        Text(if (expanded) "إخفاء" else "إظهار", color = Color(0xFFE0A0A8))
+                        Text(if (expanded) "إخفاء" else "إظهار", color = Color(0xFFB78CFF))
                     }
                 }
 
@@ -212,7 +213,7 @@ internal fun AdultSourceScoutPanel(
                     if (!adultConfirmed) {
                         Text(
                             "تحتوي هذه الفئة على روابط قد تقود إلى مواد للبالغين فقط. لا تتابع إلا إذا كنت بالغاً وفق السن القانوني في بلدك. تأكيد العمر هنا إقرار ذاتي وليس خدمة تحقق رسمية، وقد تُفرض متطلبات تحقق إضافية بحسب بلدك.",
-                            color = Color(0xFFD8C5CA),
+                            color = Color(0xFFBBAFD0),
                             fontSize = 11.sp,
                             lineHeight = 17.sp
                         )
@@ -220,7 +221,7 @@ internal fun AdultSourceScoutPanel(
                             onClick = { adultConfirmed = true },
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFFB65D70),
+                                containerColor = Color(0xFF8F5CFF),
                                 contentColor = Color.White
                             )
                         ) { Text("أؤكد أنني بلغت السن القانوني وأتابع") }
@@ -231,7 +232,7 @@ internal fun AdultSourceScoutPanel(
                     } else {
                         Text(
                             "ابحث في دليل المصادر المرجعي ومصادر السينما الناضجة. تعرض CINEMORA بيانات وصفية وروابط المصدر فقط، ولا تتجاوز تسجيل الدخول أو الاشتراكات أو قيود العمر والمنطقة.",
-                            color = Color(0xFFD8C5CA),
+                            color = Color(0xFFBBAFD0),
                             fontSize = 10.sp,
                             lineHeight = 15.sp
                         )
@@ -243,18 +244,18 @@ internal fun AdultSourceScoutPanel(
                             label = { Text("عنوان الفيلم أو كلمات البحث") },
                             placeholder = { Text("اكتب عنواناً أو كلمات مفتاحية") }
                         )
-                        Text(catalogueStatus, color = Color(0xFFC9B5BB), fontSize = 9.sp, lineHeight = 14.sp)
+                        Text(catalogueStatus, color = Color(0xFFA99FBD), fontSize = 9.sp, lineHeight = 14.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = {
                                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://adultwebcensus.com/"))) }
-                            }) { Text("Adult Web Census • المصدر", color = Color(0xFFE0A0A8), fontSize = 9.sp) }
+                            }) { Text("Adult Web Census • المصدر", color = Color(0xFFB78CFF), fontSize = 9.sp) }
                             TextButton(onClick = {
                                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://netapi.com/list-of-adult-websites/"))) }
-                            }) { Text("NetAPI • CC BY 4.0", color = Color(0xFFE0A0A8), fontSize = 9.sp) }
+                            }) { Text("NetAPI • CC BY 4.0", color = Color(0xFFB78CFF), fontSize = 9.sp) }
                         }
                         Text(
                             "مصادر موصوفة: ${sourceCatalogue.count { it.category != "mature" && it.category != "candidate" }} • سينما ناضجة: ${sourceCatalogue.count { it.category == "mature" }} • نطاقات مرشحة: ${sourceCatalogue.count { it.category == "candidate" }}",
-                            color = Color(0xFFC9B5BB), fontSize = 9.sp, lineHeight = 14.sp
+                            color = Color(0xFFA99FBD), fontSize = 9.sp, lineHeight = 14.sp
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -265,7 +266,7 @@ internal fun AdultSourceScoutPanel(
                             FilterChip(selected = sourceMode == "mature", onClick = { sourceMode = "mature" }, label = { Text("ناضج غير صريح") })
                         }
                         Text("فلتر سنة الإنتاج • نطاق قابل للتخصيص من 1888 إلى 2100",
-                            color = Color(0xFFE0A0A8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            color = Color(0xFFB78CFF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(
                                 value = yearFrom,
@@ -323,6 +324,7 @@ internal fun AdultSourceScoutPanel(
                                             }
                                             searchAdultSourcePages(searchText.trim(), from, to, selectedCatalogue)
                                         }
+                                        visibleResultCount = 8
                                         onEvidenceChange(
                                             results.take(50).joinToString("\n") { hit ->
                                                 listOf(
@@ -352,39 +354,39 @@ internal fun AdultSourceScoutPanel(
                             enabled = !searching && searchText.trim().length >= 2,
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFFB65D70),
+                                containerColor = Color(0xFF8F5CFF),
                                 contentColor = Color.White
                             )
                         ) { Text(if (searching) "جارٍ البحث…" else "ابحث في مصادر الفيديو") }
 
                         status?.let {
-                            Text(it, color = Color(0xFFE0A0A8), fontSize = 10.sp, lineHeight = 15.sp)
+                            Text(it, color = Color(0xFFB78CFF), fontSize = 10.sp, lineHeight = 15.sp)
                         }
 
                         if (results.isNotEmpty()) {
-                            results.forEach { hit ->
+                            results.take(visibleResultCount).forEach { hit ->
                                 Card(
                                     modifier = Modifier.fillMaxWidth(),
-                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF2A1C22))
+                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF241833))
                                 ) {
                                     Column(
                                         modifier = Modifier.fillMaxWidth().padding(10.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Text(hit.source.name, color = Color(0xFFE0A0A8), fontSize = 10.sp,
+                                        Text(hit.source.name, color = Color(0xFFB78CFF), fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold)
-                                        Text(hit.title, color = Color(0xFFF4E9EC), fontSize = 12.sp,
+                                        Text(hit.title, color = Color(0xFFF4F0FF), fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold)
                                         Text(
                                             hit.productionYear?.let { "سنة الإنتاج: $it" } ?: "سنة الإنتاج: غير مؤكدة — يلزم التحقق",
-                                            color = Color(0xFFC9B5BB), fontSize = 9.sp
+                                            color = Color(0xFFA99FBD), fontSize = 9.sp
                                         )
                                         Text(
                                             hit.durationSeconds?.let { "مدة الفيديو: ${formatVideoDuration(it)}" }
                                                 ?: "مدة الفيديو: غير متاحة في نتيجة الفهرسة",
-                                            color = Color(0xFFC9B5BB), fontSize = 9.sp
+                                            color = Color(0xFFA99FBD), fontSize = 9.sp
                                         )
-                                        Text(hit.source.access, color = Color(0xFFC9B5BB), fontSize = 9.sp)
+                                        Text(hit.source.access, color = Color(0xFFA99FBD), fontSize = 9.sp)
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -403,14 +405,22 @@ internal fun AdultSourceScoutPanel(
                             }
                         }
 
+                        if (visibleResultCount < results.size) {
+                            OutlinedButton(
+                                onClick = {
+                                    visibleResultCount = (visibleResultCount + 8).coerceAtMost(results.size)
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("عرض 8 نتائج إضافية • " + (results.size - visibleResultCount) + " متبقية") }
+                        }
                         Text(
                             "المصادر ضمن الدليل: ${sourceCatalogue.size}. وجود الموقع في السجل لا يثبت توفر مقطع أو نجاح تشغيله؛ حالة البث منفصلة عن فهرسة النطاق.",
-                            color = Color(0xFFC9B5BB),
+                            color = Color(0xFFA99FBD),
                             fontSize = 9.sp,
                             lineHeight = 14.sp
                         )
                         TextButton(onClick = { adultConfirmed = false; results = emptyList(); status = null }) {
-                            Text("إغلاق وضع 18+ وإخفاء النتائج", color = Color(0xFFE0A0A8))
+                            Text("إغلاق وضع 18+ وإخفاء النتائج", color = Color(0xFFB78CFF))
                         }
                     }
                 }
