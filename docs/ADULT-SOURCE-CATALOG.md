@@ -45,3 +45,8 @@ CINEMORA also has three locally curated routing entries: **TXXX** (`txxx.com`) i
 ## Permissions
 
 The source catalogue requires only the app's existing `INTERNET` permission. It does not need contacts, location, microphone, camera, media-library or phone-state permissions.
+
+
+## Curated tube-video destinations
+
+The locally curated catalogue also includes these adult video platforms: **XNXX** (`xnxx.com`), **XVideos** (`xvideos.com`), **xHamster** (`xhamster.com`), **SpankBang** (`spankbang.com`), **Eporner** (`eporner.com`), **YouPorn** (`youporn.com`), **RedTube** (`redtube.com`) and **TNAFlix** (`tnaflix.com`). These entries were already present in `AdultSourceScout.kt`; this section makes their curated status explicit in the source catalogue documentation. Their inclusion is not a live availability, title-match, licensing or playback check. Search results remain subject to provider, network, regional, age and account restrictions.
