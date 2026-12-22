@@ -5156,6 +5156,7 @@ private fun CinemoraHomeScreen(
                     fontSize = 9.sp, letterSpacing = 1.1.sp, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth())
             }
+            }
             NavigationBar(
                 modifier = Modifier.fillMaxWidth(),
                 containerColor = Color(0xFF0D0917),
