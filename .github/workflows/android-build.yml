@@ -114,13 +114,16 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -camera-back none"
           disable-animations: false
+          working-directory: ${{ github.workspace }}
           script: |
             set -eu
             pkg="com.cinemora.app.standalone090"
-            apk="${{ github.workspace }}/app/build/outputs/apk/debug/CINEMORA_0.9.7_Neon_Purple_Android.apk"
+            apk="app/build/outputs/apk/debug/CINEMORA_0.9.7_Neon_Purple_Android.apk"
             echo "SMOKE_STAGE=wait_for_device"
             adb start-server >/dev/null 2>&1 || true
             adb wait-for-device
+            echo "SMOKE_WORKDIR=$(pwd)"
+            ls -lh "$apk"
             test -s "$apk"
             echo "SMOKE_STAGE=wait_for_package_manager"
             pm_ready=0
