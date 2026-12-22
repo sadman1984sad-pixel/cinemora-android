@@ -21,6 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -69,12 +70,13 @@ import javax.crypto.spec.GCMParameterSpec
 import java.util.Locale
 import java.util.UUID
 
-private val Ink = Color(0xFF070B12)
-private val Panel = Color(0xFF111A26)
-private val Gold = Color(0xFFC6A66F)
-private val Ivory = Color(0xFFEEF2F7)
-private val Muted = Color(0xFF9AA8B8)
-private val Border = Color(0xFF293647)
+// CINEMORA Neon identity: near-black surfaces with restrained electric-violet accents.
+private val Ink = Color(0xFF080610)
+private val Panel = Color(0xFF151021)
+private val Gold = Color(0xFFB78CFF)
+private val Ivory = Color(0xFFF4F0FF)
+private val Muted = Color(0xFFA99FBD)
+private val Border = Color(0xFF38264F)
 
 // Preferences may outlive several app versions. Read them defensively so a
 // legacy value with a different type cannot crash the launcher during composition.
@@ -3335,17 +3337,19 @@ fun CinemoraRoot() {
     }
 
     val playCatalogEntry: (CatalogEntry) -> Unit = { entry ->
-        if (entry.contentType == "قناة") {
-            val sameSource = channelCatalog.filter {
-                it.contentType == "قناة" && it.source == entry.source && it.streamUrls.isNotEmpty()
-            }
-            selectedChannelQueue = sameSource
-            selectedChannelIndex = sameSource.indexOfFirst { catalogKey(it) == catalogKey(entry) }
-                .coerceAtLeast(0)
+        val queuePool = if (entry.contentType == "قناة") {
+            channelCatalog
         } else {
-            selectedChannelQueue = emptyList()
-            selectedChannelIndex = 0
+            catalog + m3uCatalog + adultCatalog
         }
+        val sameSource = queuePool.filter {
+            it.contentType == entry.contentType &&
+                it.source == entry.source &&
+                it.streamUrls.isNotEmpty()
+        }.distinctBy(::catalogKey)
+        selectedChannelQueue = sameSource
+        selectedChannelIndex = sameSource.indexOfFirst { catalogKey(it) == catalogKey(entry) }
+            .coerceAtLeast(0)
         scope.launch {
             resolvingCatalogItem = true
             selectedCatalogKey = catalogKey(entry)
@@ -3393,10 +3397,25 @@ fun CinemoraRoot() {
             title = selectedTitle,
             sourceDiagnostic = selectedDiagnostic,
             requestHeaders = selectedRequestHeaders,
-            channelPosition = selectedChannelIndex.takeIf { selectedChannelQueue.isNotEmpty() },
-            channelCount = selectedChannelQueue.size,
+            channelPosition = selectedChannelIndex.takeIf {
+                selectedChannelQueue.isNotEmpty() && selectedChannelQueue.firstOrNull()?.contentType == "قناة"
+            },
+            channelCount = selectedChannelQueue.size.takeIf {
+                selectedChannelQueue.firstOrNull()?.contentType == "قناة"
+            } ?: 0,
             channelTitles = selectedChannelQueue.map { it.title },
+            queuePosition = selectedChannelIndex.takeIf {
+                selectedChannelQueue.size > 1 && selectedChannelQueue.firstOrNull()?.contentType != "قناة"
+            },
+            queueTitles = selectedChannelQueue.map { it.title },
+            queueContentType = when (selectedChannelQueue.firstOrNull()?.contentType) {
+                "مسلسل", "حلقة" -> "حلقات المصدر"
+                else -> "عناصر المصدر"
+            },
             selectedChannelIndex = selectedChannelIndex,
+            onQueueSelect = { index ->
+                selectedChannelQueue.getOrNull(index)?.let(playCatalogEntry)
+            },
             onSelectChannel = { index ->
                 selectedChannelQueue.getOrNull(index)?.let(playCatalogEntry)
             },
@@ -3602,6 +3621,7 @@ private fun SmartFilmDiscoveryScreen(
     var yearFrom by rememberSaveable { mutableStateOf("1888") }
     var yearTo by rememberSaveable { mutableStateOf("2026") }
     var deepResults by remember { mutableStateOf(emptyList<DeepScoutResult>()) }
+    var visibleDeepResults by remember { mutableIntStateOf(12) }
     var deepLoading by remember { mutableStateOf(false) }
     var deepMessage by remember { mutableStateOf<String?>(null) }
     var adultSourceEvidence by remember { mutableStateOf("") }
@@ -3699,7 +3719,10 @@ private fun SmartFilmDiscoveryScreen(
                 val freshResults = searchReport.first
                 val counts = searchReport.second
                 val sourceSummary = "الأرشيف ${counts[0]} • Commons ${counts[1]} • PeerTube ${counts[2]} • Wikidata ${counts[3]} • المنصات الرسمية ${counts[4]}"
-                if (freshResults.isNotEmpty()) deepResults = freshResults
+                if (freshResults.isNotEmpty()) {
+                    deepResults = freshResults
+                    visibleDeepResults = 12
+                }
                 val playableCount = freshResults.count { it.playableEntry != null }
                 deepMessage = if (freshResults.isEmpty()) {
                     if (deepResults.isNotEmpty()) {
@@ -3741,7 +3764,7 @@ private fun SmartFilmDiscoveryScreen(
                         Text("صيّاد الأفلام والباحث الذكي", color = Ivory, fontSize = 19.sp,
                             fontWeight = FontWeight.ExtraBold)
                     }
-                    Surface(color = Color(0xFF302719), shape = RoundedCornerShape(50.dp)) {
+                    Surface(color = Color(0xFF2A1A3D), shape = RoundedCornerShape(50.dp)) {
                         Text("MULTI-INDEX", color = Gold, fontSize = 9.sp,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
                     }
@@ -3766,6 +3789,36 @@ private fun SmartFilmDiscoveryScreen(
                     ),
                     shape = RoundedCornerShape(13.dp)
                 )
+                val suggestedFilms = listOf(
+                    "The Amorous Milkman (1975)",
+                    "Tales of Erotica (1996)",
+                    "Erotique (1994)",
+                    "Everything You Always Wanted to Know About Sex (1972)",
+                    "E adesso sesso (2001)",
+                    "Strangers (1992)",
+                    "Viva Erotica (1996)",
+                    "Erotic Tales",
+                    "Red Shoe Diaries (1992)",
+                    "Click (1997)",
+                    "The Hunger (1997)"
+                )
+                Text("عناوين مقترحة للبحث", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    suggestedFilms.forEach { suggestedTitle ->
+                        FilterChip(
+                            selected = appliedQuery.equals(suggestedTitle, ignoreCase = true),
+                            onClick = {
+                                query = suggestedTitle
+                                appliedQuery = suggestedTitle
+                                launchDeepSearch(suggestedTitle)
+                            },
+                            label = { Text(suggestedTitle, maxLines = 1) }
+                        )
+                    }
+                }
                 Text("نطاق سنوات الإنتاج • من 1888 إلى 2100", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -3906,12 +3959,12 @@ private fun SmartFilmDiscoveryScreen(
         )
 
         if (deepMessage != null) {
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF211E19))) {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF2A1A3D))) {
                 Text(deepMessage.orEmpty(), modifier = Modifier.padding(12.dp), color = Gold,
                     fontSize = 10.sp, lineHeight = 16.sp)
             }
         }
-        deepResults.forEach { result ->
+        deepResults.take(visibleDeepResults).forEach { result ->
             Card(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(15.dp),
@@ -3949,6 +4002,14 @@ private fun SmartFilmDiscoveryScreen(
                     }
                 }
             }
+        }
+
+        if (visibleDeepResults < deepResults.size) {
+            OutlinedButton(
+                onClick = { visibleDeepResults = (visibleDeepResults + 12).coerceAtMost(deepResults.size) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
+            ) { Text("عرض 12 نتيجة إضافية • " + (deepResults.size - visibleDeepResults) + " متبقية") }
         }
 
         if (inAppPageUrl != null) {
@@ -4027,7 +4088,7 @@ private fun SmartFilmDiscoveryScreen(
                             Box(
                                 Modifier.size(width = 76.dp, height = 100.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Brush.linearGradient(listOf(Color(0xFF6A4A22), Ink))),
+                                    .background(Brush.linearGradient(listOf(Color(0xFF8F5CFF), Ink))),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text("CINEMORA", color = Gold, fontSize = 9.sp, fontWeight = FontWeight.Bold)
@@ -4826,11 +4887,12 @@ private fun CinemoraHomeScreen(
     var moreMenuExpanded by remember { mutableStateOf(false) }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Column(Modifier.fillMaxSize().background(Ink)) {
-            Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth()
                     .padding(horizontal = 18.dp).padding(top = 18.dp, bottom = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+            item {
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -4877,8 +4939,10 @@ private fun CinemoraHomeScreen(
                     )
                 }
             }
+            }
 
             if (showDirectTester) {
+                item {
                 Card(
                     Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -4913,8 +4977,10 @@ private fun CinemoraHomeScreen(
                         ) { Text("فتح المشغّل", fontWeight = FontWeight.Bold) }
                     }
                 }
+                }
             }
 
+            item {
             val heroEntry = catalogItems.firstOrNull {
                 !it.logoUrl.isNullOrBlank() &&
                     !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
@@ -4935,7 +5001,7 @@ private fun CinemoraHomeScreen(
                     Box(
                         Modifier.fillMaxSize().background(
                             Brush.linearGradient(
-                                listOf(Color(0xFF26374B), Color(0xFF111B2A), Color(0xFF090F19))
+                                listOf(Color(0xFF28183D), Color(0xFF151021), Color(0xFF080610))
                             )
                         )
                     )
@@ -4943,7 +5009,7 @@ private fun CinemoraHomeScreen(
                 Box(
                     Modifier.fillMaxSize().background(
                         Brush.horizontalGradient(
-                            listOf(Color(0xEE070B12), Color(0xA8070B12), Color(0x55070B12))
+                            listOf(Color(0xEE080610), Color(0xA8080610), Color(0x55080610))
                         )
                     )
                 )
@@ -4961,9 +5027,9 @@ private fun CinemoraHomeScreen(
                         )
                         Spacer(Modifier.weight(1f))
                         Surface(
-                            color = Color(0x99111A26),
+                            color = Color(0x99151021),
                             shape = RoundedCornerShape(8.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x557F91A8))
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x5538264F))
                         ) {
                             Text(
                                 "اختيار من مكتبتك",
@@ -4986,7 +5052,7 @@ private fun CinemoraHomeScreen(
                             listOfNotNull(heroEntry?.year, heroEntry?.category)
                                 .joinToString("  •  ")
                                 .ifBlank { "أفلام ومسلسلات ومكتبتك الخاصة" },
-                            color = Color(0xFFD0D9E4),
+                            color = Color(0xFFD8CCEB),
                             fontSize = 10.sp,
                             maxLines = 1
                         )
@@ -5003,7 +5069,7 @@ private fun CinemoraHomeScreen(
                                 contentPadding = PaddingValues(horizontal = 15.dp, vertical = 5.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = Gold,
-                                    contentColor = Color(0xFF101722)
+                                    contentColor = Color(0xFF080610)
                                 )
                             ) {
                                 Text(
@@ -5022,7 +5088,9 @@ private fun CinemoraHomeScreen(
                     }
                 }
             }
+            }
 
+            item {
             CatalogSection(
                 selectedShelf = selectedShelf,
                 onShelfSelected = { selectedShelf = it },
@@ -5081,14 +5149,17 @@ private fun CinemoraHomeScreen(
                 exportMessage = exportMessage,
                 onPlay = onPlayCatalog
             )
+            }
 
-            Text("CINEMORA  •  MADE FOR THE BIG MOMENTS", color = Color(0xFF77746E),
-                fontSize = 9.sp, letterSpacing = 1.1.sp, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth())
+            item {
+                Text("CINEMORA  •  MADE FOR THE BIG MOMENTS", color = Muted,
+                    fontSize = 9.sp, letterSpacing = 1.1.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth())
+            }
             }
             NavigationBar(
                 modifier = Modifier.fillMaxWidth(),
-                containerColor = Color(0xFF0A111C),
+                containerColor = Color(0xFF0D0917),
                 contentColor = Gold,
                 tonalElevation = 0.dp
             ) {
@@ -5108,7 +5179,7 @@ private fun CinemoraHomeScreen(
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Gold,
                             selectedTextColor = Gold,
-                            indicatorColor = Color(0xFF263548),
+                            indicatorColor = Color(0xFF392451),
                             unselectedIconColor = Muted,
                             unselectedTextColor = Muted
                         )
@@ -5147,7 +5218,7 @@ private fun CinemoraHomeScreen(
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = Gold,
                         selectedTextColor = Gold,
-                        indicatorColor = Color(0xFF332A1D),
+                        indicatorColor = Color(0xFF392451),
                         unselectedIconColor = Muted,
                         unselectedTextColor = Muted
                     )
@@ -5606,19 +5677,24 @@ private fun CatalogSection(
         }
     }
 
-    val shelfItems = when (selectedShelf) {
-        "إدارة M3U" -> if (selectedCustomPlaylistSource == "الكل") m3uItems
-            else m3uItems.filter { it.source == selectedCustomPlaylistSource }
-        "المفضلة" -> favoriteEntries
-        "القائمة الجديدة" -> newItems.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) }
-        "الأفلام" -> items.filter {
-            it.contentType == "فيلم" && !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
+    val shelfItems = remember(
+        selectedShelf, selectedCustomPlaylistSource, selectedChannelSource, privateShelfUnlocked,
+        m3uItems, favoriteEntries, newItems, items, channels, privateItems
+    ) {
+        when (selectedShelf) {
+            "إدارة M3U" -> if (selectedCustomPlaylistSource == "الكل") m3uItems
+                else m3uItems.filter { it.source == selectedCustomPlaylistSource }
+            "المفضلة" -> favoriteEntries
+            "القائمة الجديدة" -> newItems.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) }
+            "الأفلام" -> items.filter {
+                it.contentType == "فيلم" && !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
+            }
+            "المسلسلات" -> items.filter { it.contentType == "مسلسل" }
+            "القنوات" -> if (selectedChannelSource == "الكل") channels
+                else channels.filter { it.source == selectedChannelSource }
+            "القسم الخاص" -> if (privateShelfUnlocked) privateItems else emptyList()
+            else -> items.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) }
         }
-        "المسلسلات" -> items.filter { it.contentType == "مسلسل" }
-        "القنوات" -> if (selectedChannelSource == "الكل") channels
-            else channels.filter { it.source == selectedChannelSource }
-        "القسم الخاص" -> if (privateShelfUnlocked) privateItems else emptyList()
-        else -> items.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) }
     }
     // Public film taxonomy: deliberately excludes Vintage, age-restricted and private Sapphic shelves.
     // Legacy adult and discontinued Vintage entries are excluded from the public catalog.
@@ -5653,14 +5729,16 @@ private fun CatalogSection(
         "أنيميشن وأنمي",
         "وثائقيات وسلاسل"
     )
-    val availableRawCategories = shelfItems.map { it.category }.filter { category ->
-        category.isNotBlank() && category != "متنوع" &&
-            category != LEGACY_REMOVED_MATURE_CATEGORY &&
-            !category.contains("18+") &&
-            !category.contains("lesbian", ignoreCase = true) &&
-            !category.contains("sapphic", ignoreCase = true) &&
-            !category.contains("wlw", ignoreCase = true)
-    }.distinct().sorted()
+    val availableRawCategories = remember(shelfItems) {
+        shelfItems.map { it.category }.filter { category ->
+            category.isNotBlank() && category != "متنوع" &&
+                category != LEGACY_REMOVED_MATURE_CATEGORY &&
+                !category.contains("18+") &&
+                !category.contains("lesbian", ignoreCase = true) &&
+                !category.contains("sapphic", ignoreCase = true) &&
+                !category.contains("wlw", ignoreCase = true)
+        }.distinct().sorted()
+    }
     val categories = remember(shelfItems, selectedShelf) {
         when (selectedShelf) {
             "القسم الخاص" -> shelfItems.map { it.category }
@@ -5672,16 +5750,22 @@ private fun CatalogSection(
             else -> (cinematicSections + seriesSections + availableRawCategories).distinct()
         }
     }
-    val statusSnapshot = playbackStatuses.toMap()
-    val statusCounts = Triple(
-        shelfItems.count { statusSnapshot[catalogKey(it)] == "working" },
-        shelfItems.count { statusSnapshot[catalogKey(it)] == "broken" },
-        shelfItems.count {
-            statusSnapshot[catalogKey(it)] != "working" &&
-                statusSnapshot[catalogKey(it)] != "broken"
-        }
-    )
-    val filtered = shelfItems.filter { item ->
+    val statusSnapshot = remember(playbackStatuses.toMap()) { playbackStatuses.toMap() }
+    val statusCounts = remember(shelfItems, statusSnapshot) {
+        Triple(
+            shelfItems.count { statusSnapshot[catalogKey(it)] == "working" },
+            shelfItems.count { statusSnapshot[catalogKey(it)] == "broken" },
+            shelfItems.count {
+                statusSnapshot[catalogKey(it)] != "working" &&
+                    statusSnapshot[catalogKey(it)] != "broken"
+            }
+        )
+    }
+    val normalizedFilterQuery = query.trim()
+    val filtered = remember(
+        shelfItems, selectedShelf, typeFilter, categoryFilter, countryFilter,
+        yearFilter, statusFilter, normalizedFilterQuery, statusSnapshot
+    ) { shelfItems.filter { item ->
         val typeOk = typeFilter == "الكل" ||
             (typeFilter == "أفلام" && item.contentType == "فيلم") ||
             (typeFilter == "مسلسلات" && item.contentType == "مسلسل") ||
@@ -5702,13 +5786,13 @@ private fun CatalogSection(
             (statusFilter == "يعمل" && status == "working") ||
             (statusFilter == "لا يعمل" && status == "broken") ||
             (statusFilter == "لم يُختبر" && status != "working" && status != "broken")
-        val q = query.trim()
+        val q = normalizedFilterQuery
         val queryOk = q.isBlank() || item.title.contains(q, true) ||
             item.category.contains(q, true) || item.year.orEmpty().contains(q, true) ||
             item.language.orEmpty().contains(q, true) ||
             item.country.orEmpty().contains(q, true)
         typeOk && categoryOk && countryOk && yearOk && statusOk && queryOk
-    }
+    } }
     val pages = ((filtered.size + pageSize - 1) / pageSize).coerceAtLeast(1)
     val currentPage = page.coerceIn(0, pages - 1)
     val pageItems = filtered.drop(currentPage * pageSize).take(pageSize)
@@ -5764,7 +5848,7 @@ private fun CatalogSection(
                         Text("قفل الخاص", color = Muted, fontSize = 10.sp)
                     }
                 }
-                Surface(color = Color(0xFF1A2737), shape = RoundedCornerShape(50.dp)) {
+                Surface(color = Color(0xFF241833), shape = RoundedCornerShape(50.dp)) {
                     Text("CINEMORA", color = Gold, fontSize = 9.sp,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
                 }
@@ -6575,7 +6659,7 @@ private fun CatalogSection(
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Panel, contentColor = Gold,
-                        disabledContainerColor = Color(0xFF202127), disabledContentColor = Muted
+                        disabledContainerColor = Color(0xFF151021), disabledContentColor = Muted
                     )
                 ) { Text("السابق") }
                 Button(
@@ -6584,7 +6668,7 @@ private fun CatalogSection(
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Panel, contentColor = Gold,
-                        disabledContainerColor = Color(0xFF202127), disabledContentColor = Muted
+                        disabledContainerColor = Color(0xFF151021), disabledContentColor = Muted
                     )
                 ) { Text("التالي") }
             }
@@ -6785,7 +6869,7 @@ private fun StatusPill(status: String?) {
 
 @Composable
 private fun FormatPill(label: String) {
-    Surface(color = Color(0xFF1A2737), shape = RoundedCornerShape(12.dp)) {
+    Surface(color = Color(0xFF241833), shape = RoundedCornerShape(12.dp)) {
         Text(label, color = Gold, textAlign = TextAlign.Center, fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
     }
@@ -6865,7 +6949,7 @@ private fun SavedStalkerPortalsPanel(
     Card(
         Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF202127))
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF151021))
     ) {
         Column(
             Modifier.fillMaxWidth().padding(12.dp),
@@ -6914,7 +6998,7 @@ private fun SavedStalkerPortalsPanel(
                     if (expanded) {
                         Column(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF111A26)).padding(10.dp),
+                                .background(Color(0xFF151021)).padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Text("نوع المصدر: MAG / Stalker", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -6971,7 +7055,7 @@ private fun SavedLocalM3uFilesPanel(
     Card(
         Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF202127))
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF151021))
     ) {
         Column(
             Modifier.fillMaxWidth().padding(12.dp),
@@ -7045,7 +7129,7 @@ private fun SavedLocalFilesPanel(
             Card(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(13.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF202127))
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF151021))
             ) {
                 Row(
                     Modifier.fillMaxWidth().padding(12.dp),
@@ -7113,7 +7197,7 @@ private fun SavedPlaylistsPanel(
             Card(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF202127))
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF151021))
             ) {
                 Column(
                     Modifier.fillMaxWidth().padding(12.dp),
@@ -7149,7 +7233,7 @@ private fun SavedPlaylistsPanel(
                     if (expanded) {
                         Column(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF111A26)).padding(10.dp),
+                                .background(Color(0xFF151021)).padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Text("نوع الاشتراك: $sourceType", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
