@@ -46,7 +46,7 @@ while [ "$attempt" -le 60 ]; do
     first_ready=1
     break
   fi
-  crash="$(adb logcat -d -t 3000 -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION.*com\\.cinemora|Process:[ ]com\\.cinemora' || true)"
+  crash="$(adb logcat -d -t 3000 -s AndroidRuntime:E | grep -F "$pkg" || true)"
   if [ -n "$crash" ]; then
     echo "$crash"
     adb logcat -d -t 8000 || true
@@ -63,7 +63,7 @@ if [ "$first_ready" -ne 1 ]; then
 fi
 sleep 5
 adb shell dumpsys activity activities | grep -F "$pkg" >/dev/null
-if adb logcat -d -t 8000 -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION.*com\\.cinemora|Process:[ ]com\\.cinemora'; then
+if adb logcat -d -t 8000 -s AndroidRuntime:E | grep -F "$pkg"; then
   adb logcat -d -t 8000 || true
   exit 1
 fi
@@ -99,7 +99,7 @@ while [ "$attempt" -le 60 ]; do
     cold_ready=1
     break
   fi
-  crash="$(adb logcat -d -t 3000 -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION.*com\\.cinemora|Process:[ ]com\\.cinemora' || true)"
+  crash="$(adb logcat -d -t 3000 -s AndroidRuntime:E | grep -F "$pkg" || true)"
   if [ -n "$crash" ]; then
     echo "$crash"
     adb logcat -d -t 8000 || true
@@ -116,7 +116,7 @@ if [ "$cold_ready" -ne 1 ]; then
 fi
 sleep 5
 adb shell dumpsys activity activities | grep -F "$pkg" >/dev/null
-if adb logcat -d -t 8000 -s AndroidRuntime:E | grep -E 'FATAL EXCEPTION.*com\\.cinemora|Process:[ ]com\\.cinemora'; then
+if adb logcat -d -t 8000 -s AndroidRuntime:E | grep -F "$pkg"; then
   adb logcat -d -t 8000 || true
   exit 1
 fi
