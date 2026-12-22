@@ -132,37 +132,27 @@ If there is not yet enough information to search use [[CINEMORA_SEARCH:]].
 Keep the normal Arabic response useful and conversational. Do not output any other machine-readable markers.
 """.trimIndent()
 
-    val contents = JSONArray()
-    history.takeLast(16).forEach { message ->
-        val role = if (message.role == "assistant") "model" else "user"
-        contents.put(
-            JSONObject()
-                .put("role", role)
-                .put("parts", JSONArray().put(JSONObject().put("text", message.text.take(2400))))
-        )
-    }
-    if (searchEvidence.isNotBlank()) {
-        contents.put(
-            JSONObject()
-                .put("role", "user")
-                .put(
-                    "parts",
-                    JSONArray().put(
-                        JSONObject().put(
-                            "text",
-                            "نتائج البحث الحالية من فهارس عامة (قد تكون غير دقيقة، وليست إثباتاً للتشغيل). حلّلها وقارنها بقرائن المحادثة، واذكر أقرب الاحتمالات وما ينقص للتحقق:\n" +
-                                searchEvidence.take(9000)
-                        )
-                    )
-                )
-        )
-    }
+    val conversation = buildString {
+        history.takeLast(16).forEach { message ->
+            append(if (message.role == "assistant") "المحقق الذكي: " else "المستخدم: ")
+            append(message.text.take(2400))
+            append("\n\n")
+        }
+        if (searchEvidence.isNotBlank()) {
+            append("نتائج البحث الحالية من فهارس عامة (قد تكون غير دقيقة وليست إثباتاً للتشغيل). حلّلها وقارنها بقرائن الحوار، واذكر أقرب الاحتمالات وما ينقص للتحقق:\n")
+            append(searchEvidence.take(9000))
+        }
+    }.take(24_000)
 
+    // Stateless Interactions requests keep the conversation context on-device
+    // while explicitly opting out of server-side interaction storage.
     val body = JSONObject()
-        .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
-        .put("contents", contents)
-        .put("generationConfig", JSONObject().put("temperature", 0.55).put("maxOutputTokens", 650))
-    val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$AI_MODEL:generateContent"
+        .put("model", AI_MODEL)
+        .put("store", false)
+        .put("system_instruction", systemPrompt)
+        .put("input", conversation)
+        .put("generation_config", JSONObject().put("temperature", 0.55).put("max_output_tokens", 650))
+    val endpoint = "https://generativelanguage.googleapis.com/v1beta/interactions"
     val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
         connectTimeout = 12000
@@ -190,13 +180,17 @@ Keep the normal Arabic response useful and conversational. Do not output any oth
             )
         }
         val root = JSONObject(raw)
-        val candidates = root.optJSONArray("candidates") ?: error("لم تُرجع الخدمة إجابة.")
-        val parts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
-            ?: error("استجابة الذكاء الاصطناعي فارغة.")
-        val answer = buildString {
-            for (index in 0 until parts.length()) {
-                val part = parts.optJSONObject(index) ?: continue
-                append(part.optString("text"))
+        val answerFromRoot = root.optString("output_text").trim()
+        val steps = root.optJSONArray("steps")
+        val answer = if (answerFromRoot.isNotBlank()) answerFromRoot else buildString {
+            for (index in 0 until (steps?.length() ?: 0)) {
+                val step = steps?.optJSONObject(index) ?: continue
+                if (step.optString("type") != "model_output") continue
+                val blocks = step.optJSONArray("content") ?: continue
+                for (blockIndex in 0 until blocks.length()) {
+                    val block = blocks.optJSONObject(blockIndex) ?: continue
+                    if (block.optString("type") == "text") append(block.optString("text"))
+                }
             }
         }.trim()
         if (answer.isBlank()) error("لم يصل رد نصي من خدمة الذكاء الاصطناعي.")
