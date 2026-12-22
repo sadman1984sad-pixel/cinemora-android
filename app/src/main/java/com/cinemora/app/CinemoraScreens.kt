@@ -5276,6 +5276,7 @@ private fun CatalogSection(
     var page by rememberSaveable { mutableIntStateOf(0) }
     var selectedChannelSource by rememberSaveable { mutableStateOf("الكل") }
     var selectedCustomPlaylistSource by rememberSaveable { mutableStateOf("الكل") }
+    var selectedCatalogKeys by rememberSaveable { mutableStateOf(emptySet<String>()) }
     val channelSourceOptions = remember(channels) { channels.map { it.source }.distinct().sorted() }
     val customPlaylistSourceOptions = remember(customPlaylistUrls, m3uItems) {
         (customPlaylistUrls.map(::customPlaylistSourceName) + m3uItems.map { it.source }).distinct()
@@ -5583,6 +5584,7 @@ private fun CatalogSection(
 
     var lastFilterShelf by rememberSaveable { mutableStateOf(selectedShelf) }
     LaunchedEffect(selectedShelf) {
+        selectedCatalogKeys = emptySet()
         // Saveable state is restored when returning from a movie page; do not reset it
         // unless the user actually selected another shelf during this composition.
         if (lastFilterShelf != selectedShelf) {
@@ -5707,6 +5709,7 @@ private fun CatalogSection(
     val pages = ((filtered.size + pageSize - 1) / pageSize).coerceAtLeast(1)
     val currentPage = page.coerceIn(0, pages - 1)
     val pageItems = filtered.drop(currentPage * pageSize).take(pageSize)
+    val selectedCatalogItems = filtered.filter { catalogKey(it) in selectedCatalogKeys }
     LaunchedEffect(items.size, newItems.size, channels.size, privateItems.size, selectedShelf, statusFilter) {
         page = 0
     }
@@ -6508,6 +6511,17 @@ private fun CatalogSection(
             }
             Text("حالة التشغيل مبنية على آخر اختبار لهذا الرابط على جهازك، وقد تتغير لاحقاً.",
                 color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
+            if (filtered.isNotEmpty()) {
+                BulkDeleteActions(
+                    totalCount = filtered.size,
+                    selectedCount = selectedCatalogItems.size,
+                    itemLabel = "عنصر من النتائج الحالية",
+                    onSelectAll = { selectedCatalogKeys = filtered.map(::catalogKey).toSet() },
+                    onClearSelection = { selectedCatalogKeys = emptySet() },
+                    onDeleteSelected = { onDeleteItems(selectedCatalogItems); selectedCatalogKeys = emptySet() },
+                    onDeleteAll = { onDeleteItems(filtered); selectedCatalogKeys = emptySet() }
+                )
+            }
             Text(
                 "النتائج: " + filtered.size + " • الصفحة " + (currentPage + 1) + " من " + pages,
                 color = Muted, fontSize = 11.sp
@@ -6537,6 +6551,12 @@ private fun CatalogSection(
                                 modifier = Modifier.weight(1f),
                                 onPlay = { onPlay(entry) },
                                 onDelete = { onDeleteItem(entry) },
+                                isSelected = catalogKey(entry) in selectedCatalogKeys,
+                                onToggleSelection = {
+                                    val key = catalogKey(entry)
+                                    selectedCatalogKeys = if (key in selectedCatalogKeys) selectedCatalogKeys - key
+                                        else selectedCatalogKeys + key
+                                },
                                 isFavorite = catalogKey(entry) in favoriteKeys,
                                 onToggleFavorite = { onToggleFavorite(entry) }
                             )
@@ -6637,6 +6657,8 @@ private fun CinematicPosterCard(
     modifier: Modifier = Modifier,
     onPlay: () -> Unit,
     onDelete: () -> Unit,
+    isSelected: Boolean,
+    onToggleSelection: () -> Unit,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit
 ) {
@@ -6686,6 +6708,13 @@ private fun CinematicPosterCard(
                 }
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 7.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(checked = isSelected, onCheckedChange = { onToggleSelection() })
+                    Text("تحديد للحذف", color = if (isSelected) Gold else Muted, fontSize = 9.sp)
+                }
                 Text(
                     entry.title,
                     color = Ivory,
