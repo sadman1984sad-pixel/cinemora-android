@@ -21,6 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -3958,7 +3959,7 @@ private fun SmartFilmDiscoveryScreen(
         )
 
         if (deepMessage != null) {
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF211E19))) {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF2A1A3D))) {
                 Text(deepMessage.orEmpty(), modifier = Modifier.padding(12.dp), color = Gold,
                     fontSize = 10.sp, lineHeight = 16.sp)
             }
@@ -4087,7 +4088,7 @@ private fun SmartFilmDiscoveryScreen(
                             Box(
                                 Modifier.size(width = 76.dp, height = 100.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Brush.linearGradient(listOf(Color(0xFF6A4A22), Ink))),
+                                    .background(Brush.linearGradient(listOf(Color(0xFF8F5CFF), Ink))),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text("CINEMORA", color = Gold, fontSize = 9.sp, fontWeight = FontWeight.Bold)
@@ -4886,11 +4887,12 @@ private fun CinemoraHomeScreen(
     var moreMenuExpanded by remember { mutableStateOf(false) }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Column(Modifier.fillMaxSize().background(Ink)) {
-            Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth()
                     .padding(horizontal = 18.dp).padding(top = 18.dp, bottom = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+            item {
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -4937,8 +4939,10 @@ private fun CinemoraHomeScreen(
                     )
                 }
             }
+            }
 
             if (showDirectTester) {
+                item {
                 Card(
                     Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -4973,8 +4977,10 @@ private fun CinemoraHomeScreen(
                         ) { Text("فتح المشغّل", fontWeight = FontWeight.Bold) }
                     }
                 }
+                }
             }
 
+            item {
             val heroEntry = catalogItems.firstOrNull {
                 !it.logoUrl.isNullOrBlank() &&
                     !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
@@ -5021,9 +5027,9 @@ private fun CinemoraHomeScreen(
                         )
                         Spacer(Modifier.weight(1f))
                         Surface(
-                            color = Color(0x99111A26),
+                            color = Color(0x99151021),
                             shape = RoundedCornerShape(8.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x557F91A8))
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x5538264F))
                         ) {
                             Text(
                                 "اختيار من مكتبتك",
@@ -5046,7 +5052,7 @@ private fun CinemoraHomeScreen(
                             listOfNotNull(heroEntry?.year, heroEntry?.category)
                                 .joinToString("  •  ")
                                 .ifBlank { "أفلام ومسلسلات ومكتبتك الخاصة" },
-                            color = Color(0xFFD0D9E4),
+                            color = Color(0xFFD8CCEB),
                             fontSize = 10.sp,
                             maxLines = 1
                         )
@@ -5063,7 +5069,7 @@ private fun CinemoraHomeScreen(
                                 contentPadding = PaddingValues(horizontal = 15.dp, vertical = 5.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = Gold,
-                                    contentColor = Color(0xFF101722)
+                                    contentColor = Color(0xFF080610)
                                 )
                             ) {
                                 Text(
@@ -5082,7 +5088,9 @@ private fun CinemoraHomeScreen(
                     }
                 }
             }
+            }
 
+            item {
             CatalogSection(
                 selectedShelf = selectedShelf,
                 onShelfSelected = { selectedShelf = it },
@@ -5140,11 +5148,13 @@ private fun CinemoraHomeScreen(
                 onExportM3u = onExportM3u,
                 exportMessage = exportMessage,
                 onPlay = onPlayCatalog
-            )
+            }
+            }
 
-            Text("CINEMORA  •  MADE FOR THE BIG MOMENTS", color = Color(0xFF77746E),
-                fontSize = 9.sp, letterSpacing = 1.1.sp, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth())
+            item {
+                Text("CINEMORA  •  MADE FOR THE BIG MOMENTS", color = Muted,
+                    fontSize = 9.sp, letterSpacing = 1.1.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth())
             }
             NavigationBar(
                 modifier = Modifier.fillMaxWidth(),
@@ -5837,7 +5847,7 @@ private fun CatalogSection(
                         Text("قفل الخاص", color = Muted, fontSize = 10.sp)
                     }
                 }
-                Surface(color = Color(0xFF1A2737), shape = RoundedCornerShape(50.dp)) {
+                Surface(color = Color(0xFF241833), shape = RoundedCornerShape(50.dp)) {
                     Text("CINEMORA", color = Gold, fontSize = 9.sp,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
                 }
@@ -6648,7 +6658,7 @@ private fun CatalogSection(
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Panel, contentColor = Gold,
-                        disabledContainerColor = Color(0xFF202127), disabledContentColor = Muted
+                        disabledContainerColor = Color(0xFF151021), disabledContentColor = Muted
                     )
                 ) { Text("السابق") }
                 Button(
@@ -6657,7 +6667,7 @@ private fun CatalogSection(
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Panel, contentColor = Gold,
-                        disabledContainerColor = Color(0xFF202127), disabledContentColor = Muted
+                        disabledContainerColor = Color(0xFF151021), disabledContentColor = Muted
                     )
                 ) { Text("التالي") }
             }
@@ -6858,7 +6868,7 @@ private fun StatusPill(status: String?) {
 
 @Composable
 private fun FormatPill(label: String) {
-    Surface(color = Color(0xFF1A2737), shape = RoundedCornerShape(12.dp)) {
+    Surface(color = Color(0xFF241833), shape = RoundedCornerShape(12.dp)) {
         Text(label, color = Gold, textAlign = TextAlign.Center, fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
     }
@@ -6938,7 +6948,7 @@ private fun SavedStalkerPortalsPanel(
     Card(
         Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF202127))
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF151021))
     ) {
         Column(
             Modifier.fillMaxWidth().padding(12.dp),
@@ -6987,7 +6997,7 @@ private fun SavedStalkerPortalsPanel(
                     if (expanded) {
                         Column(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF111A26)).padding(10.dp),
+                                .background(Color(0xFF151021)).padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Text("نوع المصدر: MAG / Stalker", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -7044,7 +7054,7 @@ private fun SavedLocalM3uFilesPanel(
     Card(
         Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF202127))
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF151021))
     ) {
         Column(
             Modifier.fillMaxWidth().padding(12.dp),
@@ -7118,7 +7128,7 @@ private fun SavedLocalFilesPanel(
             Card(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(13.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF202127))
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF151021))
             ) {
                 Row(
                     Modifier.fillMaxWidth().padding(12.dp),
@@ -7186,7 +7196,7 @@ private fun SavedPlaylistsPanel(
             Card(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF202127))
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF151021))
             ) {
                 Column(
                     Modifier.fillMaxWidth().padding(12.dp),
@@ -7222,7 +7232,7 @@ private fun SavedPlaylistsPanel(
                     if (expanded) {
                         Column(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF111A26)).padding(10.dp),
+                                .background(Color(0xFF151021)).padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Text("نوع الاشتراك: $sourceType", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
