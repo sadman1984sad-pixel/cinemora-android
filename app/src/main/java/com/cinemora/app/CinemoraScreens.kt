@@ -5258,9 +5258,6 @@ private fun CatalogSection(
     onClearNewItems: () -> Unit,
     onDeleteItem: (CatalogEntry) -> Unit,
     onDeleteItems: (List<CatalogEntry>) -> Unit,
-    onRemovePlaylists: (List<String>) -> Unit,
-    onRemoveChannelPlaylists: (List<String>) -> Unit,
-    onRemoveStalkerPortals: (List<String>) -> Unit,
     onExportM3u: (List<CatalogEntry>) -> Unit,
     exportMessage: String?,
     onPlay: (CatalogEntry) -> Unit
