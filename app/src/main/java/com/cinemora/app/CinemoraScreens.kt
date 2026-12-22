@@ -69,12 +69,13 @@ import javax.crypto.spec.GCMParameterSpec
 import java.util.Locale
 import java.util.UUID
 
-private val Ink = Color(0xFF070B12)
-private val Panel = Color(0xFF111A26)
-private val Gold = Color(0xFFC6A66F)
-private val Ivory = Color(0xFFEEF2F7)
-private val Muted = Color(0xFF9AA8B8)
-private val Border = Color(0xFF293647)
+// CINEMORA Neon identity: near-black surfaces with restrained electric-violet accents.
+private val Ink = Color(0xFF080610)
+private val Panel = Color(0xFF151021)
+private val Gold = Color(0xFFB78CFF)
+private val Ivory = Color(0xFFF4F0FF)
+private val Muted = Color(0xFFA99FBD)
+private val Border = Color(0xFF38264F)
 
 // Preferences may outlive several app versions. Read them defensively so a
 // legacy value with a different type cannot crash the launcher during composition.
