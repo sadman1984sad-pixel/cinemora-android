@@ -3264,12 +3264,14 @@ fun CinemoraRoot() {
         }
     }
     val removeChannelPlaylist: (String) -> Unit = { value -> removeChannelPlaylists(listOf(value)) }
-    val removeAdultPlaylist: (String) -> Unit = { value ->
-        val updated = adultPlaylistUrls.filterNot { it == value }
+    val removeAdultPlaylists: (List<String>) -> Unit = { values ->
+        val removed = values.toSet()
+        val updated = adultPlaylistUrls.filterNot { it in removed }
         adultPlaylistUrls = updated
         adultPrefs.writePlaylistUrls("urls", updated)
         loadCatalog()
     }
+    val removeAdultPlaylist: (String) -> Unit = { value -> removeAdultPlaylists(listOf(value)) }
     val setAdultPin: (String) -> Unit = { pin ->
         val hash = digestPin(pin)
         adultPinHash = hash
@@ -3458,6 +3460,7 @@ fun CinemoraRoot() {
             onRemoveStalkerPortals = removeStalkerPortals,
             onRemovePlaylists = removePlaylists,
             onRemoveChannelPlaylists = removeChannelPlaylists,
+            onRemoveAdultPlaylists = removeAdultPlaylists,
             customPlaylistUrls = customPlaylistUrls,
             channelPlaylistUrls = channelPlaylistUrls,
             privatePlaylistUrls = adultPlaylistUrls,
@@ -4780,6 +4783,7 @@ private fun CinemoraHomeScreen(
     onRemoveStalkerPortals: (List<String>) -> Unit,
     onRemovePlaylists: (List<String>) -> Unit,
     onRemoveChannelPlaylists: (List<String>) -> Unit,
+    onRemoveAdultPlaylists: (List<String>) -> Unit,
     privatePinHash: String,
     privateShelfUnlocked: Boolean,
     onPrivateShelfAccessChanged: (Boolean) -> Unit,
@@ -5039,6 +5043,7 @@ private fun CinemoraHomeScreen(
                 onRemoveStalkerPortals = onRemoveStalkerPortals,
                 onRemovePlaylists = onRemovePlaylists,
                 onRemoveChannelPlaylists = onRemoveChannelPlaylists,
+                onRemoveAdultPlaylists = onRemoveAdultPlaylists,
                 privatePinHash = privatePinHash,
                 privateShelfUnlocked = privateShelfUnlocked,
                 onPrivateShelfAccessChanged = onPrivateShelfAccessChanged,
@@ -5065,6 +5070,7 @@ private fun CinemoraHomeScreen(
                 onRemovePlaylists = onRemovePlaylists,
                 onRemoveChannelPlaylists = onRemoveChannelPlaylists,
                 onRemoveStalkerPortals = onRemoveStalkerPortals,
+                onRemoveAdultPlaylists = onRemoveAdultPlaylists,
                 onExportM3u = onExportM3u,
                 exportMessage = exportMessage,
                 onPlay = onPlayCatalog
@@ -5228,6 +5234,7 @@ private fun CatalogSection(
     onRemoveStalkerPortals: (List<String>) -> Unit,
     onRemovePlaylists: (List<String>) -> Unit,
     onRemoveChannelPlaylists: (List<String>) -> Unit,
+    onRemoveAdultPlaylists: (List<String>) -> Unit,
     privatePinHash: String,
     privateShelfUnlocked: Boolean,
     onPrivateShelfAccessChanged: (Boolean) -> Unit,
