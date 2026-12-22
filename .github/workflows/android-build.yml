@@ -118,7 +118,7 @@ jobs:
           exit 1
 
       - name: Launch smoke test on Android emulator
-        timeout-minutes: 25
+        timeout-minutes: 15
         env:
           # Hosted Linux runners may not expose KVM. Explicitly allow the emulator's
           # software CPU fallback instead of failing immediately with "-accel off".
@@ -130,7 +130,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           force-avd-creation: true
-          emulator-boot-timeout: 900
+          emulator-boot-timeout: 360
           emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -camera-back none"
           disable-animations: false
           working-directory: ${{ github.workspace }}
