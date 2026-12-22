@@ -48,8 +48,14 @@ jobs:
         with:
           gradle-version: "9.6.0"
 
+      - name: Run unit tests
+        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
+
       - name: Assemble debug APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Name the unified test APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/CINEMORA_0.9.7_Neon_Purple_Android.apk
 
       - name: Verify ML Kit provider exists in the base APK
         run: |
@@ -65,11 +71,11 @@ jobs:
           print("Verified: ML Kit provider class is packaged in the base APK DEX files")
           PY
 
-      - name: Upload debug APK
+      - name: Upload unified test APK
         uses: actions/upload-artifact@v4
         with:
-          name: cinemora-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: CINEMORA-0.9.7-Neon-Purple-Android-APK
+          path: app/build/outputs/apk/debug/CINEMORA_0.9.7_Neon_Purple_Android.apk
           if-no-files-found: error
 
       - name: Preinstall Android emulator image with retries
