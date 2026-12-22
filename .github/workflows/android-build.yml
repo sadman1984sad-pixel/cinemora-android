@@ -40,10 +40,19 @@ jobs:
         with:
           packages: platform-tools
 
-      - name: Set up stable CI test signing key
+      - name: Set up private CI test signing key
+        id: test-signing
+        env:
+          CINEMORA_CI_DEBUG_KEYSTORE_B64: ${{ secrets.CINEMORA_CI_DEBUG_KEYSTORE_B64 }}
         run: |
-          base64 --decode .github/keys/cinemora-ci-debug.keystore.b64 > app/ci-debug.keystore
+          if [ -z "${CINEMORA_CI_DEBUG_KEYSTORE_B64:-}" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Persistent signing secret is not configured; this run can test installation, but will not publish an APK."
+            exit 0
+          fi
+          printf '%s' "$CINEMORA_CI_DEBUG_KEYSTORE_B64" | base64 --decode > app/ci-debug.keystore
           chmod 600 app/ci-debug.keystore
+          echo "configured=true" >> "$GITHUB_OUTPUT"
 
       - name: Install Android 36 SDK
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
@@ -117,6 +126,7 @@ jobs:
 
       # Publish only after the API 35 install and first/cold-launch checks succeed.
       - name: Upload verified Android 15 APK
+        if: steps.test-signing.outputs.configured == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: CINEMORA-0.9.7-Android15-Verified-APK
