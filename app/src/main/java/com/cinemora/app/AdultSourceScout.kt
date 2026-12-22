@@ -144,7 +144,10 @@ private val adultSourceCatalogue = listOf(
 )
 
 @Composable
-internal fun AdultSourceScoutPanel(query: String) {
+internal fun AdultSourceScoutPanel(
+    query: String,
+    onEvidenceChange: (String) -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var expanded by remember { mutableStateOf(true) }
@@ -320,6 +323,17 @@ internal fun AdultSourceScoutPanel(query: String) {
                                             }
                                             searchAdultSourcePages(searchText.trim(), from, to, selectedCatalogue)
                                         }
+                                        onEvidenceChange(
+                                            results.take(50).joinToString("\n") { hit ->
+                                                listOf(
+                                                    hit.title,
+                                                    hit.productionYear?.toString().orEmpty(),
+                                                    hit.source.name,
+                                                    hit.source.domain.orEmpty(),
+                                                    hit.url
+                                                ).filter { it.isNotBlank() }.joinToString(" • ")
+                                            }
+                                        )
                                         status = if (results.isEmpty()) {
                                             "لم تُعثر على نتائج عامة مفهرسة ضمن سنوات الإنتاج $from–$to. قد يمنع الموقع الفهرسة أو يتطلب الدخول."
                                         } else {
