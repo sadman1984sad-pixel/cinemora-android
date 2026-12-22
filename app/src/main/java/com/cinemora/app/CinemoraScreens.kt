@@ -5339,8 +5339,7 @@ private data class CatalogSectionArgs(
     val onExportM3u: (List<CatalogEntry>) -> Unit,
     val exportMessage: String?,
     val onPlay: (CatalogEntry) -> Unit,
-    val ),
-)
+ )
 
 @Composable
 private fun CatalogSection(args: CatalogSectionArgs) {
