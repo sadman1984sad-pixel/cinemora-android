@@ -12,26 +12,26 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         // Keep a dark branded window visible while the saved catalog restores asynchronously.
-        window.decorView.setBackgroundColor(android.graphics.Color.rgb(7, 11, 18))
-        window.statusBarColor = android.graphics.Color.rgb(9, 10, 14)
+        window.decorView.setBackgroundColor(android.graphics.Color.rgb(8, 6, 16))
+        window.statusBarColor = android.graphics.Color.rgb(10, 7, 18)
         window.navigationBarColor = android.graphics.Color.rgb(9, 10, 14)
 
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    primary = Color(0xFFD8B77A),
+                    primary = Color(0xFFB78CFF),
                     onPrimary = Color(0xFF111116),
-                    secondary = Color(0xFFB69A68),
-                    background = Color(0xFF090A0E),
-                    surface = Color(0xFF101115),
-                    onSurface = Color(0xFFF3F0E9),
-                    primaryContainer = Color(0xFF2B2418),
-                    onPrimaryContainer = Color(0xFFD8B77A),
-                    secondaryContainer = Color(0xFF2B2418),
-                    onSecondaryContainer = Color(0xFFD8B77A),
-                    surfaceVariant = Color(0xFF171920),
-                    onSurfaceVariant = Color(0xFFAAA7A0),
-                    outline = Color(0xFF34343B)
+                    secondary = Color(0xFF8F5CFF),
+                    background = Color(0xFF080610),
+                    surface = Color(0xFF151021),
+                    onSurface = Color(0xFFF4F0FF),
+                    primaryContainer = Color(0xFF28183D),
+                    onPrimaryContainer = Color(0xFFD7BDFF),
+                    secondaryContainer = Color(0xFF241533),
+                    onSecondaryContainer = Color(0xFFC9A7FF),
+                    surfaceVariant = Color(0xFF21182E),
+                    onSurfaceVariant = Color(0xFFB6A9C9),
+                    outline = Color(0xFF49345F)
                 )
             ) {
                 CinemoraRoot()
