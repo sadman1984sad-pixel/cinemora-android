@@ -6812,8 +6812,10 @@ private fun BulkDeleteActions(
 @Composable
 private fun SavedStalkerPortalsPanel(
     portals: List<StalkerPortalSubscription>,
-    onRemove: (String) -> Unit
+    onRemove: (String) -> Unit,
+    onRemoveMany: (List<String>) -> Unit
 ) {
+    var selectedIds by remember { mutableStateOf(emptySet<String>()) }
     if (portals.isEmpty()) return
     Card(
         Modifier.fillMaxWidth(),
@@ -6826,6 +6828,15 @@ private fun SavedStalkerPortalsPanel(
         ) {
             Text("اشتراكات MAG المحفوظة • ${portals.size}", color = Gold,
                 fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            BulkDeleteActions(
+                totalCount = portals.size,
+                selectedCount = selectedIds.size,
+                itemLabel = "اشتراك MAG",
+                onSelectAll = { selectedIds = portals.map { it.id }.toSet() },
+                onClearSelection = { selectedIds = emptySet() },
+                onDeleteSelected = { onRemoveMany(selectedIds.toList()); selectedIds = emptySet() },
+                onDeleteAll = { onRemoveMany(portals.map { it.id }); selectedIds = emptySet() }
+            )
             portals.forEachIndexed { index, portal ->
                 var expanded by remember(portal.id) { mutableStateOf(false) }
                 var revealPassword by remember(portal.id) { mutableStateOf(false) }
@@ -6833,8 +6844,12 @@ private fun SavedStalkerPortalsPanel(
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        Checkbox(checked = portal.id in selectedIds,
+                            onCheckedChange = { checked ->
+                                selectedIds = if (checked) selectedIds + portal.id else selectedIds - portal.id
+                            })
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(portal.name.ifBlank { "اشتراك MAG ${index + 1}" }, color = Ivory,
                                 fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
