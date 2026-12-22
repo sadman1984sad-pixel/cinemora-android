@@ -3603,6 +3603,7 @@ private fun SmartFilmDiscoveryScreen(
     var yearFrom by rememberSaveable { mutableStateOf("1888") }
     var yearTo by rememberSaveable { mutableStateOf("2026") }
     var deepResults by remember { mutableStateOf(emptyList<DeepScoutResult>()) }
+    var visibleDeepResults by remember { mutableIntStateOf(12) }
     var deepLoading by remember { mutableStateOf(false) }
     var deepMessage by remember { mutableStateOf<String?>(null) }
     var adultSourceEvidence by remember { mutableStateOf("") }
@@ -3700,7 +3701,10 @@ private fun SmartFilmDiscoveryScreen(
                 val freshResults = searchReport.first
                 val counts = searchReport.second
                 val sourceSummary = "الأرشيف ${counts[0]} • Commons ${counts[1]} • PeerTube ${counts[2]} • Wikidata ${counts[3]} • المنصات الرسمية ${counts[4]}"
-                if (freshResults.isNotEmpty()) deepResults = freshResults
+                if (freshResults.isNotEmpty()) {
+                    deepResults = freshResults
+                    visibleDeepResults = 12
+                }
                 val playableCount = freshResults.count { it.playableEntry != null }
                 deepMessage = if (freshResults.isEmpty()) {
                     if (deepResults.isNotEmpty()) {
@@ -3742,7 +3746,7 @@ private fun SmartFilmDiscoveryScreen(
                         Text("صيّاد الأفلام والباحث الذكي", color = Ivory, fontSize = 19.sp,
                             fontWeight = FontWeight.ExtraBold)
                     }
-                    Surface(color = Color(0xFF302719), shape = RoundedCornerShape(50.dp)) {
+                    Surface(color = Color(0xFF2A1A3D), shape = RoundedCornerShape(50.dp)) {
                         Text("MULTI-INDEX", color = Gold, fontSize = 9.sp,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
                     }
@@ -3767,6 +3771,36 @@ private fun SmartFilmDiscoveryScreen(
                     ),
                     shape = RoundedCornerShape(13.dp)
                 )
+                val suggestedFilms = listOf(
+                    "The Amorous Milkman (1975)",
+                    "Tales of Erotica (1996)",
+                    "Erotique (1994)",
+                    "Everything You Always Wanted to Know About Sex (1972)",
+                    "E adesso sesso (2001)",
+                    "Strangers (1992)",
+                    "Viva Erotica (1996)",
+                    "Erotic Tales",
+                    "Red Shoe Diaries (1992)",
+                    "Click (1997)",
+                    "The Hunger (1997)"
+                )
+                Text("عناوين مقترحة للبحث", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    suggestedFilms.forEach { suggestedTitle ->
+                        FilterChip(
+                            selected = appliedQuery.equals(suggestedTitle, ignoreCase = true),
+                            onClick = {
+                                query = suggestedTitle
+                                appliedQuery = suggestedTitle
+                                launchDeepSearch(suggestedTitle)
+                            },
+                            label = { Text(suggestedTitle, maxLines = 1) }
+                        )
+                    }
+                }
                 Text("نطاق سنوات الإنتاج • من 1888 إلى 2100", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -3912,7 +3946,7 @@ private fun SmartFilmDiscoveryScreen(
                     fontSize = 10.sp, lineHeight = 16.sp)
             }
         }
-        deepResults.forEach { result ->
+        deepResults.take(visibleDeepResults).forEach { result ->
             Card(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(15.dp),
@@ -3950,6 +3984,14 @@ private fun SmartFilmDiscoveryScreen(
                     }
                 }
             }
+        }
+
+        if (visibleDeepResults < deepResults.size) {
+            OutlinedButton(
+                onClick = { visibleDeepResults = (visibleDeepResults + 12).coerceAtMost(deepResults.size) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
+            ) { Text("عرض 12 نتيجة إضافية • " + (deepResults.size - visibleDeepResults) + " متبقية") }
         }
 
         if (inAppPageUrl != null) {
@@ -4936,7 +4978,7 @@ private fun CinemoraHomeScreen(
                     Box(
                         Modifier.fillMaxSize().background(
                             Brush.linearGradient(
-                                listOf(Color(0xFF26374B), Color(0xFF111B2A), Color(0xFF090F19))
+                                listOf(Color(0xFF28183D), Color(0xFF151021), Color(0xFF080610))
                             )
                         )
                     )
@@ -4944,7 +4986,7 @@ private fun CinemoraHomeScreen(
                 Box(
                     Modifier.fillMaxSize().background(
                         Brush.horizontalGradient(
-                            listOf(Color(0xEE070B12), Color(0xA8070B12), Color(0x55070B12))
+                            listOf(Color(0xEE080610), Color(0xA8080610), Color(0x55080610))
                         )
                     )
                 )
@@ -5089,7 +5131,7 @@ private fun CinemoraHomeScreen(
             }
             NavigationBar(
                 modifier = Modifier.fillMaxWidth(),
-                containerColor = Color(0xFF0A111C),
+                containerColor = Color(0xFF0D0917),
                 contentColor = Gold,
                 tonalElevation = 0.dp
             ) {
@@ -5109,7 +5151,7 @@ private fun CinemoraHomeScreen(
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Gold,
                             selectedTextColor = Gold,
-                            indicatorColor = Color(0xFF263548),
+                            indicatorColor = Color(0xFF392451),
                             unselectedIconColor = Muted,
                             unselectedTextColor = Muted
                         )
@@ -5148,7 +5190,7 @@ private fun CinemoraHomeScreen(
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = Gold,
                         selectedTextColor = Gold,
-                        indicatorColor = Color(0xFF332A1D),
+                        indicatorColor = Color(0xFF392451),
                         unselectedIconColor = Muted,
                         unselectedTextColor = Muted
                     )
@@ -5607,19 +5649,24 @@ private fun CatalogSection(
         }
     }
 
-    val shelfItems = when (selectedShelf) {
-        "إدارة M3U" -> if (selectedCustomPlaylistSource == "الكل") m3uItems
-            else m3uItems.filter { it.source == selectedCustomPlaylistSource }
-        "المفضلة" -> favoriteEntries
-        "القائمة الجديدة" -> newItems.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) }
-        "الأفلام" -> items.filter {
-            it.contentType == "فيلم" && !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
+    val shelfItems = remember(
+        selectedShelf, selectedCustomPlaylistSource, selectedChannelSource, privateShelfUnlocked,
+        m3uItems, favoriteEntries, newItems, items, channels, privateItems
+    ) {
+        when (selectedShelf) {
+            "إدارة M3U" -> if (selectedCustomPlaylistSource == "الكل") m3uItems
+                else m3uItems.filter { it.source == selectedCustomPlaylistSource }
+            "المفضلة" -> favoriteEntries
+            "القائمة الجديدة" -> newItems.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) }
+            "الأفلام" -> items.filter {
+                it.contentType == "فيلم" && !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
+            }
+            "المسلسلات" -> items.filter { it.contentType == "مسلسل" }
+            "القنوات" -> if (selectedChannelSource == "الكل") channels
+                else channels.filter { it.source == selectedChannelSource }
+            "القسم الخاص" -> if (privateShelfUnlocked) privateItems else emptyList()
+            else -> items.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) }
         }
-        "المسلسلات" -> items.filter { it.contentType == "مسلسل" }
-        "القنوات" -> if (selectedChannelSource == "الكل") channels
-            else channels.filter { it.source == selectedChannelSource }
-        "القسم الخاص" -> if (privateShelfUnlocked) privateItems else emptyList()
-        else -> items.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) }
     }
     // Public film taxonomy: deliberately excludes Vintage, age-restricted and private Sapphic shelves.
     // Legacy adult and discontinued Vintage entries are excluded from the public catalog.
@@ -5654,14 +5701,16 @@ private fun CatalogSection(
         "أنيميشن وأنمي",
         "وثائقيات وسلاسل"
     )
-    val availableRawCategories = shelfItems.map { it.category }.filter { category ->
-        category.isNotBlank() && category != "متنوع" &&
-            category != LEGACY_REMOVED_MATURE_CATEGORY &&
-            !category.contains("18+") &&
-            !category.contains("lesbian", ignoreCase = true) &&
-            !category.contains("sapphic", ignoreCase = true) &&
-            !category.contains("wlw", ignoreCase = true)
-    }.distinct().sorted()
+    val availableRawCategories = remember(shelfItems) {
+        shelfItems.map { it.category }.filter { category ->
+            category.isNotBlank() && category != "متنوع" &&
+                category != LEGACY_REMOVED_MATURE_CATEGORY &&
+                !category.contains("18+") &&
+                !category.contains("lesbian", ignoreCase = true) &&
+                !category.contains("sapphic", ignoreCase = true) &&
+                !category.contains("wlw", ignoreCase = true)
+        }.distinct().sorted()
+    }
     val categories = remember(shelfItems, selectedShelf) {
         when (selectedShelf) {
             "القسم الخاص" -> shelfItems.map { it.category }
@@ -5673,16 +5722,22 @@ private fun CatalogSection(
             else -> (cinematicSections + seriesSections + availableRawCategories).distinct()
         }
     }
-    val statusSnapshot = playbackStatuses.toMap()
-    val statusCounts = Triple(
-        shelfItems.count { statusSnapshot[catalogKey(it)] == "working" },
-        shelfItems.count { statusSnapshot[catalogKey(it)] == "broken" },
-        shelfItems.count {
-            statusSnapshot[catalogKey(it)] != "working" &&
-                statusSnapshot[catalogKey(it)] != "broken"
-        }
-    )
-    val filtered = shelfItems.filter { item ->
+    val statusSnapshot = remember(playbackStatuses.toMap()) { playbackStatuses.toMap() }
+    val statusCounts = remember(shelfItems, statusSnapshot) {
+        Triple(
+            shelfItems.count { statusSnapshot[catalogKey(it)] == "working" },
+            shelfItems.count { statusSnapshot[catalogKey(it)] == "broken" },
+            shelfItems.count {
+                statusSnapshot[catalogKey(it)] != "working" &&
+                    statusSnapshot[catalogKey(it)] != "broken"
+            }
+        )
+    }
+    val normalizedFilterQuery = query.trim()
+    val filtered = remember(
+        shelfItems, selectedShelf, typeFilter, categoryFilter, countryFilter,
+        yearFilter, statusFilter, normalizedFilterQuery, statusSnapshot
+    ) { shelfItems.filter { item ->
         val typeOk = typeFilter == "الكل" ||
             (typeFilter == "أفلام" && item.contentType == "فيلم") ||
             (typeFilter == "مسلسلات" && item.contentType == "مسلسل") ||
@@ -5703,13 +5758,13 @@ private fun CatalogSection(
             (statusFilter == "يعمل" && status == "working") ||
             (statusFilter == "لا يعمل" && status == "broken") ||
             (statusFilter == "لم يُختبر" && status != "working" && status != "broken")
-        val q = query.trim()
+        val q = normalizedFilterQuery
         val queryOk = q.isBlank() || item.title.contains(q, true) ||
             item.category.contains(q, true) || item.year.orEmpty().contains(q, true) ||
             item.language.orEmpty().contains(q, true) ||
             item.country.orEmpty().contains(q, true)
         typeOk && categoryOk && countryOk && yearOk && statusOk && queryOk
-    }
+    } }
     val pages = ((filtered.size + pageSize - 1) / pageSize).coerceAtLeast(1)
     val currentPage = page.coerceIn(0, pages - 1)
     val pageItems = filtered.drop(currentPage * pageSize).take(pageSize)
