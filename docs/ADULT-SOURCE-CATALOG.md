@@ -11,16 +11,16 @@ Attribution: Adult Web Census (adultwebcensus.com). The publisher states that th
 
 ## Additional candidate-domain feed
 
-The app also downloads the **NetAPI strict adult-domain list**:
-- https://netapi.com/api2/netapi-adult-strict.txt
+The app downloads the **NetAPI extended adult-domain list**:
+- https://netapi.com/api2/netapi-adult-extended.txt
 - Source and license page: https://netapi.com/list-of-adult-websites/
-- License: Creative Commons Attribution 4.0 (CC BY 4.0); display an active source link and attribution in the app.
+- License: Creative Commons Attribution 4.0 (CC BY 4.0); keep an active source link and attribution in the app.
 
-The publisher currently reports 81,488 domains in its strict list. These are **adult-classified candidate domains**, not 77,257 verified video websites. The app keeps them in a separate `candidate` category and labels them as unverified. It does not claim that they host video, are active, provide legal playback, or are available in the user's region.
+NetAPI's published snapshot on 2026-12-20 06:29 UTC reported **390,594 extended-list domains** and **77,257 strict-list domains**. Counts change with the publisher's daily rebuild. These are **adult-classified candidate domains**, not verified video websites. The extended set includes the strict set and a broader, lower-confidence group, so false positives are expected. CINEMORA keeps feed-derived records in a separate `candidate` category and labels them as unverified; a domain match is not proof that it hosts a film, is reachable, permits playback, is licensed, or is available in the user's region.
 
 The raw feed is stored in app-private storage and refreshed no more than once per 24 hours. If download fails, the last cached copy is used. It is parsed as one public domain per line, deduplicated and validated. It is not treated as a collection of media URLs or scraped page content.
 
-As of the publisher's 2026-12-20 22:52 UTC update, the same page also reports **407,955 domains** in its extended list (326,467 beyond the strict list). CINEMORA deliberately imports the strict list only; the wider set carries weaker evidence and a higher false-positive rate.
+CINEMORA also has two locally curated routing entries based on the user's supplied test: **CineDirecto** (`cinedirecto.com`) is labelled as an external-link directory, while **HotMovs** (`hotmovs.com`) is labelled as an age-restricted video destination. Their presence allows indexed result links to be recognised; it does not guarantee that any specific title or player remains available.
 
 ## Import and cache rules
 
@@ -37,7 +37,8 @@ As of the publisher's 2026-12-20 22:52 UTC update, the same page also reports **
 - Search uses public search-engine indexes and can be incomplete, rate-limited, blocked, region-limited or stale.
 - Search results are discovery links, not playback verification or a claim that the media is licensed.
 - The year range is applied to reliable year metadata when present; unknown-year results remain visible and are labelled as unconfirmed.
-- Links open only after a user action, through Android's external browser chooser.
+- A result page can be tried in CINEMORA's embedded WebView or opened in the external browser after a user action.
+- Embedded playback depends on the provider's own player, cookies, DRM, network and regional availability. If it refuses embedding, use the external-browser option.
 - No login, paywall, provider API restriction, age check, regional restriction or other access control is bypassed.
 - Adult content remains behind the app's age-confirmation notice. A self-attestation is not a legal age-verification solution where stronger assurance is required.
 
