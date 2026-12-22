@@ -1616,17 +1616,28 @@ private fun digestPin(pin: String): String =
 
 private fun isValidPlaylistUrl(raw: String): Boolean {
     val value = raw.trim()
+    if (value.isBlank()) return false
     val uri = runCatching { Uri.parse(value) }.getOrNull() ?: return false
+
+    // Android Uri.queryParameterNames throws for opaque/non-hierarchical URIs
+    // (for example, a custom playback marker). Reject those as playlist URLs
+    // instead of allowing a paste/import tap to crash the whole app.
+    if (!uri.isHierarchical) return false
+
     val scheme = uri.scheme?.lowercase(Locale.ROOT)
-    val path = uri.path.orEmpty().lowercase(Locale.ROOT)
-    val queryNames = uri.queryParameterNames.map { it.lowercase(Locale.ROOT) }.toSet()
+    if (scheme !in setOf("https", "http") || uri.host.isNullOrBlank()) return false
+
+    val path = runCatching { uri.path.orEmpty().lowercase(Locale.ROOT) }
+        .getOrDefault("")
+    val queryNames = runCatching {
+        uri.queryParameterNames.map { it.lowercase(Locale.ROOT) }.toSet()
+    }.getOrDefault(emptySet())
     val regularM3u = path.endsWith(".m3u") || path.endsWith(".m3u8")
     val xtreamGetPhp = path.endsWith("/get.php") &&
         "username" in queryNames && "password" in queryNames &&
-        !uri.getQueryParameter("username").isNullOrBlank() &&
-        !uri.getQueryParameter("password").isNullOrBlank()
-    return scheme in setOf("https", "http") && !uri.host.isNullOrBlank() &&
-        (regularM3u || xtreamGetPhp) && !isBlockedArchiveUrl(value)
+        !runCatching { uri.getQueryParameter("username") }.getOrNull().isNullOrBlank() &&
+        !runCatching { uri.getQueryParameter("password") }.getOrNull().isNullOrBlank()
+    return (regularM3u || xtreamGetPhp) && !isBlockedArchiveUrl(value)
 }
 
 // Stable, non-secret playlist identities. Never expose credentials in labels.
@@ -3164,84 +3175,104 @@ fun CinemoraRoot() {
                 true
             }
         }
-    val removeStalkerPortal: (String) -> Unit = { id ->
-        val updated = stalkerPortals.filterNot { it.id == id }
-        stalkerPortals = updated
-        writeStalkerPortals(context, updated)
-        channelCatalog = channelCatalog.filterNot { entry ->
-            entry.streamUrls.any { marker ->
-                Uri.parse(marker).takeIf { it.scheme == "cinemora-stalker" }
-                    ?.getQueryParameter("subscription") == id
+    val removeStalkerPortals: (List<String>) -> Unit = { ids ->
+        val removeIds = ids.toSet()
+        if (removeIds.isNotEmpty()) {
+            val updated = stalkerPortals.filterNot { it.id in removeIds }
+            stalkerPortals = updated
+            writeStalkerPortals(context, updated)
+            channelCatalog = channelCatalog.filterNot { entry ->
+                entry.streamUrls.any { marker ->
+                    Uri.parse(marker).takeIf { it.scheme == "cinemora-stalker" }
+                        ?.getQueryParameter("subscription") in removeIds
+                }
             }
-        }
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                saveIptvCatalogCache(context, channelCatalog)
+            scope.launch {
+                withContext(Dispatchers.IO) { saveIptvCatalogCache(context, channelCatalog) }
             }
         }
     }
-    val removePlaylist: (String) -> Unit = { value ->
-        val localFile = value.startsWith("ملف محلي •")
-        val matchedUrl = customPlaylistUrls.firstOrNull {
-            it == value || customPlaylistSourceName(it) == value
+    val removeStalkerPortal: (String) -> Unit = { id -> removeStalkerPortals(listOf(id)) }
+
+    val removePlaylists: (List<String>) -> Unit = { values ->
+        val localFiles = values.filter { it.startsWith("ملف محلي •") }.toSet()
+        val matches = values.mapNotNull { value ->
+            val index = customPlaylistUrls.indexOfFirst {
+                it == value || customPlaylistSourceName(it) == value
+            }
+            if (index >= 0) Triple(value, customPlaylistUrls[index], index + 1) else null
         }
-        val legacyIndex = matchedUrl?.let { customPlaylistUrls.indexOf(it) + 1 }
-        if (matchedUrl != null) {
-            val updated = customPlaylistUrls.filterNot { it == matchedUrl }
+        val matchedUrls = matches.map { it.second }.toSet()
+        if (matchedUrls.isNotEmpty()) {
+            val updated = customPlaylistUrls.filterNot { it in matchedUrls }
             customPlaylistUrls = updated
             playlistPrefs.writePlaylistUrls("urls", updated)
         }
-        if (localFile) {
-            localMovieFiles = localMovieFiles.filterNot { it == value }
+        if (localFiles.isNotEmpty()) {
+            localMovieFiles = localMovieFiles.filterNot { it in localFiles }
             playlistPrefs.edit().putStringSet("local_files", localMovieFiles.toSet()).apply()
         }
         val sourceNames = buildSet {
-            add(value)
-            matchedUrl?.let { add(customPlaylistSourceName(it)) }
-            legacyIndex?.let { add("قائمة مضافة $it") }
+            addAll(values)
+            matchedUrls.forEach { add(customPlaylistSourceName(it)) }
+            matches.forEach { add("قائمة مضافة ${it.third}") }
         }
-        m3uCatalog = m3uCatalog.filterNot { it.source in sourceNames }
-        newCatalogItems = newCatalogItems.filterNot { it.source in sourceNames }
-        scope.launch {
-            val saved = withContext(Dispatchers.IO) {
-                runCatching { saveM3uCatalogCache(context, m3uCatalog) }.isSuccess
+        if (sourceNames.isNotEmpty()) {
+            m3uCatalog = m3uCatalog.filterNot { it.source in sourceNames }
+            newCatalogItems = newCatalogItems.filterNot { it.source in sourceNames }
+            scope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching { saveM3uCatalogCache(context, m3uCatalog) }.isSuccess
+                }
+                m3uMessage = if (saved) "تم حذف ${values.size} قائمة/ملف M3U ومحتوياتها المحفوظة فقط."
+                    else "حُذفت العناصر من الشاشة، لكن تعذر تحديث التخزين المحلي."
             }
-            m3uMessage = if (saved) "تم حذف قائمة M3U المحددة ومحتوياتها المحفوظة فقط."
-                else "حُذفت القائمة من الشاشة، لكن تعذر تحديث التخزين المحلي."
         }
     }
-    val removeChannelPlaylist: (String) -> Unit = { value ->
-        val matchedUrl = channelPlaylistUrls.firstOrNull {
-            it == value || channelPlaylistSourceName(it) == value
+    val removePlaylist: (String) -> Unit = { value -> removePlaylists(listOf(value)) }
+
+    val removeChannelPlaylists: (List<String>) -> Unit = { values ->
+        val localFiles = values.filter { it.startsWith("ملف محلي •") }.toSet()
+        val matches = values.mapNotNull { value ->
+            val index = channelPlaylistUrls.indexOfFirst {
+                it == value || channelPlaylistSourceName(it) == value
+            }
+            if (index >= 0) Triple(value, channelPlaylistUrls[index], index + 1) else null
         }
-        val legacyIndex = matchedUrl?.let { channelPlaylistUrls.indexOf(it) + 1 }
-        val sourceToRemove = matchedUrl?.let(::channelPlaylistSourceName) ?: value
-        if (matchedUrl != null) {
-            val updated = channelPlaylistUrls.filterNot { it == matchedUrl }
+        val matchedUrls = matches.map { it.second }.toSet()
+        if (matchedUrls.isNotEmpty()) {
+            val updated = channelPlaylistUrls.filterNot { it in matchedUrls }
             channelPlaylistUrls = updated
             channelPrefs.writePlaylistUrls("urls", updated)
         }
-        if (value.startsWith("ملف محلي •")) {
-            localChannelFiles = localChannelFiles.filterNot { it == value }
+        if (localFiles.isNotEmpty()) {
+            localChannelFiles = localChannelFiles.filterNot { it in localFiles }
             channelPrefs.edit().putStringSet("local_files", localChannelFiles.toSet()).apply()
         }
         val sourcesToRemove = buildSet {
-            add(sourceToRemove)
-            if (legacyIndex != null) add("قائمة قنوات مضافة $legacyIndex")
+            addAll(values)
+            values.filterNot { it in localFiles }.forEach { value ->
+                val matched = matches.firstOrNull { it.first == value }?.second
+                add(matched?.let(::channelPlaylistSourceName) ?: value)
+            }
+            matches.forEach { add("قائمة قنوات مضافة ${it.third}") }
         }
-        channelCatalog = channelCatalog.filterNot { it.source in sourcesToRemove }
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                runCatching { saveIptvCatalogCache(context, channelCatalog) }
+        if (sourcesToRemove.isNotEmpty()) {
+            channelCatalog = channelCatalog.filterNot { it.source in sourcesToRemove }
+            scope.launch {
+                withContext(Dispatchers.IO) { saveIptvCatalogCache(context, channelCatalog) }
             }
         }
     }
-    val removeAdultPlaylist: (String) -> Unit = { value ->
-        val updated = adultPlaylistUrls.filterNot { it == value }
+    val removeChannelPlaylist: (String) -> Unit = { value -> removeChannelPlaylists(listOf(value)) }
+    val removeAdultPlaylists: (List<String>) -> Unit = { values ->
+        val removed = values.toSet()
+        val updated = adultPlaylistUrls.filterNot { it in removed }
         adultPlaylistUrls = updated
         adultPrefs.writePlaylistUrls("urls", updated)
         loadCatalog()
     }
+    val removeAdultPlaylist: (String) -> Unit = { value -> removeAdultPlaylists(listOf(value)) }
     val setAdultPin: (String) -> Unit = { pin ->
         val hash = digestPin(pin)
         adultPinHash = hash
@@ -3427,6 +3458,10 @@ fun CinemoraRoot() {
             stalkerPortals = stalkerPortals,
             onAddStalkerPortal = addStalkerPortal,
             onRemoveStalkerPortal = removeStalkerPortal,
+            onRemoveStalkerPortals = removeStalkerPortals,
+            onRemovePlaylists = removePlaylists,
+            onRemoveChannelPlaylists = removeChannelPlaylists,
+            onRemoveAdultPlaylists = removeAdultPlaylists,
             customPlaylistUrls = customPlaylistUrls,
             channelPlaylistUrls = channelPlaylistUrls,
             privatePlaylistUrls = adultPlaylistUrls,
@@ -3457,6 +3492,45 @@ fun CinemoraRoot() {
                 newCatalogKeys = emptySet()
                 newCatalogItems = emptyList()
                 newItemsPrefs.edit().remove("keys").apply()
+            },
+            onDeleteCatalogItems = { entries ->
+                val uniqueEntries = entries.distinctBy(::catalogKey)
+                val playbackKeys = uniqueEntries.map(::catalogKey).toSet()
+                val m3uEntries = uniqueEntries.filter { entry -> m3uCatalog.any { catalogKey(it) == catalogKey(entry) } }
+                val iptvEntries = uniqueEntries.filter { entry -> channelCatalog.any { catalogKey(it) == catalogKey(entry) } }
+                val libraryEntries = uniqueEntries.filterNot { entry ->
+                    entry in m3uEntries || entry in iptvEntries
+                }
+                val m3uDeleted = m3uEntries.map(::deletionKey).toSet()
+                val iptvDeleted = iptvEntries.map(::deletionKey).toSet()
+                val libraryDeleted = libraryEntries.map(::deletionKey).toSet()
+                deletedM3uKeys = deletedM3uKeys + m3uDeleted
+                deletedIptvKeys = deletedIptvKeys + iptvDeleted
+                deletedCatalogKeys = deletedCatalogKeys + libraryDeleted
+                m3uDeletedPrefs.edit().putStringSet("keys", deletedM3uKeys.toMutableSet()).apply()
+                iptvDeletedPrefs.edit().putStringSet("keys", deletedIptvKeys.toMutableSet()).apply()
+                deletedPrefs.edit().putStringSet("keys", deletedCatalogKeys.toMutableSet()).apply()
+                m3uCatalog = m3uCatalog.filterNot { catalogKey(it) in playbackKeys }
+                channelCatalog = channelCatalog.filterNot { catalogKey(it) in playbackKeys }
+                catalog = catalog.filterNot { catalogKey(it) in playbackKeys }
+                adultCatalog = adultCatalog.filterNot { catalogKey(it) in playbackKeys }
+                newCatalogItems = newCatalogItems.filterNot { catalogKey(it) in playbackKeys }
+                val remainingFavorites = favoriteCatalogKeys - playbackKeys
+                favoriteCatalogKeys = remainingFavorites
+                favoritesPrefs.edit().putStringSet("keys", remainingFavorites.toMutableSet()).apply()
+                newCatalogKeys = newCatalogKeys - playbackKeys
+                newItemsPrefs.edit().putStringSet("keys", newCatalogKeys.toMutableSet()).apply()
+                playbackKeys.forEach { playbackStatuses.remove(it) }
+                val statusEditor = statusPrefs.edit()
+                playbackKeys.forEach(statusEditor::remove)
+                statusEditor.apply()
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        runCatching { saveM3uCatalogCache(context, m3uCatalog) }
+                        runCatching { saveIptvCatalogCache(context, channelCatalog) }
+                        runCatching { saveCatalogCache(context, catalog, emptyList(), adultCatalog) }
+                    }
+                }
             },
             onDeleteCatalogItem = { entry ->
                 val playbackKey = catalogKey(entry)
@@ -3525,9 +3599,12 @@ private fun SmartFilmDiscoveryScreen(
     var appliedQuery by rememberSaveable { mutableStateOf("") }
     var descriptionMode by rememberSaveable { mutableStateOf(false) }
     var onlyPlayable by rememberSaveable { mutableStateOf(false) }
+    var yearFrom by rememberSaveable { mutableStateOf("1888") }
+    var yearTo by rememberSaveable { mutableStateOf("2026") }
     var deepResults by remember { mutableStateOf(emptyList<DeepScoutResult>()) }
     var deepLoading by remember { mutableStateOf(false) }
     var deepMessage by remember { mutableStateOf<String?>(null) }
+    var adultSourceEvidence by remember { mutableStateOf("") }
     var inAppPageUrl by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(query) {
         kotlinx.coroutines.delay(280L)
@@ -3547,11 +3624,17 @@ private fun SmartFilmDiscoveryScreen(
                 entry to searchableText
             }.toList()
     }
-    val results = remember(indexedItems, normalized, onlyPlayable, playbackStatuses) {
+    val results = remember(indexedItems, normalized, onlyPlayable, playbackStatuses, yearFrom, yearTo) {
         indexedItems.asSequence()
             .filter { (_, text) -> normalized.isBlank() || text.contains(normalized) }
             .map { it.first }
             .filter { !onlyPlayable || playbackStatuses[catalogKey(it)] == "working" }
+            .filter {
+                val year = it.year?.toIntOrNull()
+                val from = yearFrom.toIntOrNull() ?: 1888
+                val to = yearTo.toIntOrNull() ?: 2026
+                year == null || (from <= to && year in from..to)
+            }
             .distinctBy { catalogKey(it) }
             .take(100)
             .toList()
@@ -3559,26 +3642,44 @@ private fun SmartFilmDiscoveryScreen(
 
     fun launchDeepSearch(term: String) {
         if (term.length < 2 || deepLoading) return
+        val from = yearFrom.toIntOrNull()
+        val to = yearTo.toIntOrNull()
+        if (from == null || to == null || from !in 1888..2100 || to !in 1888..2100 || from > to) {
+            deepMessage = "أدخل نطاق سنوات صحيحاً من 1888 إلى 2100، على أن تكون سنة البداية قبل النهاية."
+            return
+        }
         deepLoading = true
-        deepMessage = "يجري البحث في الفهارس المفتوحة وصفحات الويب العامة وخدمات التخزين السحابي…"
+        deepMessage = "يجري البحث بالتوازي في الأرشيفات المفتوحة ومنصات الفيديو والمكتبات الرسمية…"
         scope.launch {
             try {
                 val searchReport = kotlinx.coroutines.withTimeout(45000L) {
                     withContext(Dispatchers.IO) {
+                        // Each provider has its own deadline. A slow or blocked index
+                        // must not suppress successful results from the other sources.
                         val archiveJob = async {
-                            runCatching { searchInternetArchiveFilms(term) }.getOrDefault(emptyList())
+                            kotlinx.coroutines.withTimeoutOrNull(30000L) {
+                                runCatching { searchInternetArchiveFilms(term) }.getOrDefault(emptyList())
+                            } ?: emptyList()
                         }
                         val commonsJob = async {
-                            runCatching { searchWikimediaCommonsFilms(term) }.getOrDefault(emptyList())
+                            kotlinx.coroutines.withTimeoutOrNull(14000L) {
+                                runCatching { searchWikimediaCommonsFilms(term) }.getOrDefault(emptyList())
+                            } ?: emptyList()
                         }
                         val peerTubeJob = async {
-                            runCatching { searchSepiaPeerTubeFilms(term) }.getOrDefault(emptyList())
+                            kotlinx.coroutines.withTimeoutOrNull(14000L) {
+                                runCatching { searchSepiaPeerTubeFilms(term) }.getOrDefault(emptyList())
+                            } ?: emptyList()
                         }
                         val knowledgeJob = async {
-                            runCatching { searchWikidataFilms(term) }.getOrDefault(emptyList())
+                            kotlinx.coroutines.withTimeoutOrNull(14000L) {
+                                runCatching { searchWikidataFilms(term) }.getOrDefault(emptyList())
+                            } ?: emptyList()
                         }
                         val webJob = async {
-                            runCatching { searchPublicWebPages(term) }.getOrDefault(emptyList())
+                            kotlinx.coroutines.withTimeoutOrNull(25000L) {
+                                runCatching { searchPublicWebPages(term) }.getOrDefault(emptyList())
+                            } ?: emptyList()
                         }
                         val archive = archiveJob.await()
                         val commons = commonsJob.await()
@@ -3587,15 +3688,19 @@ private fun SmartFilmDiscoveryScreen(
                         val web = webJob.await()
                         val combined = (archive + commons + peerTube + knowledge + web)
                             .distinctBy { it.pageUrl }
-                            .take(80)
+                            .filter { result ->
+                                val year = result.year?.toIntOrNull()
+                                year == null || year in from..to
+                            }
+                            .take(120)
                         Pair(combined, listOf(archive.size, commons.size, peerTube.size, knowledge.size, web.size))
                     }
                 }
                 val freshResults = searchReport.first
                 val counts = searchReport.second
-                val sourceSummary = "الأرشيف ${counts[0]} • Commons ${counts[1]} • PeerTube ${counts[2]} • Wikidata ${counts[3]} • الويب والسحابة ${counts[4]}"
+                val sourceSummary = "الأرشيف ${counts[0]} • Commons ${counts[1]} • PeerTube ${counts[2]} • Wikidata ${counts[3]} • المنصات الرسمية ${counts[4]}"
                 if (freshResults.isNotEmpty()) deepResults = freshResults
-                val playableCount = deepResults.count { it.playableEntry != null }
+                val playableCount = freshResults.count { it.playableEntry != null }
                 deepMessage = if (freshResults.isEmpty()) {
                     if (deepResults.isNotEmpty()) {
                         "لم يُعثر على نتائج جديدة لهذه المحاولة؛ احتُفظ بالنتائج السابقة وعددها ${deepResults.size}. $sourceSummary."
@@ -3603,7 +3708,7 @@ private fun SmartFilmDiscoveryScreen(
                         "لم تظهر نتائج لهذه العبارة. $sourceSummary. جرّب الاسم الأصلي أو اسم المخرج أو الممثل."
                     }
                 } else {
-                    "اكتمل البحث في الفهارس وصفحات الويب العامة: ${freshResults.size} نتيجة؛ ${playableCount} نتيجة يمكن تجربة فتحها داخل CINEMORA. $sourceSummary. نتائج التخزين السحابي صفحات اكتشاف وليست تأكيداً لصلاحية الملف أو الوصول."
+                    "اكتمل البحث متعدد المصادر: ${freshResults.size} نتيجة؛ ${playableCount} منها لها رابط فيديو مباشر مرخّص في بيانات الأرشيف. $sourceSummary. بقية الروابط صفحات اكتشاف ولم يتم تأكيد تشغيلها."
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
@@ -3642,7 +3747,7 @@ private fun SmartFilmDiscoveryScreen(
                     }
                 }
                 Text(
-                    "ابحث في فهارس الأفلام وصفحات الويب العامة، بما فيها صفحات MediaFire وTeraBox وGoogle Drive وMEGA وDropbox.",
+                    "بحث متعدد الفهارس في الأرشيفات المفتوحة ومنصات الفيديو ومكتبات القنوات الرسمية، مع إظهار حالة الترخيص ومدة الفيديو عند توفر البيانات.",
                     color = Muted, fontSize = 11.sp, lineHeight = 17.sp
                 )
                 OutlinedTextField(
@@ -3661,6 +3766,31 @@ private fun SmartFilmDiscoveryScreen(
                     ),
                     shape = RoundedCornerShape(13.dp)
                 )
+                Text("نطاق سنوات الإنتاج • من 1888 إلى 2100", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = yearFrom, onValueChange = { yearFrom = it.filter(Char::isDigit).take(4) },
+                        modifier = Modifier.weight(1f), singleLine = true, label = { Text("من سنة") }
+                    )
+                    OutlinedTextField(
+                        value = yearTo, onValueChange = { yearTo = it.filter(Char::isDigit).take(4) },
+                        modifier = Modifier.weight(1f), singleLine = true, label = { Text("إلى سنة") }
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "1888" to "1929", "1930" to "1949", "1950" to "1969", "1970" to "1989",
+                        "1990" to "1999", "2000" to "2009", "2010" to "2019", "2020" to "2026"
+                    ).forEach { range ->
+                        OutlinedButton(
+                            onClick = { yearFrom = range.first; yearTo = range.second },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) { Text(range.first + "–" + range.second, fontSize = 9.sp) }
+                    }
+                }
                 Button(
                     onClick = { launchDeepSearch(query.trim()) },
                     enabled = query.trim().length >= 2 && !deepLoading,
@@ -3748,10 +3878,31 @@ private fun SmartFilmDiscoveryScreen(
             }
         }
 
+        val aiEvidence = (
+            deepResults.take(30).map { result ->
+                listOf(result.title, result.year.orEmpty(), result.source, result.description, result.pageUrl)
+                    .filter { it.isNotBlank() }.joinToString(" • ")
+            } + adultSourceEvidence.lineSequence().filter { it.isNotBlank() }.take(50).toList()
+        ).joinToString("\n")
+        AiFilmInterviewerPanel(
+            initialClue = appliedQuery,
+            searchEvidence = aiEvidence,
+            onSearchClues = { clueQuery ->
+                query = clueQuery
+                launchDeepSearch(clueQuery)
+            }
+        )
+
         DeepScoutExtensionsPanel(
             query = appliedQuery,
             descriptionMode = descriptionMode,
             onDescriptionModeChange = { descriptionMode = it }
+        )
+
+        // The adult source finder is part of Deep Scout, but remains explicitly age-gated.
+        AdultSourceScoutPanel(
+            query = appliedQuery,
+            onEvidenceChange = { adultSourceEvidence = it }
         )
 
         if (deepMessage != null) {
@@ -3768,6 +3919,11 @@ private fun SmartFilmDiscoveryScreen(
             ) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(result.title, color = Ivory, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(
+                        "سنة الإنتاج: " + (result.year ?: "غير محددة من المصدر") + " • " +
+                            (result.durationSeconds?.let { "المدة: " + formatDiscoveryDuration(it) } ?: "المدة: غير متاحة في الفهرس"),
+                        color = Gold, fontSize = 9.sp
+                    )
                     Text(result.description, color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
                     Text(result.source + (result.licenseUrl?.let { " • بيانات الترخيص متاحة" } ?: ""),
                         color = Gold, fontSize = 9.sp)
@@ -4036,7 +4192,8 @@ private data class DeepScoutResult(
     val source: String,
     val pageUrl: String,
     val playableEntry: CatalogEntry? = null,
-    val licenseUrl: String? = null
+    val licenseUrl: String? = null,
+    val durationSeconds: Long? = null
 )
 
 private fun isAllowedArchiveLicense(value: String?): Boolean {
@@ -4046,10 +4203,14 @@ private fun isAllowedArchiveLicense(value: String?): Boolean {
         license.contains("creativecommons.org/publicdomain/")
 }
 
-private fun deepScoutJson(url: String): org.json.JSONObject {
+private fun deepScoutJson(
+    url: String,
+    connectTimeoutMs: Int = 6500,
+    readTimeoutMs: Int = 7000
+): org.json.JSONObject {
     val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-        connectTimeout = 6500
-        readTimeout = 7000
+        connectTimeout = connectTimeoutMs
+        readTimeout = readTimeoutMs
         instanceFollowRedirects = true
         useCaches = false
         setRequestProperty("User-Agent", "CINEMORA-Android/0.9.0 (public-film-discovery)")
@@ -4077,14 +4238,16 @@ private fun deepScoutJson(url: String): org.json.JSONObject {
     }
 }
 
-private fun searchInternetArchiveFilms(rawQuery: String): List<DeepScoutResult> {
+private suspend fun searchInternetArchiveFilms(rawQuery: String): List<DeepScoutResult> = coroutineScope {
     val clean = rawQuery.trim()
         .replace(Regex("""[^\p{L}\p{N}\s'-]"""), " ")
         .replace(Regex("""\s+"""), " ")
         .take(100)
-    if (clean.length < 2) return emptyList()
+    if (clean.length < 2) return@coroutineScope emptyList()
+
     val safeQuery = clean.replace("\\", " ").replace("\"", " ")
-    val descriptionKeywords = clean.split(Regex("""\\s+"""))
+    val tokens = clean.split(Regex("""\s+"""))
+    val descriptionKeywords = tokens
         .filter { token ->
             token.length >= 3 && token.lowercase(Locale.ROOT) !in setOf(
                 "the", "and", "with", "from", "that", "this", "about", "film", "movie",
@@ -4092,161 +4255,251 @@ private fun searchInternetArchiveFilms(rawQuery: String): List<DeepScoutResult> 
                 "كانت", "كان", "حيث", "الذي", "التي"
             )
         }
-        .take(6)
+        .take(8)
         .joinToString(" ")
         .replace("\\", " ").replace("\"", " ")
-    val query = if (descriptionKeywords.isNotBlank() && clean.split(Regex("""\\s+""")).size >= 5) {
+    val query = if (descriptionKeywords.isNotBlank() && tokens.size >= 5) {
         """mediatype:movies AND (title:"$safeQuery" OR description:"$safeQuery" OR description:"$descriptionKeywords")"""
     } else {
         """mediatype:movies AND (title:"$safeQuery" OR description:"$safeQuery")"""
     }
-    val fields = listOf("identifier", "title", "year", "creator", "licenseurl", "description")
+    val fields = listOf("identifier", "title", "year", "creator", "licenseurl", "description", "runtime")
         .joinToString("&") { "fl[]=" + java.net.URLEncoder.encode(it, "UTF-8") }
     val searchUrl = "https://archive.org/advancedsearch.php?q=" +
-        java.net.URLEncoder.encode(query, "UTF-8") + "&" + fields + "&rows=6&page=1&output=json"
+        java.net.URLEncoder.encode(query, "UTF-8") + "&" + fields + "&rows=40&page=1&output=json"
     val docs = deepScoutJson(searchUrl).optJSONObject("response")
-        ?.optJSONArray("docs") ?: return emptyList()
-    val results = mutableListOf<DeepScoutResult>()
-    for (index in 0 until minOf(docs.length(), 6)) {
-        val doc = docs.optJSONObject(index) ?: continue
-        val identifier = doc.optString("identifier").trim()
-        val title = doc.optString("title").trim()
-        if (identifier.isBlank() || title.isBlank()) continue
-        val metadataUrl = "https://archive.org/metadata/" +
-            java.net.URLEncoder.encode(identifier, "UTF-8")
-        val metadata = runCatching { deepScoutJson(metadataUrl) }.getOrNull()
-        val meta = metadata?.optJSONObject("metadata")
-        val licenseUrl = meta?.optString("licenseurl").orEmpty()
-            .ifBlank { doc.optString("licenseurl") }
-        if (!isAllowedArchiveLicense(licenseUrl)) continue
+        ?.optJSONArray("docs") ?: return@coroutineScope emptyList()
 
-        val files = metadata?.optJSONArray("files")
-        val videoFile = (0 until (files?.length() ?: 0))
-            .mapNotNull { files?.optJSONObject(it) }
-            .filter { file ->
-                val name = file.optString("name").lowercase(Locale.ROOT)
-                val ext = name.substringAfterLast('.', "")
-                ext in setOf("mp4", "m4v", "webm", "ogv") &&
-                    !name.contains("sample") && !name.contains("preview") &&
-                    !name.contains("trailer") && !name.contains("thumb") &&
-                    !name.contains("/")
+    val gate = kotlinx.coroutines.sync.Semaphore(8)
+    (0 until minOf(docs.length(), 24)).mapNotNull { index -> docs.optJSONObject(index) }.map { doc ->
+        async(Dispatchers.IO) {
+            gate.acquire()
+            try {
+                val identifier = doc.optString("identifier").trim()
+                val title = doc.optString("title").trim()
+                if (identifier.isBlank() || title.isBlank()) return@async null
+
+                val metadataUrl = "https://archive.org/metadata/" +
+                    java.net.URLEncoder.encode(identifier, "UTF-8")
+                val metadata = runCatching { deepScoutJson(metadataUrl, connectTimeoutMs = 3500, readTimeoutMs = 4500) }.getOrNull()
+                val meta = metadata?.optJSONObject("metadata")
+                val licenseUrl = meta?.optString("licenseurl").orEmpty()
+                    .ifBlank { doc.optString("licenseurl") }
+                if (!isAllowedArchiveLicense(licenseUrl)) return@async null
+
+                val files = metadata?.optJSONArray("files")
+                val videoFile = (0 until (files?.length() ?: 0))
+                    .mapNotNull { files?.optJSONObject(it) }
+                    .filter { file ->
+                        val name = file.optString("name").lowercase(Locale.ROOT)
+                        val ext = name.substringAfterLast('.', "")
+                        ext in setOf("mp4", "m4v", "webm", "ogv") &&
+                            !name.contains("sample") && !name.contains("preview") &&
+                            !name.contains("trailer") && !name.contains("thumb") &&
+                            !name.contains("/")
+                    }
+                    .sortedWith(compareByDescending<org.json.JSONObject> {
+                        it.optString("format").contains("mpeg4", true) ||
+                            it.optString("format").contains("h.264", true)
+                    }.thenByDescending { it.optString("name").endsWith(".mp4", true) })
+                    .firstOrNull()
+                val streamUrl = videoFile?.optString("name")?.takeIf { it.isNotBlank() }?.let { name ->
+                    Uri.parse("https://archive.org/download")
+                        .buildUpon().appendPath(identifier).appendPath(name).build().toString()
+                }
+                val pageUrl = "https://archive.org/details/" + identifier
+                val licenseLabel = when {
+                    licenseUrl.contains("publicdomain", true) -> "ملكية عامة"
+                    licenseUrl.contains("by-sa", true) -> "Creative Commons BY-SA"
+                    licenseUrl.contains("by-nc", true) -> "Creative Commons BY-NC"
+                    else -> "Creative Commons"
+                }
+                val creator = when (val value = doc.opt("creator")) {
+                    is org.json.JSONArray -> (0 until value.length()).joinToString(", ") { value.optString(it) }
+                    null -> ""
+                    else -> value.toString()
+                }
+                val year = doc.optString("year").takeIf { it.matches(Regex("""\d{4}""")) }
+                val durationSeconds = parseDiscoveryDuration(
+                    meta?.optString("runtime").orEmpty().ifBlank { doc.optString("runtime") }
+                )
+                val entry = streamUrl?.let {
+                    CatalogEntry(
+                        title = title,
+                        category = "أرشيف سينمائي مفتوح",
+                        contentType = "فيلم",
+                        language = null,
+                        year = year,
+                        logoUrl = null,
+                        streamUrls = listOf(it, pageUrl),
+                        source = "Internet Archive • " + licenseLabel,
+                        license = licenseUrl,
+                        author = creator.takeIf { it.isNotBlank() }
+                    )
+                }
+                DeepScoutResult(
+                    title = title,
+                    description = listOfNotNull(
+                        year,
+                        creator.takeIf { it.isNotBlank() },
+                        licenseLabel,
+                        if (streamUrl == null) "صفحة أرشيف مفتوحة؛ ملف الفيديو المباشر غير متاح في بيانات الفهرسة" else "ملف فيديو مباشر موجود في بيانات الأرشيف"
+                    ).joinToString(" • "),
+                    year = year,
+                    source = "Internet Archive",
+                    pageUrl = pageUrl,
+                    playableEntry = entry,
+                    licenseUrl = licenseUrl,
+                    durationSeconds = durationSeconds
+                )
+            } catch (_: Exception) {
+                null
+            } finally {
+                gate.release()
             }
-            .sortedWith(compareByDescending<org.json.JSONObject> {
-                it.optString("format").contains("mpeg4", true) ||
-                    it.optString("format").contains("h.264", true)
-            }.thenByDescending { it.optString("name").endsWith(".mp4", true) })
-            .firstOrNull()
-        val streamUrl = videoFile?.optString("name")?.takeIf { it.isNotBlank() }?.let { name ->
-            Uri.parse("https://archive.org/download")
-                .buildUpon().appendPath(identifier).appendPath(name).build().toString()
         }
-        val pageUrl = "https://archive.org/details/" + identifier
-        val licenseLabel = when {
-            licenseUrl.contains("publicdomain", true) -> "ملكية عامة"
-            licenseUrl.contains("by-sa", true) -> "Creative Commons BY-SA"
-            licenseUrl.contains("by-nc", true) -> "Creative Commons BY-NC"
-            else -> "Creative Commons"
-        }
-        val creator = when (val value = doc.opt("creator")) {
-            is org.json.JSONArray -> (0 until value.length()).joinToString(", ") { value.optString(it) }
-            null -> ""
-            else -> value.toString()
-        }
-        val year = doc.optString("year").takeIf { it.matches(Regex("""\d{4}""")) }
-        val entry = CatalogEntry(
-            title = title,
-            category = "أرشيف سينمائي مفتوح",
-            contentType = "فيلم",
-            language = null,
-            year = year,
-            logoUrl = null,
-            streamUrls = listOfNotNull(streamUrl, pageUrl),
-            source = "Internet Archive • $licenseLabel",
-            license = licenseUrl,
-            author = creator.takeIf { it.isNotBlank() }
-        )
-        results += DeepScoutResult(
-            title = title,
-            description = listOfNotNull(year, creator.takeIf { it.isNotBlank() }, licenseLabel)
-                .joinToString(" • ").ifBlank { "سجل من الأرشيف المفتوح" },
-            year = year,
-            source = "Internet Archive",
-            pageUrl = pageUrl,
-            playableEntry = entry,
-            licenseUrl = licenseUrl
-        )
-    }
-    return results.distinctBy { it.pageUrl }
+    }.awaitAll().filterNotNull().distinctBy { it.pageUrl }.take(24)
 }
-
 
 /** Public search-index landing pages only; never bypass provider access controls. */
 private fun searchPublicWebPages(rawQuery: String): List<DeepScoutResult> {
-    val clean = rawQuery.trim().replace(Regex("""[^\p{L}\p{N}\s'-]"""), " ")
-        .replace(Regex("""\s+"""), " ").take(100)
+    val clean = rawQuery.trim()
+        .replace(Regex("""[^\p{L}\p{N}\s'-]"""), " ")
+        .replace(Regex("""\s+"""), " ")
+        .take(100)
     if (clean.length < 2) return emptyList()
-    val terms = listOf(
-        "\"$clean\" movie watch",
-        "site:mediafire.com \"$clean\"",
-        "(site:terabox.com OR site:1024terabox.com) \"$clean\"",
-        "(site:drive.google.com OR site:mega.nz OR site:dropbox.com) \"$clean\"",
-        "\"$clean\" film streaming page"
-    )
-    val found = mutableListOf<DeepScoutResult>()
-    for (term in terms) {
-        val endpoint = "https://html.duckduckgo.com/html/?q=" + java.net.URLEncoder.encode(term, "UTF-8")
-        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 6500
-            readTimeout = 8000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
-            setRequestProperty("Accept", "text/html")
-        }
-        try {
-            if (connection.responseCode !in 200..299) continue
-            val html = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().take(1_500_000) }
-            val anchorPattern = Regex("""(?is)<a[^>]+class=["'][^"']*result__a[^"']*["'][^>]+href=["']([^"']+)["'][^>]*>(.*?)</a>""")
-            for (match in anchorPattern.findAll(html)) {
-                if (found.size >= 50) break
-                var href = match.groupValues[1]
-                if (href.startsWith("//")) href = "https:$href"
-                if (href.contains("uddg=")) {
-                    href = runCatching {
-                        Uri.parse("https://duckduckgo.com$href").getQueryParameter("uddg") ?: href
-                    }.getOrDefault(href)
-                }
-                val uri = runCatching { Uri.parse(href) }.getOrNull() ?: continue
-                val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
-                if (uri.scheme != "https" || host.isBlank() || host.contains("duckduckgo.com") ||
-                    host == "localhost" || host.endsWith(".local") || host.endsWith(".onion") ||
-                    host.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))) continue
-                val title = android.text.Html.fromHtml(match.groupValues[2], android.text.Html.FROM_HTML_MODE_COMPACT)
-                    .toString().replace(Regex("""\s+"""), " ").trim().take(180)
-                if (title.isBlank()) continue
-                val source = when {
-                    host.contains("mediafire") -> "Cloud Media Scout • MediaFire"
-                    host.contains("terabox") || host.contains("1024tera") -> "Cloud Media Scout • TeraBox"
-                    host.contains("drive.google") -> "Cloud Media Scout • Google Drive"
-                    host.contains("mega.nz") -> "Cloud Media Scout • MEGA"
-                    host.contains("dropbox") -> "Cloud Media Scout • Dropbox"
-                    else -> "Deep Scout • فهرس ويب عام"
-                }
-                found += DeepScoutResult(
-                    title = title,
-                    description = "صفحة عامة اكتُشفت عبر فهرس الويب. لم يتم التحقق من وجود فيلم كامل أو صلاحية الوصول.",
-                    year = null,
-                    source = source,
-                    pageUrl = uri.toString(),
-                    playableEntry = null
-                )
-            }
-        } finally {
-            connection.disconnect()
-        }
-    }
-    return found.distinctBy { it.pageUrl }.take(50)
-}
+    val quoted = "\"" + clean + "\""
 
+    // Search only public video platforms, archives, broadcasters and reviewed
+    // free/ad-supported services. Never index generic cloud-storage shares.
+    val searchTerms = listOf(
+        quoted + " film (site:youtube.com OR site:youtu.be OR site:vimeo.com OR site:dailymotion.com OR site:archive.org)",
+        quoted + " documentary (site:bbc.com OR site:bbc.co.uk OR site:pbs.org OR site:arte.tv OR site:dw.com OR site:france.tv OR site:rtve.es)",
+        quoted + " movie (site:tubitv.com OR site:pluto.tv OR site:plex.tv OR site:filmzie.com OR site:mubi.com)",
+        quoted + " film (site:nfb.ca OR site:bfi.org.uk OR site:commons.wikimedia.org OR site:kanopy.com OR site:hoopladigital.com OR site:sbs.com.au)"
+    )
+    val searchEndpoints = listOf(
+        "https://html.duckduckgo.com/html/?q=",
+        "https://www.bing.com/search?q=",
+        "https://search.brave.com/search?q=",
+        "https://www.mojeek.com/search?q=",
+        "https://www.qwant.com/?q="
+    )
+    val allowedHosts = setOf(
+        "youtube.com", "youtu.be", "vimeo.com", "dailymotion.com", "archive.org",
+        "bbc.com", "bbc.co.uk", "pbs.org", "arte.tv", "dw.com", "france.tv",
+        "rtve.es", "tubitv.com", "pluto.tv", "plex.tv", "filmzie.com", "mubi.com",
+        "nfb.ca", "bfi.org.uk", "commons.wikimedia.org", "kanopy.com",
+        "hoopladigital.com", "sbs.com.au"
+    )
+    fun isAllowedHost(host: String): Boolean =
+        allowedHosts.any { host == it || host.endsWith("." + it) }
+    fun unwrap(rawHref: String): String {
+        val decoded = android.text.Html.fromHtml(rawHref, android.text.Html.FROM_HTML_MODE_COMPACT).toString().trim()
+        val uri = runCatching { Uri.parse(decoded) }.getOrNull() ?: return decoded
+        val host = uri.host.orEmpty().lowercase(Locale.ROOT)
+        if (host == "duckduckgo.com" || host.endsWith(".duckduckgo.com") ||
+            host == "search.brave.com" || host == "bing.com" || host.endsWith(".bing.com")) {
+            return uri.getQueryParameter("uddg")
+                ?: uri.getQueryParameter("url")
+                ?: uri.getQueryParameter("u")
+                ?: decoded
+        }
+        return decoded
+    }
+    fun sourceName(host: String): String = when {
+        host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be" -> "YouTube • منصة فيديو"
+        host == "vimeo.com" || host.endsWith(".vimeo.com") -> "Vimeo • أفلام مستقلة"
+        host == "dailymotion.com" || host.endsWith(".dailymotion.com") -> "Dailymotion • منصة فيديو"
+        host == "archive.org" || host.endsWith(".archive.org") -> "Internet Archive • أرشيف"
+        host.endsWith("bbc.com") || host.endsWith("bbc.co.uk") -> "BBC • مكتبة رسمية"
+        host.endsWith("pbs.org") -> "PBS • مكتبة وثائقية"
+        host.endsWith("arte.tv") -> "ARTE • مكتبة رسمية"
+        host.endsWith("dw.com") -> "DW • مكتبة رسمية"
+        host.endsWith("france.tv") -> "France TV • مكتبة رسمية"
+        host.endsWith("rtve.es") -> "RTVE • مكتبة رسمية"
+        host.endsWith("tubitv.com") -> "Tubi • بث مجاني مدعوم بالإعلانات"
+        host.endsWith("pluto.tv") -> "Pluto TV • بث مجاني"
+        host.endsWith("plex.tv") -> "Plex • مكتبة فيديو"
+        host.endsWith("filmzie.com") -> "Filmzie • سينما مستقلة"
+        host.endsWith("mubi.com") -> "MUBI • سينما"
+        host.endsWith("nfb.ca") -> "NFB • أرشيف كندي"
+        host.endsWith("bfi.org.uk") -> "BFI • أرشيف سينمائي"
+        host.endsWith("commons.wikimedia.org") -> "Wikimedia Commons • وسائط مفتوحة"
+        host.endsWith("kanopy.com") -> "Kanopy • مكتبة سينمائية"
+        host.endsWith("hoopladigital.com") -> "Hoopla • مكتبة رقمية"
+        host.endsWith("sbs.com.au") -> "SBS • مكتبة رسمية"
+        else -> "Deep Scout • مصدر عام موثوق النطاق"
+    }
+    val found = linkedMapOf<String, DeepScoutResult>()
+    for (term in searchTerms) {
+        if (found.size >= 60) break
+        val encoded = java.net.URLEncoder.encode(term, "UTF-8")
+        var termResults = emptyList<DeepScoutResult>()
+        for (base in searchEndpoints) {
+            val connection = runCatching {
+                (URL(base + encoded).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 4000
+                    readTimeout = 5000
+                    instanceFollowRedirects = true
+                    useCaches = false
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36")
+                    setRequestProperty("Accept", "text/html,application/xhtml+xml")
+                    setRequestProperty("Accept-Language", "en,en-US;q=0.8,ar;q=0.5")
+                }
+            }.getOrNull() ?: continue
+            try {
+                if (connection.responseCode !in 200..299) continue
+                val html = connection.inputStream.bufferedReader(Charsets.UTF_8).use {
+                    it.readText().take(1_200_000)
+                }
+                val anchors = linkedMapOf<String, String>()
+                val ddg = Regex("""(?is)<a\b(?=[^>]*\bclass=["'][^"']*result__a[^"']*["'])[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""")
+                ddg.findAll(html).forEach { anchors[it.groupValues[1]] = it.groupValues[2] }
+                val bing = Regex("""(?is)<li\b(?=[^>]*\bclass=["'][^"']*b_algo[^"']*["'])[^>]*>.*?<h2[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""")
+                bing.findAll(html).forEach { anchors[it.groupValues[1]] = it.groupValues[2] }
+                val generic = Regex("""(?is)<a\b[^>]*href=["'](https?://[^"']+)["'][^>]*>(.*?)</a>""")
+                generic.findAll(html).take(1000).forEach { anchors.putIfAbsent(it.groupValues[1], it.groupValues[2]) }
+
+                termResults = anchors.mapNotNull { (rawHref, rawTitle) ->
+                    val href = unwrap(rawHref)
+                    val uri = runCatching { Uri.parse(href) }.getOrNull() ?: return@mapNotNull null
+                    val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+                    if (!safePublicHttpsUrl(href) || !isAllowedHost(host)) return@mapNotNull null
+                    val title = android.text.Html.fromHtml(rawTitle, android.text.Html.FROM_HTML_MODE_COMPACT)
+                        .toString().replace(Regex("""\s+"""), " ").trim().take(180)
+                    if (title.isBlank()) return@mapNotNull null
+                    val year = Regex("""(?<!\d)(18[89]\d|19\d{2}|20\d{2}|2100)(?!\d)""")
+                        .find(title + " " + uri.path.orEmpty())?.value
+                    val hrefPosition = html.indexOf(rawHref).takeIf { it >= 0 } ?: 0
+                    val nearbyText = html.substring(
+                        (hrefPosition - 700).coerceAtLeast(0),
+                        (hrefPosition + rawHref.length + 1100).coerceAtMost(html.length)
+                    )
+                    val durationSeconds = parseDiscoveryDuration(
+                        android.text.Html.fromHtml(nearbyText, android.text.Html.FROM_HTML_MODE_COMPACT).toString()
+                    )
+                    DeepScoutResult(
+                        title = title,
+                        description = "اكتشاف من فهرس ويب عام. لم يتم التحقق من تشغيل الفيديو أو إتاحته في منطقتك.",
+                        year = year,
+                        source = sourceName(host),
+                        pageUrl = uri.toString(),
+                        playableEntry = null,
+                        durationSeconds = durationSeconds
+                    )
+                }.distinctBy { it.pageUrl }.take(30)
+            } catch (_: Exception) {
+                termResults = emptyList()
+            } finally {
+                connection.disconnect()
+            }
+            if (termResults.isNotEmpty()) break
+        }
+        termResults.forEach { found.putIfAbsent(it.pageUrl, it) }
+    }
+    return found.values.take(60)
+}
 private fun safePublicHttpsUrl(rawUrl: String): Boolean {
     val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return false
     val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
@@ -4266,11 +4519,35 @@ private fun isOpenPeerTubeLicense(label: String): Boolean {
         value.contains("cc0")
 }
 
-private fun formatDiscoveryDuration(seconds: Int): String {
-    val safe = seconds.coerceAtLeast(0)
-    val hours = safe / 3600
-    val minutes = (safe % 3600) / 60
-    return if (hours > 0) "${hours}س ${minutes}د" else "${minutes}د"
+private fun formatDiscoveryDuration(totalSeconds: Long): String {
+    val safe = totalSeconds.coerceAtLeast(0L)
+    val hours = safe / 3600L
+    val minutes = (safe % 3600L) / 60L
+    val seconds = safe % 60L
+    return when {
+        hours > 0L -> "${hours}س ${minutes}د ${seconds}ث"
+        minutes > 0L -> "${minutes}د ${seconds}ث"
+        else -> "${seconds}ث"
+    }
+}
+
+private fun parseDiscoveryDuration(raw: String): Long? {
+    val text = raw.trim().replace(Regex("""\s+"""), " ")
+    val clock = Regex("""(?<!\d)(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?!\d)""").find(text)
+    if (clock != null) {
+        val hours = clock.groupValues[1].toLongOrNull() ?: 0L
+        val minutes = clock.groupValues[2].toLongOrNull() ?: return null
+        val seconds = clock.groupValues[3].toLongOrNull() ?: return null
+        return hours * 3600L + minutes * 60L + seconds
+    }
+    val hours = Regex("""(\d+)\s*(?:h|hr|hrs|hour|hours|ساعة|ساعات)""", RegexOption.IGNORE_CASE)
+        .find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+    val minutes = Regex("""(\d+)\s*(?:m|min|mins|minute|minutes|دقيقة|دقائق)""", RegexOption.IGNORE_CASE)
+        .find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+    val seconds = Regex("""(\d+)\s*(?:s|sec|secs|second|seconds|ثانية|ثواني)""", RegexOption.IGNORE_CASE)
+        .find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+    val total = hours * 3600L + minutes * 60L + seconds
+    return total.takeIf { it > 0L }
 }
 
 /**
@@ -4296,8 +4573,7 @@ private fun searchSepiaPeerTubeFilms(rawQuery: String): List<DeepScoutResult> {
     for (index in 0 until minOf(videos.length(), 12)) {
         val video = videos.optJSONObject(index) ?: continue
         if (video.optBoolean("nsfw", false) || video.optBoolean("isLive", false)) continue
-        val duration = video.optInt("duration", 0)
-        if (duration < 40 * 60) continue
+        val duration = video.optInt("duration", 0).coerceAtLeast(0)
         val pageUrl = video.optString("url").trim()
         val title = video.optString("name").trim()
         if (title.isBlank() || !safePublicHttpsUrl(pageUrl)) continue
@@ -4308,7 +4584,6 @@ private fun searchSepiaPeerTubeFilms(rawQuery: String): List<DeepScoutResult> {
         val creator = account?.optString("displayName").orEmpty()
             .ifBlank { account?.optString("name").orEmpty() }
         val description = buildList {
-            add("المدة: ${formatDiscoveryDuration(duration)}")
             if (creator.isNotBlank()) add("الناشر: $creator")
             add("الترخيص المعلن: $licenseLabel")
             add("فيديو طويل من شبكة PeerTube؛ لم يُختبر التشغيل حتى الآن.")
@@ -4334,7 +4609,8 @@ private fun searchSepiaPeerTubeFilms(rawQuery: String): List<DeepScoutResult> {
             year = video.optString("publishedAt").take(4).takeIf { it.matches(Regex("""\d{4}""")) },
             source = "SepiaSearch • فهرس PeerTube العام",
             pageUrl = pageUrl,
-            playableEntry = entry
+            playableEntry = entry,
+            durationSeconds = duration.toLong().takeIf { it > 0L }
         )
     }
     return results.distinctBy { it.pageUrl }
@@ -4514,6 +4790,10 @@ private fun CinemoraHomeScreen(
     stalkerPortals: List<StalkerPortalSubscription>,
     onAddStalkerPortal: (String, String, String, String, String, String, String, String, String, String, String, String, String) -> Boolean,
     onRemoveStalkerPortal: (String) -> Unit,
+    onRemoveStalkerPortals: (List<String>) -> Unit,
+    onRemovePlaylists: (List<String>) -> Unit,
+    onRemoveChannelPlaylists: (List<String>) -> Unit,
+    onRemoveAdultPlaylists: (List<String>) -> Unit,
     privatePinHash: String,
     privateShelfUnlocked: Boolean,
     onPrivateShelfAccessChanged: (Boolean) -> Unit,
@@ -4536,6 +4816,7 @@ private fun CinemoraHomeScreen(
     onSetPrivatePin: (String) -> Unit,
     onClearNewItems: () -> Unit,
     onDeleteCatalogItem: (CatalogEntry) -> Unit,
+    onDeleteCatalogItems: (List<CatalogEntry>) -> Unit,
     onExportM3u: (List<CatalogEntry>) -> Unit,
     exportMessage: String?,
     onPlayCatalog: (CatalogEntry) -> Unit
@@ -4769,6 +5050,10 @@ private fun CinemoraHomeScreen(
                 stalkerPortals = stalkerPortals,
                 onAddStalkerPortal = onAddStalkerPortal,
                 onRemoveStalkerPortal = onRemoveStalkerPortal,
+                onRemoveStalkerPortals = onRemoveStalkerPortals,
+                onRemovePlaylists = onRemovePlaylists,
+                onRemoveChannelPlaylists = onRemoveChannelPlaylists,
+                onRemoveAdultPlaylists = onRemoveAdultPlaylists,
                 privatePinHash = privatePinHash,
                 privateShelfUnlocked = privateShelfUnlocked,
                 onPrivateShelfAccessChanged = onPrivateShelfAccessChanged,
@@ -4791,6 +5076,7 @@ private fun CinemoraHomeScreen(
                 onSetPrivatePin = onSetPrivatePin,
                 onClearNewItems = onClearNewItems,
                 onDeleteItem = onDeleteCatalogItem,
+                onDeleteItems = onDeleteCatalogItems,
                 onExportM3u = onExportM3u,
                 exportMessage = exportMessage,
                 onPlay = onPlayCatalog
@@ -4951,6 +5237,10 @@ private fun CatalogSection(
     stalkerPortals: List<StalkerPortalSubscription>,
     onAddStalkerPortal: (String, String, String, String, String, String, String, String, String, String, String, String, String) -> Boolean,
     onRemoveStalkerPortal: (String) -> Unit,
+    onRemoveStalkerPortals: (List<String>) -> Unit,
+    onRemovePlaylists: (List<String>) -> Unit,
+    onRemoveChannelPlaylists: (List<String>) -> Unit,
+    onRemoveAdultPlaylists: (List<String>) -> Unit,
     privatePinHash: String,
     privateShelfUnlocked: Boolean,
     onPrivateShelfAccessChanged: (Boolean) -> Unit,
@@ -4973,6 +5263,7 @@ private fun CatalogSection(
     onSetPrivatePin: (String) -> Unit,
     onClearNewItems: () -> Unit,
     onDeleteItem: (CatalogEntry) -> Unit,
+    onDeleteItems: (List<CatalogEntry>) -> Unit,
     onExportM3u: (List<CatalogEntry>) -> Unit,
     exportMessage: String?,
     onPlay: (CatalogEntry) -> Unit
@@ -4988,6 +5279,7 @@ private fun CatalogSection(
     var page by rememberSaveable { mutableIntStateOf(0) }
     var selectedChannelSource by rememberSaveable { mutableStateOf("الكل") }
     var selectedCustomPlaylistSource by rememberSaveable { mutableStateOf("الكل") }
+    var selectedCatalogKeys by rememberSaveable { mutableStateOf(emptySet<String>()) }
     val channelSourceOptions = remember(channels) { channels.map { it.source }.distinct().sorted() }
     val customPlaylistSourceOptions = remember(customPlaylistUrls, m3uItems) {
         (customPlaylistUrls.map(::customPlaylistSourceName) + m3uItems.map { it.source }).distinct()
@@ -5295,6 +5587,7 @@ private fun CatalogSection(
 
     var lastFilterShelf by rememberSaveable { mutableStateOf(selectedShelf) }
     LaunchedEffect(selectedShelf) {
+        selectedCatalogKeys = emptySet()
         // Saveable state is restored when returning from a movie page; do not reset it
         // unless the user actually selected another shelf during this composition.
         if (lastFilterShelf != selectedShelf) {
@@ -5419,6 +5712,7 @@ private fun CatalogSection(
     val pages = ((filtered.size + pageSize - 1) / pageSize).coerceAtLeast(1)
     val currentPage = page.coerceIn(0, pages - 1)
     val pageItems = filtered.drop(currentPage * pageSize).take(pageSize)
+    val selectedCatalogItems = filtered.filter { catalogKey(it) in selectedCatalogKeys }
     LaunchedEffect(items.size, newItems.size, channels.size, privateItems.size, selectedShelf, statusFilter) {
         page = 0
     }
@@ -5761,12 +6055,14 @@ private fun CatalogSection(
                             onShelfSelected("إدارة M3U")
                             page = 0
                         },
-                        onRemove = onRemovePlaylist
+                        onRemove = onRemovePlaylist,
+                        onRemoveMany = onRemovePlaylists
                     )
                     SavedPlaylistsPanel(
                         title = "قوائم الأفلام والمسلسلات",
                         urls = customPlaylistUrls,
                         onRemove = onRemovePlaylist,
+                        onRemoveMany = onRemovePlaylists,
                         onBrowse = { url ->
                             selectedCustomPlaylistSource = customPlaylistSourceName(url)
                             onShelfSelected("إدارة M3U")
@@ -6019,7 +6315,8 @@ private fun CatalogSection(
                     ) { Text("التحقق من بوابة MAG وجلب القنوات") }
                     SavedStalkerPortalsPanel(
                         portals = stalkerPortals,
-                        onRemove = onRemoveStalkerPortal
+                        onRemove = onRemoveStalkerPortal,
+                        onRemoveMany = onRemoveStalkerPortals
                     )
                     if (magMessage != null) {
                         Text(magMessage.orEmpty(), color = Gold, fontSize = 11.sp, lineHeight = 16.sp)
@@ -6033,6 +6330,7 @@ private fun CatalogSection(
                         title = "إدارة قوائم القنوات المضافة",
                         urls = channelPlaylistUrls,
                         onRemove = onRemoveChannelPlaylist,
+                        onRemoveMany = onRemoveChannelPlaylists,
                         onBrowse = { url ->
                             selectedChannelSource = channelPlaylistSourceName(url)
                             onShelfSelected("القنوات")
@@ -6045,7 +6343,8 @@ private fun CatalogSection(
                         counts = channels.filter { it.source.startsWith("ملف محلي •") }
                             .groupingBy { it.source }.eachCount(),
                         onSelect = { source -> selectedChannelSource = source; page = 0 },
-                        onRemove = onRemoveChannelPlaylist
+                        onRemove = onRemoveChannelPlaylist,
+                        onRemoveMany = onRemoveChannelPlaylists
                     )
                     if (playlistMessage != null) {
                         Text(playlistMessage.orEmpty(), color = Gold, fontSize = 11.sp)
@@ -6110,7 +6409,8 @@ private fun CatalogSection(
                     SavedPlaylistsPanel(
                         title = "إدارة القوائم الخاصة",
                         urls = privatePlaylistUrls,
-                        onRemove = onRemovePrivatePlaylist
+                        onRemove = onRemovePrivatePlaylist,
+                        onRemoveMany = onRemoveAdultPlaylists
                     )
                     if (playlistMessage != null) {
                         Text(playlistMessage.orEmpty(), color = Gold, fontSize = 11.sp)
@@ -6214,6 +6514,17 @@ private fun CatalogSection(
             }
             Text("حالة التشغيل مبنية على آخر اختبار لهذا الرابط على جهازك، وقد تتغير لاحقاً.",
                 color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
+            if (filtered.isNotEmpty()) {
+                BulkDeleteActions(
+                    totalCount = filtered.size,
+                    selectedCount = selectedCatalogItems.size,
+                    itemLabel = "عنصر من النتائج الحالية",
+                    onSelectAll = { selectedCatalogKeys = filtered.map(::catalogKey).toSet() },
+                    onClearSelection = { selectedCatalogKeys = emptySet() },
+                    onDeleteSelected = { onDeleteItems(selectedCatalogItems); selectedCatalogKeys = emptySet() },
+                    onDeleteAll = { onDeleteItems(filtered); selectedCatalogKeys = emptySet() }
+                )
+            }
             Text(
                 "النتائج: " + filtered.size + " • الصفحة " + (currentPage + 1) + " من " + pages,
                 color = Muted, fontSize = 11.sp
@@ -6243,6 +6554,12 @@ private fun CatalogSection(
                                 modifier = Modifier.weight(1f),
                                 onPlay = { onPlay(entry) },
                                 onDelete = { onDeleteItem(entry) },
+                                isSelected = catalogKey(entry) in selectedCatalogKeys,
+                                onToggleSelection = {
+                                    val key = catalogKey(entry)
+                                    selectedCatalogKeys = if (key in selectedCatalogKeys) selectedCatalogKeys - key
+                                        else selectedCatalogKeys + key
+                                },
                                 isFavorite = catalogKey(entry) in favoriteKeys,
                                 onToggleFavorite = { onToggleFavorite(entry) }
                             )
@@ -6343,6 +6660,8 @@ private fun CinematicPosterCard(
     modifier: Modifier = Modifier,
     onPlay: () -> Unit,
     onDelete: () -> Unit,
+    isSelected: Boolean,
+    onToggleSelection: () -> Unit,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit
 ) {
@@ -6392,6 +6711,13 @@ private fun CinematicPosterCard(
                 }
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 7.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(checked = isSelected, onCheckedChange = { onToggleSelection() })
+                    Text("تحديد للحذف", color = if (isSelected) Gold else Muted, fontSize = 9.sp)
+                }
                 Text(
                     entry.title,
                     color = Ivory,
@@ -6467,10 +6793,74 @@ private fun FormatPill(label: String) {
 
 
 @Composable
+private fun BulkDeleteActions(
+    totalCount: Int,
+    selectedCount: Int,
+    itemLabel: String,
+    onSelectAll: () -> Unit,
+    onClearSelection: () -> Unit,
+    onDeleteSelected: () -> Unit,
+    onDeleteAll: () -> Unit
+) {
+    var pending by remember(itemLabel) { mutableStateOf<String?>(null) }
+    if (totalCount <= 0) return
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            OutlinedButton(
+                onClick = onSelectAll,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 6.dp)
+            ) { Text("تحديد الكل", fontSize = 9.sp) }
+            OutlinedButton(
+                onClick = onClearSelection,
+                enabled = selectedCount > 0,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 6.dp)
+            ) { Text("إلغاء التحديد", fontSize = 9.sp) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Button(
+                onClick = { pending = "selected" },
+                enabled = selectedCount > 0,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8C3438), contentColor = Color.White)
+            ) { Text("حذف المحدد ($selectedCount)", fontSize = 9.sp) }
+            OutlinedButton(
+                onClick = { pending = "all" },
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF9B91))
+            ) { Text("حذف الكل ($totalCount)", fontSize = 9.sp) }
+        }
+    }
+    if (pending != null) {
+        val deletingAll = pending == "all"
+        val count = if (deletingAll) totalCount else selectedCount
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text(if (deletingAll) "تأكيد حذف جميع العناصر" else "تأكيد حذف العناصر المحددة") },
+            text = {
+                Text("سيتم حذف $count من $itemLabel المحفوظة على هذا الجهاز. لا يمكن التراجع عن الحذف.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (deletingAll) onDeleteAll() else onDeleteSelected()
+                    pending = null
+                }) { Text("تأكيد الحذف", color = Color(0xFFFF9B91)) }
+            },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text("إلغاء") } }
+        )
+    }
+}
+
+@Composable
 private fun SavedStalkerPortalsPanel(
     portals: List<StalkerPortalSubscription>,
-    onRemove: (String) -> Unit
+    onRemove: (String) -> Unit,
+    onRemoveMany: (List<String>) -> Unit
 ) {
+    var selectedIds by remember { mutableStateOf(emptySet<String>()) }
     if (portals.isEmpty()) return
     Card(
         Modifier.fillMaxWidth(),
@@ -6483,6 +6873,15 @@ private fun SavedStalkerPortalsPanel(
         ) {
             Text("اشتراكات MAG المحفوظة • ${portals.size}", color = Gold,
                 fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            BulkDeleteActions(
+                totalCount = portals.size,
+                selectedCount = selectedIds.size,
+                itemLabel = "اشتراك MAG",
+                onSelectAll = { selectedIds = portals.map { it.id }.toSet() },
+                onClearSelection = { selectedIds = emptySet() },
+                onDeleteSelected = { onRemoveMany(selectedIds.toList()); selectedIds = emptySet() },
+                onDeleteAll = { onRemoveMany(portals.map { it.id }); selectedIds = emptySet() }
+            )
             portals.forEachIndexed { index, portal ->
                 var expanded by remember(portal.id) { mutableStateOf(false) }
                 var revealPassword by remember(portal.id) { mutableStateOf(false) }
@@ -6490,8 +6889,12 @@ private fun SavedStalkerPortalsPanel(
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        Checkbox(checked = portal.id in selectedIds,
+                            onCheckedChange = { checked ->
+                                selectedIds = if (checked) selectedIds + portal.id else selectedIds - portal.id
+                            })
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(portal.name.ifBlank { "اشتراك MAG ${index + 1}" }, color = Ivory,
                                 fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -6560,8 +6963,10 @@ private fun SavedLocalM3uFilesPanel(
     sources: List<String>,
     counts: Map<String, Int>,
     onSelect: (String) -> Unit,
-    onRemove: (String) -> Unit
+    onRemove: (String) -> Unit,
+    onRemoveMany: (List<String>) -> Unit
 ) {
+    var selectedSources by remember { mutableStateOf(emptySet<String>()) }
     if (sources.isEmpty()) return
     Card(
         Modifier.fillMaxWidth(),
@@ -6574,12 +6979,25 @@ private fun SavedLocalM3uFilesPanel(
         ) {
             Text("ملفات M3U المحلية المستوردة • ${sources.size}", color = Gold,
                 fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            BulkDeleteActions(
+                totalCount = sources.size,
+                selectedCount = selectedSources.size,
+                itemLabel = "ملف M3U محلي",
+                onSelectAll = { selectedSources = sources.toSet() },
+                onClearSelection = { selectedSources = emptySet() },
+                onDeleteSelected = { onRemoveMany(selectedSources.toList()); selectedSources = emptySet() },
+                onDeleteAll = { onRemoveMany(sources); selectedSources = emptySet() }
+            )
             sources.forEachIndexed { index, source ->
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Checkbox(checked = source in selectedSources,
+                        onCheckedChange = { checked ->
+                            selectedSources = if (checked) selectedSources + source else selectedSources - source
+                        })
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(source.substringAfter("ملف محلي • "), color = Ivory,
                             fontSize = 10.sp, maxLines = 2)
@@ -6606,11 +7024,22 @@ private fun SavedLocalFilesPanel(
     sources: List<String>,
     items: List<CatalogEntry>,
     onBrowse: (String) -> Unit,
-    onRemove: ((String) -> Unit)? = null
+    onRemove: ((String) -> Unit)? = null,
+    onRemoveMany: (List<String>) -> Unit
 ) {
+    var selectedSources by remember(title) { mutableStateOf(emptySet<String>()) }
     if (sources.isEmpty()) return
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("$title • ${sources.size}", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        BulkDeleteActions(
+            totalCount = sources.size,
+            selectedCount = selectedSources.size,
+            itemLabel = "ملف M3U محلي",
+            onSelectAll = { selectedSources = sources.toSet() },
+            onClearSelection = { selectedSources = emptySet() },
+            onDeleteSelected = { onRemoveMany(selectedSources.toList()); selectedSources = emptySet() },
+            onDeleteAll = { onRemoveMany(sources); selectedSources = emptySet() }
+        )
         sources.forEachIndexed { index, source ->
             val count = items.count { it.source == source }
             Card(
@@ -6621,8 +7050,12 @@ private fun SavedLocalFilesPanel(
                 Row(
                     Modifier.fillMaxWidth().padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    Checkbox(checked = source in selectedSources,
+                        onCheckedChange = { checked ->
+                            selectedSources = if (checked) selectedSources + source else selectedSources - source
+                        })
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(source.removePrefix("ملف محلي • ").substringBeforeLast(" • "),
                             color = Ivory, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -6648,8 +7081,10 @@ private fun SavedPlaylistsPanel(
     title: String,
     urls: List<String>,
     onRemove: (String) -> Unit,
+    onRemoveMany: (List<String>) -> Unit,
     onBrowse: ((String) -> Unit)? = null
 ) {
+    var selectedUrls by remember(title) { mutableStateOf(emptySet<String>()) }
     if (urls.isEmpty()) return
     Column(
         Modifier.fillMaxWidth(),
@@ -6657,6 +7092,15 @@ private fun SavedPlaylistsPanel(
     ) {
         Text(title + " • " + urls.size, color = Gold,
             fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        BulkDeleteActions(
+            totalCount = urls.size,
+            selectedCount = selectedUrls.size,
+            itemLabel = "اشتراك M3U / Xtream",
+            onSelectAll = { selectedUrls = urls.toSet() },
+            onClearSelection = { selectedUrls = emptySet() },
+            onDeleteSelected = { onRemoveMany(selectedUrls.toList()); selectedUrls = emptySet() },
+            onDeleteAll = { onRemoveMany(urls); selectedUrls = emptySet() }
+        )
         urls.forEachIndexed { index, url ->
             var expanded by remember(url) { mutableStateOf(false) }
             var revealPassword by remember(url) { mutableStateOf(false) }
@@ -6678,8 +7122,12 @@ private fun SavedPlaylistsPanel(
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
+                        Checkbox(checked = url in selectedUrls,
+                            onCheckedChange = { checked ->
+                                selectedUrls = if (checked) selectedUrls + url else selectedUrls - url
+                            })
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(address.host.orEmpty().ifBlank { "مصدر محلي محفوظ" },
                                 color = Ivory, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
