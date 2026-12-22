@@ -5148,7 +5148,7 @@ private fun CinemoraHomeScreen(
                 onExportM3u = onExportM3u,
                 exportMessage = exportMessage,
                 onPlay = onPlayCatalog
-            }
+            )
             }
 
             item {
