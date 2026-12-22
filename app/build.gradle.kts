@@ -17,7 +17,7 @@ android {
     buildTypes {
         getByName("debug") {
             // Use a fresh standalone package identity so 0.9.0 installs alongside older previews without replacing them.
-            applicationIdSuffix = ".standalone090"
+            applicationIdSuffix = ".standalone097fix"
         }
     }
     dynamicFeatures += setOf(":speechpack")
