@@ -6748,6 +6748,68 @@ private fun FormatPill(label: String) {
 
 
 @Composable
+private fun BulkDeleteActions(
+    totalCount: Int,
+    selectedCount: Int,
+    itemLabel: String,
+    onSelectAll: () -> Unit,
+    onClearSelection: () -> Unit,
+    onDeleteSelected: () -> Unit,
+    onDeleteAll: () -> Unit
+) {
+    var pending by remember(itemLabel) { mutableStateOf<String?>(null) }
+    if (totalCount <= 0) return
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            OutlinedButton(
+                onClick = onSelectAll,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 6.dp)
+            ) { Text("تحديد الكل", fontSize = 9.sp) }
+            OutlinedButton(
+                onClick = onClearSelection,
+                enabled = selectedCount > 0,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 6.dp)
+            ) { Text("إلغاء التحديد", fontSize = 9.sp) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Button(
+                onClick = { pending = "selected" },
+                enabled = selectedCount > 0,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8C3438), contentColor = Color.White)
+            ) { Text("حذف المحدد ($selectedCount)", fontSize = 9.sp) }
+            OutlinedButton(
+                onClick = { pending = "all" },
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF9B91))
+            ) { Text("حذف الكل ($totalCount)", fontSize = 9.sp) }
+        }
+    }
+    if (pending != null) {
+        val deletingAll = pending == "all"
+        val count = if (deletingAll) totalCount else selectedCount
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text(if (deletingAll) "تأكيد حذف جميع العناصر" else "تأكيد حذف العناصر المحددة") },
+            text = {
+                Text("سيتم حذف $count من $itemLabel المحفوظة على هذا الجهاز. لا يمكن التراجع عن الحذف.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (deletingAll) onDeleteAll() else onDeleteSelected()
+                    pending = null
+                }) { Text("تأكيد الحذف", color = Color(0xFFFF9B91)) }
+            },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text("إلغاء") } }
+        )
+    }
+}
+
+@Composable
 private fun SavedStalkerPortalsPanel(
     portals: List<StalkerPortalSubscription>,
     onRemove: (String) -> Unit
