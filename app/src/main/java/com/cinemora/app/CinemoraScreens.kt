@@ -5283,62 +5283,63 @@ private fun matchesSeriesSection(entry: CatalogEntry, section: String): Boolean 
 }
 
 private data class CatalogSectionArgs(
-    selectedShelf: String
-        onShelfSelected: (String) -> Unit
-        items: List<CatalogEntry>
-        m3uItems: List<CatalogEntry>
-        m3uRefreshing: Boolean
-        m3uMessage: String?
-        onRefreshM3uPlaylists: () -> Unit
-        newItems: List<CatalogEntry>
-        channels: List<CatalogEntry>
-        privateItems: List<CatalogEntry>
-        playbackStatuses: Map<String, String>
-        favoriteEntries: List<CatalogEntry>
-        favoriteKeys: Set<String>
-        onToggleFavorite: (CatalogEntry) -> Unit
-        customPlaylistCount: Int
-        channelPlaylistCount: Int
-        privatePlaylistCount: Int
-        customPlaylistUrls: List<String>
-        channelPlaylistUrls: List<String>
-        privatePlaylistUrls: List<String>
-        localMovieFiles: List<String>
-        localChannelFiles: List<String>
-        localPrivateFiles: List<String>
-        stalkerPortals: List<StalkerPortalSubscription>
-        onAddStalkerPortal: (String, String, String, String, String, String, String, String, String, String, String, String, String) -> Boolean
-        onRemoveStalkerPortal: (String) -> Unit
-        onRemoveStalkerPortals: (List<String>) -> Unit
-        onRemovePlaylists: (List<String>) -> Unit
-        onRemoveChannelPlaylists: (List<String>) -> Unit
-        onRemoveAdultPlaylists: (List<String>) -> Unit
-        privatePinHash: String
-        privateShelfUnlocked: Boolean
-        onPrivateShelfAccessChanged: (Boolean) -> Unit
-        isLoading: Boolean
-        error: String?
-        libraryRefreshWarning: String?
-        channelRefreshMessage: String?
-        channelRefreshing: Boolean
-        onRefreshChannelPlaylists: (Boolean) -> Unit
-        isResolving: Boolean
-        onLoad: () -> Unit
-        onAddPlaylist: (String) -> Boolean
-        onAddChannelPlaylist: (String) -> Boolean
-        onAddChannelPlaylists: (List<String>) -> Int
-        onAddPrivatePlaylist: (String) -> Boolean
-        onImportLocalPlaylist: (String) -> Unit
-        onRemovePlaylist: (String) -> Unit
-        onRemoveChannelPlaylist: (String) -> Unit
-        onRemovePrivatePlaylist: (String) -> Unit
-        onSetPrivatePin: (String) -> Unit
-        onClearNewItems: () -> Unit
-        onDeleteItem: (CatalogEntry) -> Unit
-        onDeleteItems: (List<CatalogEntry>) -> Unit
-        onExportM3u: (List<CatalogEntry>) -> Unit
-        exportMessage: String?
-        onPlay: (CatalogEntry) -> Unit
+    val selectedShelf: String,
+    val onShelfSelected: (String) -> Unit,
+    val items: List<CatalogEntry>,
+    val m3uItems: List<CatalogEntry>,
+    val m3uRefreshing: Boolean,
+    val m3uMessage: String?,
+    val onRefreshM3uPlaylists: () -> Unit,
+    val newItems: List<CatalogEntry>,
+    val channels: List<CatalogEntry>,
+    val privateItems: List<CatalogEntry>,
+    val playbackStatuses: Map<String, String>,
+    val favoriteEntries: List<CatalogEntry>,
+    val favoriteKeys: Set<String>,
+    val onToggleFavorite: (CatalogEntry) -> Unit,
+    val customPlaylistCount: Int,
+    val channelPlaylistCount: Int,
+    val privatePlaylistCount: Int,
+    val customPlaylistUrls: List<String>,
+    val channelPlaylistUrls: List<String>,
+    val privatePlaylistUrls: List<String>,
+    val localMovieFiles: List<String>,
+    val localChannelFiles: List<String>,
+    val localPrivateFiles: List<String>,
+    val stalkerPortals: List<StalkerPortalSubscription>,
+    val onAddStalkerPortal: (String, String, String, String, String, String, String, String, String, String, String, String, String) -> Boolean,
+    val onRemoveStalkerPortal: (String) -> Unit,
+    val onRemoveStalkerPortals: (List<String>) -> Unit,
+    val onRemovePlaylists: (List<String>) -> Unit,
+    val onRemoveChannelPlaylists: (List<String>) -> Unit,
+    val onRemoveAdultPlaylists: (List<String>) -> Unit,
+    val privatePinHash: String,
+    val privateShelfUnlocked: Boolean,
+    val onPrivateShelfAccessChanged: (Boolean) -> Unit,
+    val isLoading: Boolean,
+    val error: String?,
+    val libraryRefreshWarning: String?,
+    val channelRefreshMessage: String?,
+    val channelRefreshing: Boolean,
+    val onRefreshChannelPlaylists: (Boolean) -> Unit,
+    val isResolving: Boolean,
+    val onLoad: () -> Unit,
+    val onAddPlaylist: (String) -> Boolean,
+    val onAddChannelPlaylist: (String) -> Boolean,
+    val onAddChannelPlaylists: (List<String>) -> Int,
+    val onAddPrivatePlaylist: (String) -> Boolean,
+    val onImportLocalPlaylist: (String) -> Unit,
+    val onRemovePlaylist: (String) -> Unit,
+    val onRemoveChannelPlaylist: (String) -> Unit,
+    val onRemovePrivatePlaylist: (String) -> Unit,
+    val onSetPrivatePin: (String) -> Unit,
+    val onClearNewItems: () -> Unit,
+    val onDeleteItem: (CatalogEntry) -> Unit,
+    val onDeleteItems: (List<CatalogEntry>) -> Unit,
+    val onExportM3u: (List<CatalogEntry>) -> Unit,
+    val exportMessage: String?,
+    val onPlay: (CatalogEntry) -> Unit,
+    val ),
 )
 
 @Composable
