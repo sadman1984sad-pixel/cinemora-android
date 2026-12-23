@@ -71,21 +71,21 @@ echo "SMOKE_STAGE=first_launch_passed"
 
 echo "SMOKE_STAGE=force_stop_for_cold_relaunch"
 adb shell am force-stop "$pkg"
-sleep 2
 stopped=0
 attempt=1
-while [ "$attempt" -le 15 ]; do
-  stopped_state="$(adb shell dumpsys package "$pkg" | grep -E 'User 0:.*stopped=true' || true)"
-  if [ -n "$stopped_state" ]; then
+while [ "$attempt" -le 20 ]; do
+  running_pid="$(adb shell pidof "$pkg" 2>/dev/null | tr -d '\r' || true)"
+  if [ -z "$running_pid" ]; then
     stopped=1
     break
   fi
+  echo "Waiting for the app process to stop ($attempt/20): $running_pid"
   sleep 1
   attempt=$((attempt + 1))
 done
 if [ "$stopped" -ne 1 ]; then
-  echo "Package did not enter force-stopped state."
-  adb shell dumpsys package "$pkg" || true
+  echo "CINEMORA process remained alive after force-stop."
+  adb shell dumpsys activity activities || true
   adb logcat -d -t 8000 || true
   exit 1
 fi
