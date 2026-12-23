@@ -4012,6 +4012,127 @@ private fun SmartFilmDiscoveryScreen(
     }
 }
 
+
+private data class FreeFilmProvider(
+    val name: String,
+    val domain: String,
+    val regionNote: String,
+    val browseUrl: String
+)
+
+private val FREE_FILM_PROVIDERS = listOf(
+    FreeFilmProvider("ABEMA", "abema.tv", "اليابان", "https://abema.tv/video/genre/movie"),
+    FreeFilmProvider("Plex", "watch.plex.tv", "دولي", "https://watch.plex.tv/ja/on-demand/category/romance"),
+    FreeFilmProvider("Viki", "viki.com", "مجاني جزئياً", "https://www.viki.com/"),
+    FreeFilmProvider("iQIYI", "iq.com", "مجاني جزئياً", "https://www.iq.com/movie?lang=en_us"),
+    FreeFilmProvider("WeTV", "wetv.vip", "مجاني جزئياً", "https://wetv.vip/"),
+    FreeFilmProvider("Mango TV", "mgtv.com", "حسب المنطقة", "https://www.mgtv.com/"),
+    FreeFilmProvider("ARTE", "arte.tv", "عناوين عالمية", "https://www.arte.tv/en/videos/cinema/"),
+    FreeFilmProvider("ElectricNOW", "electricnow.tv", "تحقق من المنطقة", "https://electricnow.tv/"),
+    FreeFilmProvider("Tubi", "tubitv.com", "حسب الدولة", "https://tubitv.com/"),
+    FreeFilmProvider("Kanopy", "kanopy.com", "بطاقة مكتبة", "https://www.kanopy.com/"),
+    FreeFilmProvider("Hoopla", "hoopladigital.com", "مكتبة مشاركة", "https://www.hoopladigital.com/"),
+    FreeFilmProvider("Prime Video", "primevideo.com", "حسب متجر الحساب", "https://www.primevideo.com/"),
+    FreeFilmProvider("SBS On Demand", "sbs.com.au", "أستراليا", "https://www.sbs.com.au/ondemand/"),
+    FreeFilmProvider("JustWatch Japan", "justwatch.com", "دليل التوفر", "https://www.justwatch.com/jp/"),
+    FreeFilmProvider("Pluto TV", "pluto.tv", "مجاني بالإعلانات • حسب الدولة", "https://pluto.tv/"),
+    FreeFilmProvider("Filmzie", "filmzie.com", "أفلام مجانية • حسب المنطقة", "https://filmzie.com/"),
+    FreeFilmProvider("RTVE Play", "rtve.es", "إسبانيا • حقوق إقليمية", "https://www.rtve.es/play/"),
+    FreeFilmProvider("France.tv", "france.tv", "فرنسا • بعض العناوين محجوبة إقليمياً", "https://www.france.tv/"),
+    FreeFilmProvider("TV5MONDEplus", "tv5mondeplus.com", "مجموعة أفلام فرنكوفونية • حسب البلد", "https://www.tv5mondeplus.com/"),
+    FreeFilmProvider("The Roku Channel", "therokuchannel.roku.com", "الولايات المتحدة ومناطق محددة", "https://therokuchannel.roku.com/")
+)
+
+@Composable
+private fun FreeFilmProvidersScreen(
+    onPlay: (CatalogEntry) -> Unit
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card(
+            Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = Panel)
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(15.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CinemoraBrandMark(size = 42.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("مصادر المشاهدة", color = Ivory, fontSize = 19.sp,
+                            fontWeight = FontWeight.ExtraBold)
+                        Text("منصات ومكتبات رسمية • حسب المنطقة", color = Muted, fontSize = 10.sp)
+                    }
+                    SummaryPill(FREE_FILM_PROVIDERS.size.toString() + " منصة")
+                }
+                Text(
+                    "اختر منصة لفتح صفحتها الرسمية داخل CINEMORA. اكتب اسم الفيلم أولاً ليظهر في بطاقة الانتقال، ثم ابحث من واجهة المنصة نفسها.",
+                    color = Muted, fontSize = 11.sp, lineHeight = 17.sp
+                )
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("اسم الفيلم الذي تريد البحث عنه") },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Ivory, unfocusedTextColor = Ivory,
+                        focusedBorderColor = Gold, unfocusedBorderColor = Border,
+                        focusedLabelColor = Gold, cursorColor = Gold
+                    ),
+                    shape = RoundedCornerShape(16.dp)
+                )
+            }
+        }
+        FREE_FILM_PROVIDERS.chunked(2).forEach { group ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                group.forEach { provider ->
+                    OutlinedButton(
+                        onClick = {
+                            val term = query.trim()
+                            val entry = CatalogEntry(
+                                title = if (term.isBlank()) "استعراض مكتبة ${provider.name}"
+                                    else "البحث عن «$term» في ${provider.name}",
+                                category = "مصادر المشاهدة الرسمية",
+                                contentType = "مصدر",
+                                language = null,
+                                year = null,
+                                logoUrl = null,
+                                streamUrls = listOf(provider.browseUrl),
+                                source = "${provider.name} • الصفحة الرسمية • ${provider.regionNote}",
+                                country = provider.regionNote
+                            )
+                            onPlay(entry)
+                        },
+                        modifier = Modifier.weight(1f).heightIn(min = 66.dp),
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 8.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Border),
+                        shape = RoundedCornerShape(18.dp)
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(provider.name, color = Ivory, fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(provider.regionNote, color = Muted, fontSize = 8.sp, maxLines = 1)
+                        }
+                    }
+                }
+                repeat(2 - group.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+        Text(
+            "قد تتطلب بعض المنصات اشتراكاً أو حساباً أو تقييداً جغرافياً. فتح صفحة المنصة لا يعني أن الفيلم متاح أو مجاني، ولا تتجاوز CINEMORA تسجيل الدخول أو DRM أو قيود المنطقة.",
+            color = Muted, fontSize = 10.sp, lineHeight = 15.sp
+        )
+    }
+}
+
 private fun playbackUrlPriority(rawUrl: String): Int {
     val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return 9
     val path = uri.path.orEmpty().lowercase(Locale.ROOT)
@@ -4850,7 +4971,7 @@ private fun CinemoraHomeScreen(
                 }
                 NavigationBarItem(
                     selected = moreMenuExpanded || selectedShelf in
-                        listOf("القنوات", "إدارة M3U", "القائمة الجديدة", "القسم الخاص", "مكتبتي"),
+                        listOf("القنوات", "إدارة M3U", "القائمة الجديدة", "القسم الخاص", "مكتبتي", "مصادر المشاهدة"),
                     onClick = { moreMenuExpanded = true },
                     icon = {
                         Box {
@@ -4864,7 +4985,8 @@ private fun CinemoraHomeScreen(
                                     "المفضلة" to "المفضلة",
                                     "IPTV والاشتراكات" to "القنوات",
                                     "إدارة قوائم M3U" to "إدارة M3U",
-                                                "وصل حديثاً" to "القائمة الجديدة"
+                                                "وصل حديثاً" to "القائمة الجديدة",
+                                                "مصادر المشاهدة" to "مصادر المشاهدة"
                                 ).forEach { (label, destination) ->
                                     DropdownMenuItem(
                                         text = { Text(label) },
@@ -5348,6 +5470,11 @@ private fun CatalogSection(args: CatalogSectionArgs) {
     var privatePinError by rememberSaveable { mutableStateOf<String?>(null) }
     val pageSize = 20
 
+    if (selectedShelf == "مصادر المشاهدة") {
+        FreeFilmProvidersScreen(onPlay = onPlay)
+        return
+    }
+
     if (selectedShelf == "التتبّع الذكي") {
         SmartFilmDiscoveryScreen(onPlay = onPlay)
         return
@@ -5529,6 +5656,7 @@ private fun CatalogSection(args: CatalogSectionArgs) {
                 Text(
                     when (selectedShelf) {
                         "التتبّع الذكي" -> "التتبّع الذكي وصيّاد الأفلام"
+                        "مصادر المشاهدة" -> "مصادر المشاهدة الرسمية"
                         "القنوات" -> "تلفزيون سينيمورا"
                         "القائمة الجديدة" -> "وصل حديثاً"
                         "إدارة M3U" -> "إدارة قوائم M3U"
