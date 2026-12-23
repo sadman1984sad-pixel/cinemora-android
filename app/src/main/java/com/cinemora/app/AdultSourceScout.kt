@@ -173,7 +173,10 @@ internal fun AdultSourceScoutPanel(
         }
         val census = loaded.first
         val candidates = loaded.second
-        val merged = mergeAdultSources(adultSourceCatalogue, census + candidates)
+        // Catalogue merging can involve tens of thousands of domains; keep it off Android's UI thread.
+        val merged = withContext(Dispatchers.Default) {
+            mergeAdultSources(adultSourceCatalogue, census + candidates)
+        }
         sourceCatalogue = merged
         catalogueStatus = "الدليل: ${census.size} مصادر موصوفة من Adult Web Census + ${candidates.size} نطاقاً من قائمة NetAPI الموسّعة الأقل دقة؛ قد تظهر مطابقات خاطئة. النطاق ليس إثباتاً لوجود فيديو أو بث عامل."
     }
@@ -253,8 +256,15 @@ internal fun AdultSourceScoutPanel(
                                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://netapi.com/list-of-adult-websites/"))) }
                             }) { Text("NetAPI • CC BY 4.0", color = Color(0xFFB78CFF), fontSize = 9.sp) }
                         }
+                        val sourceCounts = remember(sourceCatalogue) {
+                            Triple(
+                                sourceCatalogue.count { it.category != "mature" && it.category != "candidate" },
+                                sourceCatalogue.count { it.category == "mature" },
+                                sourceCatalogue.count { it.category == "candidate" }
+                            )
+                        }
                         Text(
-                            "مصادر موصوفة: ${sourceCatalogue.count { it.category != "mature" && it.category != "candidate" }} • سينما ناضجة: ${sourceCatalogue.count { it.category == "mature" }} • نطاقات مرشحة: ${sourceCatalogue.count { it.category == "candidate" }}",
+                            "مصادر موصوفة: ${sourceCounts.first} • سينما ناضجة: ${sourceCounts.second} • نطاقات مرشحة: ${sourceCounts.third}",
                             color = Color(0xFFA99FBD), fontSize = 9.sp, lineHeight = 14.sp
                         )
                         Row(
@@ -567,33 +577,34 @@ private suspend fun searchAdultSourcePages(
     val yearMatch = Regex("""(?<!\d)(18[89]\d|19\d{2}|20\d{2}|2100)(?!\d)""").find(clean)?.value
     val titleOnly = clean.replace(Regex("""(?<!\d)(18[89]\d|19\d{2}|20\d{2}|2100)(?!\d)"""), " ")
         .replace(Regex("""\s+"""), " ").trim().ifBlank { clean }
+    // Use exact-title and discovery variants: search engines often omit a result
+    // when the title is quoted too strictly or when "adult video" is over-specific.
     val searchTerms = when {
         matureOnly -> listOf(
             "\"$clean\" film",
-            "\"$clean\" movie streaming",
+            "\"$clean\" movie",
+            "\"$titleOnly\" video",
+            "\"$titleOnly\" clip",
             "\"$titleOnly\" watch online",
             "\"$titleOnly\" full movie",
             "\"$titleOnly\" película completa",
             "\"$titleOnly\" pelicula completa"
         )
-        includesMature -> listOf(
-            "\"$clean\" adult video",
-            "\"$clean\" adult clip",
-            "\"$clean\" full video",
-            "\"$titleOnly\" watch online",
-            "\"$titleOnly\" película completa",
-            "\"$titleOnly\" pelicula completa"
-        )
         else -> listOf(
             "\"$clean\" adult video",
-            "\"$clean\" adult clip",
-            "\"$clean\" full video",
+            "\"$clean\" video",
+            "\"$clean\" clip",
+            "\"$titleOnly\" full video",
             "\"$titleOnly\" watch online",
+            "\"$titleOnly\" streaming",
             "\"$titleOnly\" película completa",
             "\"$titleOnly\" pelicula completa"
         )
     }.let { terms ->
-        if (yearMatch != null) (terms + "\"$titleOnly\" \"$yearMatch\" video") else terms
+        if (yearMatch != null) terms + listOf(
+            "\"$titleOnly\" \"$yearMatch\" video",
+            "\"$titleOnly\" \"$yearMatch\" clip"
+        ) else terms
     }.distinct()
     val engines = listOf(
         "https://html.duckduckgo.com/html/?q=",
@@ -671,13 +682,17 @@ private suspend fun searchAdultSourcePages(
                 matchedFromEngine++
                 if (found.size >= 100) break
             }
-            // Try another engine for this phrase only when the current one produced no approved-domain hits.
-            if (matchedFromEngine > 0) break
+            // Do not stop at the first engine hit: continue until this phrase has
+            // a useful cross-engine sample, improving coverage across the catalogue.
+            if (matchedFromEngine >= 5) break
         }
     }
 
+    // Include clips as short as five minutes. If an index exposes no duration,
+    // retain the result and label its duration as unknown rather than discarding it.
     val orderedResults = found.values
         .filter { it.productionYear == null || it.productionYear in productionYearFrom..productionYearTo }
+        .filter { it.durationSeconds == null || it.durationSeconds >= 5 * 60L }
         .sortedWith(compareBy<AdultSearchHit> { it.productionYear == null }.thenByDescending { it.productionYear ?: 0 })
         .toMutableList()
 
@@ -923,13 +938,15 @@ private fun loadNetApiAdultCandidates(context: Context): List<AdultSourceSpec> {
 
 private fun parseNetApiAdultCandidates(rawText: String): List<AdultSourceSpec> {
     val domains = LinkedHashSet<String>()
-    rawText.lineSequence().forEach { rawLine ->
+    // Bound both parsing work and retained objects, not just the final mapped list.
+    for (rawLine in rawText.lineSequence()) {
+        if (domains.size >= 50_000) break
         val line = rawLine.trim().lowercase(Locale.ROOT)
-        if (line.isBlank() || line.startsWith("#") || line.startsWith("!")) return@forEach
+        if (line.isBlank() || line.startsWith("#") || line.startsWith("!")) continue
         val domain = line.split(Regex("""\s+""")).lastOrNull().orEmpty().trimEnd('.')
         if (isValidPublicDomain(domain) && !containsAgeRiskSignal(domain)) domains += domain
     }
-    return domains.take(500_000).map { domain ->
+    return domains.map { domain ->
         AdultSourceSpec(
             name = domain,
             domain = domain,
