@@ -938,13 +938,15 @@ private fun loadNetApiAdultCandidates(context: Context): List<AdultSourceSpec> {
 
 private fun parseNetApiAdultCandidates(rawText: String): List<AdultSourceSpec> {
     val domains = LinkedHashSet<String>()
-    rawText.lineSequence().forEach { rawLine ->
+    // Bound both parsing work and retained objects, not just the final mapped list.
+    for (rawLine in rawText.lineSequence()) {
+        if (domains.size >= 50_000) break
         val line = rawLine.trim().lowercase(Locale.ROOT)
-        if (line.isBlank() || line.startsWith("#") || line.startsWith("!")) return@forEach
+        if (line.isBlank() || line.startsWith("#") || line.startsWith("!")) continue
         val domain = line.split(Regex("""\s+""")).lastOrNull().orEmpty().trimEnd('.')
         if (isValidPublicDomain(domain) && !containsAgeRiskSignal(domain)) domains += domain
     }
-    return domains.take(50_000).map { domain ->
+    return domains.map { domain ->
         AdultSourceSpec(
             name = domain,
             domain = domain,
