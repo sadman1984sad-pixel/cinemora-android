@@ -71,10 +71,10 @@ import java.util.Locale
 import java.util.UUID
 
 // CINEMORA Neon identity: near-black surfaces with restrained electric-violet accents.
-private val Ink = Color(0xFF080610)
+private val Ink = Color(0xFF090610)
 private val Panel = Color(0xFF151021)
-private val Gold = Color(0xFFB78CFF)
-private val Ivory = Color(0xFFF4F0FF)
+private val Gold = Color(0xFFC49AFF)
+private val Ivory = Color(0xFFF0EAF8)
 private val Muted = Color(0xFFA99FBD)
 private val Border = Color(0xFF38264F)
 

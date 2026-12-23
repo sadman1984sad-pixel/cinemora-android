@@ -195,20 +195,20 @@ internal fun AdultSourceScoutPanel(
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
                             "ADULT VIDEO SOURCES • 18+",
-                            color = Color(0xFFB78CFF),
+                            color = Color(0xFFC49AFF),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 1.sp
                         )
                         Text(
                             "دليل مصادر الفيديو المقيّدة عمرياً",
-                            color = Color(0xFFF4F0FF),
+                            color = Color(0xFFF0EAF8),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     TextButton(onClick = { expanded = !expanded }) {
-                        Text(if (expanded) "إخفاء" else "إظهار", color = Color(0xFFB78CFF))
+                        Text(if (expanded) "إخفاء" else "إظهار", color = Color(0xFFC49AFF))
                     }
                 }
 
@@ -251,10 +251,10 @@ internal fun AdultSourceScoutPanel(
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = {
                                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://adultwebcensus.com/"))) }
-                            }) { Text("Adult Web Census • المصدر", color = Color(0xFFB78CFF), fontSize = 9.sp) }
+                            }) { Text("Adult Web Census • المصدر", color = Color(0xFFC49AFF), fontSize = 9.sp) }
                             TextButton(onClick = {
                                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://netapi.com/list-of-adult-websites/"))) }
-                            }) { Text("NetAPI • CC BY 4.0", color = Color(0xFFB78CFF), fontSize = 9.sp) }
+                            }) { Text("NetAPI • CC BY 4.0", color = Color(0xFFC49AFF), fontSize = 9.sp) }
                         }
                         val sourceCounts = remember(sourceCatalogue) {
                             Triple(
@@ -276,7 +276,7 @@ internal fun AdultSourceScoutPanel(
                             FilterChip(selected = sourceMode == "mature", onClick = { sourceMode = "mature" }, label = { Text("ناضج غير صريح") })
                         }
                         Text("فلتر سنة الإنتاج • نطاق قابل للتخصيص من 1888 إلى 2100",
-                            color = Color(0xFFB78CFF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            color = Color(0xFFC49AFF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(
                                 value = yearFrom,
@@ -370,7 +370,7 @@ internal fun AdultSourceScoutPanel(
                         ) { Text(if (searching) "جارٍ البحث…" else "ابحث في مصادر الفيديو") }
 
                         status?.let {
-                            Text(it, color = Color(0xFFB78CFF), fontSize = 10.sp, lineHeight = 15.sp)
+                            Text(it, color = Color(0xFFC49AFF), fontSize = 10.sp, lineHeight = 15.sp)
                         }
 
                         if (results.isNotEmpty()) {
@@ -383,9 +383,9 @@ internal fun AdultSourceScoutPanel(
                                         modifier = Modifier.fillMaxWidth().padding(10.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Text(hit.source.name, color = Color(0xFFB78CFF), fontSize = 10.sp,
+                                        Text(hit.source.name, color = Color(0xFFC49AFF), fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold)
-                                        Text(hit.title, color = Color(0xFFF4F0FF), fontSize = 12.sp,
+                                        Text(hit.title, color = Color(0xFFF0EAF8), fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold)
                                         Text(
                                             hit.productionYear?.let { "سنة الإنتاج: $it" } ?: "سنة الإنتاج: غير مؤكدة — يلزم التحقق",
@@ -430,7 +430,7 @@ internal fun AdultSourceScoutPanel(
                             lineHeight = 14.sp
                         )
                         TextButton(onClick = { adultConfirmed = false; results = emptyList(); status = null }) {
-                            Text("إغلاق وضع 18+ وإخفاء النتائج", color = Color(0xFFB78CFF))
+                            Text("إغلاق وضع 18+ وإخفاء النتائج", color = Color(0xFFC49AFF))
                         }
                     }
                 }
