@@ -596,10 +596,10 @@ fun CinemoraPlayerScreen(
         // without reserving the very large 90-second buffer on lower-memory phones.
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                20_000, // minimum buffer
-                60_000, // maximum buffer
-                2_500,  // start playback
-                6_000   // resume after rebuffer
+                30_000, // minimum buffer for variable mobile networks
+                90_000, // maximum buffer, bounded for lower-memory phones
+                4_000,  // initial start threshold
+                8_000   // resume threshold after a network stall
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
@@ -1931,7 +1931,13 @@ fun CinemoraPlayerScreen(
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val durationMs = if (isChannelPlayback || isLiveStream || player.duration < 1_000L) 0L else player.duration.coerceAtLeast(0L)
+                        val seekableLiveWindow = (isChannelPlayback || isLiveStream) &&
+                            player.isCurrentMediaItemSeekable && player.duration >= 1_000L
+                        val durationMs = when {
+                            player.duration < 1_000L -> 0L
+                            (isChannelPlayback || isLiveStream) && !seekableLiveWindow -> 0L
+                            else -> player.duration.coerceAtLeast(0L)
+                        }
                         if (durationMs > 0L) {
                         Slider(
                             value = if (durationMs > 0L) playbackPositionMs.coerceIn(0L, durationMs).toFloat() else 0f,
@@ -1973,10 +1979,11 @@ fun CinemoraPlayerScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text("● LIVE", color = Color(0xFF8AD0A5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    Text("بث مباشر • لا يوجد شريط تقدم زمني", color = Color(0xFFB9C9BE), fontSize = 10.sp)
+                                    Text("بث مباشر • المصدر لا يتيح الإرجاع", color = Color(0xFFB9C9BE), fontSize = 10.sp)
                                 }
                             }
                         }
+                        if (overlayControlsVisible || !isPlaying) {
                         Row(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -2028,6 +2035,7 @@ fun CinemoraPlayerScreen(
                                     }
                                 )
                             }
+                        }
                         }
                     }
                 }
