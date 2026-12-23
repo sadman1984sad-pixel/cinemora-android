@@ -577,33 +577,34 @@ private suspend fun searchAdultSourcePages(
     val yearMatch = Regex("""(?<!\d)(18[89]\d|19\d{2}|20\d{2}|2100)(?!\d)""").find(clean)?.value
     val titleOnly = clean.replace(Regex("""(?<!\d)(18[89]\d|19\d{2}|20\d{2}|2100)(?!\d)"""), " ")
         .replace(Regex("""\s+"""), " ").trim().ifBlank { clean }
+    // Use exact-title and discovery variants: search engines often omit a result
+    // when the title is quoted too strictly or when "adult video" is over-specific.
     val searchTerms = when {
         matureOnly -> listOf(
             "\"$clean\" film",
-            "\"$clean\" movie streaming",
+            "\"$clean\" movie",
+            "\"$titleOnly\" video",
+            "\"$titleOnly\" clip",
             "\"$titleOnly\" watch online",
             "\"$titleOnly\" full movie",
             "\"$titleOnly\" película completa",
             "\"$titleOnly\" pelicula completa"
         )
-        includesMature -> listOf(
-            "\"$clean\" adult video",
-            "\"$clean\" adult clip",
-            "\"$clean\" full video",
-            "\"$titleOnly\" watch online",
-            "\"$titleOnly\" película completa",
-            "\"$titleOnly\" pelicula completa"
-        )
         else -> listOf(
             "\"$clean\" adult video",
-            "\"$clean\" adult clip",
-            "\"$clean\" full video",
+            "\"$clean\" video",
+            "\"$clean\" clip",
+            "\"$titleOnly\" full video",
             "\"$titleOnly\" watch online",
+            "\"$titleOnly\" streaming",
             "\"$titleOnly\" película completa",
             "\"$titleOnly\" pelicula completa"
         )
     }.let { terms ->
-        if (yearMatch != null) (terms + "\"$titleOnly\" \"$yearMatch\" video") else terms
+        if (yearMatch != null) terms + listOf(
+            "\"$titleOnly\" \"$yearMatch\" video",
+            "\"$titleOnly\" \"$yearMatch\" clip"
+        ) else terms
     }.distinct()
     val engines = listOf(
         "https://html.duckduckgo.com/html/?q=",
@@ -681,13 +682,17 @@ private suspend fun searchAdultSourcePages(
                 matchedFromEngine++
                 if (found.size >= 100) break
             }
-            // Try another engine for this phrase only when the current one produced no approved-domain hits.
-            if (matchedFromEngine > 0) break
+            // Do not stop at the first engine hit: continue until this phrase has
+            // a useful cross-engine sample, improving coverage across the catalogue.
+            if (matchedFromEngine >= 5) break
         }
     }
 
+    // Include clips as short as five minutes. If an index exposes no duration,
+    // retain the result and label its duration as unknown rather than discarding it.
     val orderedResults = found.values
         .filter { it.productionYear == null || it.productionYear in productionYearFrom..productionYearTo }
+        .filter { it.durationSeconds == null || it.durationSeconds >= 5 * 60L }
         .sortedWith(compareBy<AdultSearchHit> { it.productionYear == null }.thenByDescending { it.productionYear ?: 0 })
         .toMutableList()
 
