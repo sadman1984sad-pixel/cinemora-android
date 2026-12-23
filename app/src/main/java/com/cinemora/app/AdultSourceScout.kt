@@ -173,7 +173,10 @@ internal fun AdultSourceScoutPanel(
         }
         val census = loaded.first
         val candidates = loaded.second
-        val merged = mergeAdultSources(adultSourceCatalogue, census + candidates)
+        // Catalogue merging can involve tens of thousands of domains; keep it off Android's UI thread.
+        val merged = withContext(Dispatchers.Default) {
+            mergeAdultSources(adultSourceCatalogue, census + candidates)
+        }
         sourceCatalogue = merged
         catalogueStatus = "الدليل: ${census.size} مصادر موصوفة من Adult Web Census + ${candidates.size} نطاقاً من قائمة NetAPI الموسّعة الأقل دقة؛ قد تظهر مطابقات خاطئة. النطاق ليس إثباتاً لوجود فيديو أو بث عامل."
     }
@@ -253,8 +256,15 @@ internal fun AdultSourceScoutPanel(
                                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://netapi.com/list-of-adult-websites/"))) }
                             }) { Text("NetAPI • CC BY 4.0", color = Color(0xFFB78CFF), fontSize = 9.sp) }
                         }
+                        val sourceCounts = remember(sourceCatalogue) {
+                            Triple(
+                                sourceCatalogue.count { it.category != "mature" && it.category != "candidate" },
+                                sourceCatalogue.count { it.category == "mature" },
+                                sourceCatalogue.count { it.category == "candidate" }
+                            )
+                        }
                         Text(
-                            "مصادر موصوفة: ${sourceCatalogue.count { it.category != "mature" && it.category != "candidate" }} • سينما ناضجة: ${sourceCatalogue.count { it.category == "mature" }} • نطاقات مرشحة: ${sourceCatalogue.count { it.category == "candidate" }}",
+                            "مصادر موصوفة: ${sourceCounts.first} • سينما ناضجة: ${sourceCounts.second} • نطاقات مرشحة: ${sourceCounts.third}",
                             color = Color(0xFFA99FBD), fontSize = 9.sp, lineHeight = 14.sp
                         )
                         Row(
@@ -929,7 +939,7 @@ private fun parseNetApiAdultCandidates(rawText: String): List<AdultSourceSpec> {
         val domain = line.split(Regex("""\s+""")).lastOrNull().orEmpty().trimEnd('.')
         if (isValidPublicDomain(domain) && !containsAgeRiskSignal(domain)) domains += domain
     }
-    return domains.take(500_000).map { domain ->
+    return domains.take(50_000).map { domain ->
         AdultSourceSpec(
             name = domain,
             domain = domain,
