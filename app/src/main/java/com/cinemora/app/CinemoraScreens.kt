@@ -71,10 +71,10 @@ import java.util.Locale
 import java.util.UUID
 
 // CINEMORA Neon identity: near-black surfaces with restrained electric-violet accents.
-private val Ink = Color(0xFF080610)
+private val Ink = Color(0xFF090610)
 private val Panel = Color(0xFF151021)
-private val Gold = Color(0xFFB78CFF)
-private val Ivory = Color(0xFFF4F0FF)
+private val Gold = Color(0xFFC49AFF)
+private val Ivory = Color(0xFFF0EAF8)
 private val Muted = Color(0xFFA99FBD)
 private val Border = Color(0xFF38264F)
 
@@ -3608,8 +3608,6 @@ fun CinemoraRoot() {
 
 @Composable
 private fun SmartFilmDiscoveryScreen(
-    items: List<CatalogEntry>,
-    playbackStatuses: Map<String, String>,
     onPlay: (CatalogEntry) -> Unit
 ) {
     val context = LocalContext.current
@@ -3631,35 +3629,6 @@ private fun SmartFilmDiscoveryScreen(
         appliedQuery = query
     }
     val normalized = remember(appliedQuery) { normalizeDiscoveryText(appliedQuery) }
-    val indexedItems = remember(items) {
-        items.asSequence()
-            .filter { it.contentType == "فيلم" || it.contentType == "فيلم قصير" }
-            .map { entry ->
-                val searchableText = normalizeDiscoveryText(
-                    listOf(
-                        entry.title, entry.category, entry.author.orEmpty(), entry.year.orEmpty(),
-                        entry.language.orEmpty(), entry.country.orEmpty(), entry.source
-                    ).joinToString(" ")
-                )
-                entry to searchableText
-            }.toList()
-    }
-    val results = remember(indexedItems, normalized, onlyPlayable, playbackStatuses, yearFrom, yearTo) {
-        indexedItems.asSequence()
-            .filter { (_, text) -> normalized.isBlank() || text.contains(normalized) }
-            .map { it.first }
-            .filter { !onlyPlayable || playbackStatuses[catalogKey(it)] == "working" }
-            .filter {
-                val year = it.year?.toIntOrNull()
-                val from = yearFrom.toIntOrNull() ?: 1888
-                val to = yearTo.toIntOrNull() ?: 2026
-                year == null || (from <= to && year in from..to)
-            }
-            .distinctBy { catalogKey(it) }
-            .take(100)
-            .toList()
-    }
-
     fun launchDeepSearch(term: String) {
         if (term.length < 2 || deepLoading) return
         val from = yearFrom.toIntOrNull()
@@ -3758,6 +3727,8 @@ private fun SmartFilmDiscoveryScreen(
         ) {
             Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    CinemoraBrandMark(size = 44.dp)
+                    Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("CINEMORA  /  DEEP SCOUT", color = Gold, fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
@@ -3912,18 +3883,6 @@ private fun SmartFilmDiscoveryScreen(
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
                     ) { Text("IMDb", fontSize = 10.sp) }
                 }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = { onlyPlayable = !onlyPlayable },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
-                    ) { Text(if (onlyPlayable) "كل النتائج" else "المجرّب فقط", fontSize = 10.sp) }
-                    Text("نتائج المكتبة: ${results.size}", color = Muted, fontSize = 10.sp)
-                }
                 Text(
                     "المصادر الداخلية: Internet Archive للأعمال ذات رخصة عامة أو Creative Commons، وWikidata للبيانات والتعريفات. الويب العميق هنا يعني فهارس وقواعد بيانات عامة غير معتمدة على فهرسة Google؛ لا يجري التطبيق زحفاً عشوائياً إلى خدمات Onion أو يتجاوز تسجيل الدخول والحماية.",
                     color = Muted, fontSize = 10.sp, lineHeight = 16.sp
@@ -4049,72 +4008,10 @@ private fun SmartFilmDiscoveryScreen(
             )
         }
 
-        FreeRomanceSourcesPanel(query = appliedQuery, onPlay = onPlay)
 
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("نتائج المكتبة", color = Ivory, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.weight(1f))
-            SummaryPill(results.size.toString() + " نتيجة")
-        }
-        if (results.isEmpty()) {
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(if (query.isBlank()) "ابدأ بكتابة اسم فيلم" else "لا توجد مطابقة في المكتبة المحفوظة",
-                        color = Ivory, fontWeight = FontWeight.Bold)
-                    Text("استخدم البحث العميق أو أحد محركات الفهرسة المستقلة أعلاه لاكتشاف سجلات جديدة.",
-                        color = Muted, fontSize = 11.sp)
-                }
-            }
-        } else {
-            results.forEach { entry ->
-                Card(
-                    Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = Panel)
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (!entry.logoUrl.isNullOrBlank()) {
-                            AsyncImage(
-                                model = entry.logoUrl,
-                                contentDescription = entry.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(width = 76.dp, height = 100.dp).clip(RoundedCornerShape(8.dp))
-                            )
-                        } else {
-                            Box(
-                                Modifier.size(width = 76.dp, height = 100.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Brush.linearGradient(listOf(Color(0xFF8F5CFF), Ink))),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("CINEMORA", color = Gold, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(entry.title, color = Ivory, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 2)
-                            Text(
-                                listOfNotNull(entry.year, entry.language, entry.country).joinToString(" • ").ifBlank { entry.category },
-                                color = Gold, fontSize = 10.sp, maxLines = 2
-                            )
-                            Text("المصدر: " + entry.source, color = Muted, fontSize = 9.sp, maxLines = 3, lineHeight = 13.sp)
-                            StatusPill(playbackStatuses[catalogKey(entry)])
-                            Button(
-                                onClick = { onPlay(entry) },
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)
-                            ) { Text("فتح المصدر في المشغّل", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
+
 
 private data class FreeFilmProvider(
     val name: String,
@@ -4147,83 +4044,95 @@ private val FREE_FILM_PROVIDERS = listOf(
 )
 
 @Composable
-private fun FreeRomanceSourcesPanel(
-    query: String,
+private fun FreeFilmProvidersScreen(
     onPlay: (CatalogEntry) -> Unit
 ) {
-    Card(
-        Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Panel)
-    ) {
-        Column(
-            Modifier.fillMaxWidth().padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+    var query by rememberSaveable { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card(
+            Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = Panel)
         ) {
-            Text(
-                "مكتبات ومنصات ذات أقسام مجانية",
-                color = Gold, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold
-            )
-            Text(
-                "تُفتح صفحة المنصة داخل CINEMORA لتصفح مكتبتها والبحث من واجهتها الرسمية. وجود العنوان لا يعني أنه مجاني أو متاح في بلدك؛ تحقق من شروط العرض داخل المنصة.",
-                color = Muted, fontSize = 10.sp, lineHeight = 15.sp
-            )
-            FREE_FILM_PROVIDERS.chunked(2).forEach { group ->
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    group.forEach { provider ->
-                        OutlinedButton(
-                            onClick = {
-                                val term = query.trim()
-                                val entry = CatalogEntry(
-                                    title = if (term.isBlank()) "استعراض مكتبة ${provider.name}"
-                                        else "البحث عن «$term» في ${provider.name}",
-                                    category = "مصادر الدراما الرومانسية",
-                                    contentType = "مصدر",
-                                    language = null,
-                                    year = null,
-                                    logoUrl = null,
-                                    streamUrls = listOf(provider.browseUrl),
-                                    source = "${provider.name} • الصفحة الرسمية • ${provider.regionNote}",
-                                    country = provider.regionNote
-                                )
-                                onPlay(entry)
-                            },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 7.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Border)
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    provider.name,
-                                    color = Ivory, fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold, maxLines = 1
-                                )
-                                Text(
-                                    provider.regionNote,
-                                    color = Muted, fontSize = 8.sp, maxLines = 1
-                                )
-                            }
+            Column(
+                Modifier.fillMaxWidth().padding(15.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CinemoraBrandMark(size = 42.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("مصادر المشاهدة", color = Ivory, fontSize = 19.sp,
+                            fontWeight = FontWeight.ExtraBold)
+                        Text("منصات ومكتبات رسمية • حسب المنطقة", color = Muted, fontSize = 10.sp)
+                    }
+                    SummaryPill(FREE_FILM_PROVIDERS.size.toString() + " منصة")
+                }
+                Text(
+                    "اختر منصة لفتح صفحتها الرسمية داخل CINEMORA. اكتب اسم الفيلم أولاً ليظهر في بطاقة الانتقال، ثم ابحث من واجهة المنصة نفسها.",
+                    color = Muted, fontSize = 11.sp, lineHeight = 17.sp
+                )
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("اسم الفيلم الذي تريد البحث عنه") },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Ivory, unfocusedTextColor = Ivory,
+                        focusedBorderColor = Gold, unfocusedBorderColor = Border,
+                        focusedLabelColor = Gold, cursorColor = Gold
+                    ),
+                    shape = RoundedCornerShape(16.dp)
+                )
+            }
+        }
+        FREE_FILM_PROVIDERS.chunked(2).forEach { group ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                group.forEach { provider ->
+                    OutlinedButton(
+                        onClick = {
+                            val term = query.trim()
+                            val entry = CatalogEntry(
+                                title = if (term.isBlank()) "استعراض مكتبة ${provider.name}"
+                                    else "البحث عن «$term» في ${provider.name}",
+                                category = "مصادر المشاهدة الرسمية",
+                                contentType = "مصدر",
+                                language = null,
+                                year = null,
+                                logoUrl = null,
+                                streamUrls = listOf(provider.browseUrl),
+                                source = "${provider.name} • الصفحة الرسمية • ${provider.regionNote}",
+                                country = provider.regionNote
+                            )
+                            onPlay(entry)
+                        },
+                        modifier = Modifier.weight(1f).heightIn(min = 66.dp),
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 8.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Border),
+                        shape = RoundedCornerShape(18.dp)
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(provider.name, color = Ivory, fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(provider.regionNote, color = Muted, fontSize = 8.sp, maxLines = 1)
                         }
                     }
-                    repeat(2 - group.size) { Spacer(Modifier.weight(1f)) }
                 }
+                repeat(2 - group.size) { Spacer(Modifier.weight(1f)) }
             }
-            Text(
-                if (query.isBlank()) "اكتب اسم الفيلم ثم افتح المنصة المناسبة وابحث من داخلها."
-                else "ابحث عن «${query.trim()}» داخل المنصة بعد فتح صفحتها الرسمية؛ لا تُعد صفحة المنصة رابط تشغيل مؤكداً.",
-                color = Gold, fontSize = 9.sp, lineHeight = 14.sp
-            )
-            Text(
-                "تعمل هذه الواجهة كمتصفح مدمج للمنصات التي تسمح بعرض صفحاتها داخل التطبيق. إذا منعت المنصة التشغيل المضمّن أو تطلبت DRM/تطبيقها الرسمي، فلن نتجاوز الحماية؛ وقد يلزم فتحها في تطبيقها الرسمي.",
-                color = Muted, fontSize = 9.sp, lineHeight = 14.sp
-            )
         }
+        Text(
+            "قد تتطلب بعض المنصات اشتراكاً أو حساباً أو تقييداً جغرافياً. فتح صفحة المنصة لا يعني أن الفيلم متاح أو مجاني، ولا تتجاوز CINEMORA تسجيل الدخول أو DRM أو قيود المنطقة.",
+            color = Muted, fontSize = 10.sp, lineHeight = 15.sp
+        )
     }
 }
+
 private fun playbackUrlPriority(rawUrl: String): Int {
     val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return 9
     val path = uri.path.orEmpty().lowercase(Locale.ROOT)
@@ -4893,52 +4802,10 @@ private fun CinemoraHomeScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
             item {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        "CINEMORA",
-                        color = Ivory,
-                        fontSize = 23.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 2.2.sp
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier.width(20.dp).height(1.dp)
-                                .background(Gold)
-                        )
-                        Spacer(Modifier.width(7.dp))
-                        Text("عالم سينمائي بلغتك", color = Muted, fontSize = 10.sp)
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                TextButton(
-                    onClick = { showDirectTester = !showDirectTester },
-                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp)
-                ) {
-                    Text(
-                        if (showDirectTester) "إخفاء الاختبار" else "اختبار رابط",
-                        color = Muted,
-                        fontSize = 10.sp
-                    )
-                }
-                Surface(
-                    color = Panel,
-                    shape = RoundedCornerShape(13.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Border)
-                ) {
-                    Text(
-                        "C",
-                        color = Gold,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
-                    )
-                }
-            }
+                CinemoraBrandHeader(
+                    onSearch = { selectedShelf = "التتبّع الذكي" },
+                    onTools = { showDirectTester = !showDirectTester }
+                )
             }
 
             if (showDirectTester) {
@@ -4980,114 +4847,29 @@ private fun CinemoraHomeScreen(
                 }
             }
 
-            item {
-            val heroEntry = catalogItems.firstOrNull {
-                !it.logoUrl.isNullOrBlank() &&
-                    !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
-            } ?: catalogItems.firstOrNull {
-                !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
-            }
-            Box(
-                Modifier.fillMaxWidth().height(188.dp).clip(RoundedCornerShape(19.dp))
-            ) {
-                if (!heroEntry?.logoUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = heroEntry?.logoUrl,
-                        contentDescription = heroEntry?.title ?: "CINEMORA featured film",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Box(
-                        Modifier.fillMaxSize().background(
-                            Brush.linearGradient(
-                                listOf(Color(0xFF28183D), Color(0xFF151021), Color(0xFF080610))
-                            )
-                        )
+            if (selectedShelf == "المكتبة") {
+                item {
+                    val heroEntry = catalogItems.firstOrNull {
+                        !it.logoUrl.isNullOrBlank() &&
+                            !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
+                    } ?: catalogItems.firstOrNull {
+                        !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
+                    }
+                    val heroTitle = heroEntry?.title ?: "اكتشف عالماً من الحكايات"
+                    val heroSubtitle = listOfNotNull(heroEntry?.year, heroEntry?.category)
+                        .joinToString("  •  ")
+                        .ifBlank { "أفلام ومسلسلات واختيارات من مكتبتك" }
+                    CinemoraFeaturedHero(
+                        title = heroTitle,
+                        subtitle = heroSubtitle,
+                        imageUrl = heroEntry?.logoUrl,
+                        onWatch = {
+                            if (heroEntry != null) onPlayCatalog(heroEntry)
+                            else selectedShelf = "الأفلام"
+                        },
+                        onExplore = { selectedShelf = "الأفلام" }
                     )
                 }
-                Box(
-                    Modifier.fillMaxSize().background(
-                        Brush.horizontalGradient(
-                            listOf(Color(0xEE080610), Color(0xA8080610), Color(0x55080610))
-                        )
-                    )
-                )
-                Column(
-                    Modifier.fillMaxSize().padding(horizontal = 17.dp, vertical = 15.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "CINEMORA  /  SELECTED",
-                            color = Gold,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.4.sp
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Surface(
-                            color = Color(0x99151021),
-                            shape = RoundedCornerShape(8.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x5538264F))
-                        ) {
-                            Text(
-                                "اختيار من مكتبتك",
-                                color = Ivory,
-                                fontSize = 9.sp,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            heroEntry?.title ?: "اكتشف عالماً من الحكايات",
-                            color = Ivory,
-                            fontSize = 21.sp,
-                            lineHeight = 27.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 2
-                        )
-                        Text(
-                            listOfNotNull(heroEntry?.year, heroEntry?.category)
-                                .joinToString("  •  ")
-                                .ifBlank { "أفلام ومسلسلات ومكتبتك الخاصة" },
-                            color = Color(0xFFD8CCEB),
-                            fontSize = 10.sp,
-                            maxLines = 1
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = {
-                                    if (heroEntry != null) onPlayCatalog(heroEntry)
-                                    else selectedShelf = "الأفلام"
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 15.dp, vertical = 5.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Gold,
-                                    contentColor = Color(0xFF080610)
-                                )
-                            ) {
-                                Text(
-                                    if (heroEntry != null) "شاهد الآن  ▶" else "اكتشف المكتبة",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            TextButton(
-                                onClick = { selectedShelf = "الأفلام" },
-                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 5.dp)
-                            ) {
-                                Text("استكشف الأفلام", color = Ivory, fontSize = 10.sp)
-                            }
-                        }
-                    }
-                }
-            }
             }
 
             item {
@@ -5189,7 +4971,7 @@ private fun CinemoraHomeScreen(
                 }
                 NavigationBarItem(
                     selected = moreMenuExpanded || selectedShelf in
-                        listOf("القنوات", "إدارة M3U", "القائمة الجديدة", "القسم الخاص", "مكتبتي"),
+                        listOf("القنوات", "إدارة M3U", "القائمة الجديدة", "القسم الخاص", "مكتبتي", "مصادر المشاهدة"),
                     onClick = { moreMenuExpanded = true },
                     icon = {
                         Box {
@@ -5203,7 +4985,8 @@ private fun CinemoraHomeScreen(
                                     "المفضلة" to "المفضلة",
                                     "IPTV والاشتراكات" to "القنوات",
                                     "إدارة قوائم M3U" to "إدارة M3U",
-                                                "وصل حديثاً" to "القائمة الجديدة"
+                                                "وصل حديثاً" to "القائمة الجديدة",
+                                                "مصادر المشاهدة" to "مصادر المشاهدة"
                                 ).forEach { (label, destination) ->
                                     DropdownMenuItem(
                                         text = { Text(label) },
@@ -5687,12 +5470,13 @@ private fun CatalogSection(args: CatalogSectionArgs) {
     var privatePinError by rememberSaveable { mutableStateOf<String?>(null) }
     val pageSize = 20
 
+    if (selectedShelf == "مصادر المشاهدة") {
+        FreeFilmProvidersScreen(onPlay = onPlay)
+        return
+    }
+
     if (selectedShelf == "التتبّع الذكي") {
-        SmartFilmDiscoveryScreen(
-            items = items.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) },
-            playbackStatuses = playbackStatuses,
-            onPlay = onPlay
-        )
+        SmartFilmDiscoveryScreen(onPlay = onPlay)
         return
     }
 
@@ -5872,6 +5656,7 @@ private fun CatalogSection(args: CatalogSectionArgs) {
                 Text(
                     when (selectedShelf) {
                         "التتبّع الذكي" -> "التتبّع الذكي وصيّاد الأفلام"
+                        "مصادر المشاهدة" -> "مصادر المشاهدة الرسمية"
                         "القنوات" -> "تلفزيون سينيمورا"
                         "القائمة الجديدة" -> "وصل حديثاً"
                         "إدارة M3U" -> "إدارة قوائم M3U"
@@ -5936,7 +5721,7 @@ private fun CatalogSection(args: CatalogSectionArgs) {
             selectedShelf == "القائمة الجديدة" || selectedShelf == "إدارة M3U") {
             Card(
                 Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(containerColor = Panel)
             ) {
                 Column(
@@ -6759,7 +6544,7 @@ private fun FeaturedCatalogCard(
             } else {
                 Box(
                     Modifier.fillMaxSize().background(
-                        Brush.linearGradient(listOf(Color(0xFF302516), Color(0xFF111217), Color(0xFF3B2A17)))
+                        Brush.linearGradient(listOf(Color(0xFF46266D), Color(0xFF151021), Color(0xFF090610)))
                     )
                 )
             }
@@ -6812,12 +6597,12 @@ private fun CinematicPosterCard(
 ) {
     Card(
         modifier,
-        shape = RoundedCornerShape(15.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF121318))
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = Panel)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Box(
-                Modifier.fillMaxWidth().height(190.dp).background(Color(0xFF182435))
+                Modifier.fillMaxWidth().height(205.dp).background(Color(0xFF21142F))
             ) {
                 if (!entry.logoUrl.isNullOrBlank()) {
                     AsyncImage(
@@ -6829,11 +6614,15 @@ private fun CinematicPosterCard(
                 } else {
                     Box(
                         Modifier.fillMaxSize().background(
-                            Brush.verticalGradient(listOf(Color(0xFF43301B), Color(0xFF18151A), Color(0xFF090A0E)))
+                            Brush.verticalGradient(listOf(Color(0xFF59328A), Color(0xFF21142F), Color(0xFF090610)))
                         ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("CINEMORA", color = Gold, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CinemoraBrandMark(size = 64.dp)
+                            Text("CINEMORA", color = Gold, fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp)
+                        }
                     }
                 }
                 if (isConfirmed18Rating(entry.ageRating)) {

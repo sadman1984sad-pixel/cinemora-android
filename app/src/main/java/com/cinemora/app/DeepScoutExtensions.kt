@@ -118,7 +118,7 @@ internal fun DeepScoutExtensionsPanel(
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF141A24))
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF151021))
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(13.dp),
@@ -126,14 +126,14 @@ internal fun DeepScoutExtensionsPanel(
             ) {
                 Text(
                     "NATURAL LANGUAGE MOVIE FINDER",
-                    color = Color(0xFFC6A66F),
+                    color = Color(0xFFC49AFF),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 1.sp
                 )
                 Text(
                     "ابحث بوصف القصة أو مشهد تتذكره",
-                    color = Color(0xFFEEF2F7),
+                    color = Color(0xFFF0EAF8),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -151,7 +151,7 @@ internal fun DeepScoutExtensionsPanel(
                 }
                 Text(
                     "يمكن وصف الفيلم كاملاً أو مشهد واحد أو شخصية أو النهاية. البحث يقارن الكلمات مع بيانات الأفلام وفهارس الويب؛ النتائج احتمالات وليست تحديداً مؤكداً.",
-                    color = Color(0xFF9AA8B8),
+                    color = Color(0xFFA99FBD),
                     fontSize = 10.sp,
                     lineHeight = 15.sp
                 )
@@ -161,31 +161,31 @@ internal fun DeepScoutExtensionsPanel(
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF141A24))
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF151021))
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(13.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("VISUAL MOVIE SEARCH", color = Color(0xFFC6A66F), fontSize = 10.sp,
+                Text("VISUAL MOVIE SEARCH", color = Color(0xFFC49AFF), fontSize = 10.sp,
                     fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
-                Text("ابحث عن الفيلم من لقطة شاشة أو صورة", color = Color(0xFFEEF2F7),
+                Text("ابحث عن الفيلم من لقطة شاشة أو صورة", color = Color(0xFFF0EAF8),
                     fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(
                         onClick = { imagePicker.launch("image/*") },
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC6A66F))
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
                     ) { Text("اختيار لقطات (حتى 5)", fontSize = 11.sp) }
                     if (selectedImages.isNotEmpty()) {
                         OutlinedButton(
                             onClick = { selectedImages = emptyList() },
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF9AA8B8))
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFA99FBD))
                         ) { Text("إزالة الكل", fontSize = 10.sp) }
                     }
                 }
                 if (selectedImages.isNotEmpty()) {
-                    Text("اللقطات المختارة: ${selectedImages.size} / 5", color = Color(0xFFC6A66F),
+                    Text("اللقطات المختارة: ${selectedImages.size} / 5", color = Color(0xFFC49AFF),
                         fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -197,7 +197,7 @@ internal fun DeepScoutExtensionsPanel(
                                 contentDescription = "لقطة ${index + 1} للبحث البصري",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.size(width = 112.dp, height = 88.dp)
-                                    .clip(RoundedCornerShape(9.dp)).background(Color(0xFF090A0E))
+                                    .clip(RoundedCornerShape(9.dp)).background(Color(0xFF090610))
                             )
                         }
                     }
@@ -218,17 +218,17 @@ internal fun DeepScoutExtensionsPanel(
                         },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFC6A66F),
-                            contentColor = Color(0xFF090A0E)
+                            containerColor = Color(0xFFC49AFF),
+                            contentColor = Color(0xFF090610)
                         )
                     ) { Text("مشاركة اللقطات إلى البحث البصري", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                 } else Text(
                     "اختر من لقطة واحدة إلى خمس لقطات من الفيلم نفسه، ثم شاركها مع Google Lens أو تطبيق بحث صور متوافق. بعد معرفة اسم محتمل، أعد البحث عنه داخل Deep Scout.",
-                    color = Color(0xFF9AA8B8), fontSize = 10.sp, lineHeight = 15.sp
+                    color = Color(0xFFA99FBD), fontSize = 10.sp, lineHeight = 15.sp
                 )
                 Text(
                     "ملاحظة: المطابقة البصرية تتم في تطبيق البحث الذي تختاره، وليست تعرّفاً آلياً داخلياً من CINEMORA في هذه النسخة.",
-                    color = Color(0xFFB9A17A), fontSize = 9.sp, lineHeight = 14.sp
+                    color = Color(0xFFA99FBD), fontSize = 9.sp, lineHeight = 14.sp
                 )
             }
         }
@@ -236,31 +236,31 @@ internal fun DeepScoutExtensionsPanel(
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF141A24))
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF151021))
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(13.dp),
                 verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                Text("SOCIAL & TELEGRAM SCOUT", color = Color(0xFFC6A66F), fontSize = 10.sp,
+                Text("SOCIAL & TELEGRAM SCOUT", color = Color(0xFFC49AFF), fontSize = 10.sp,
                     fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
-                Text("البحث في المجتمعات والقنوات العامة", color = Color(0xFFEEF2F7),
+                Text("البحث في المجتمعات والقنوات العامة", color = Color(0xFFF0EAF8),
                     fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 Text(
                     "يفحص البحث صفحات عامة مفهرسة من Telegram وReddit وDiscord وMastodon وLemmy. لا يقرأ رسائل المجموعات الخاصة أو المدفوعة تلقائياً.",
-                    color = Color(0xFF9AA8B8), fontSize = 10.sp, lineHeight = 15.sp
+                    color = Color(0xFFA99FBD), fontSize = 10.sp, lineHeight = 15.sp
                 )
                 Button(
                     onClick = { searchCommunities() },
                     enabled = query.trim().length >= 2 && !socialLoading,
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFC6A66F),
-                        contentColor = Color(0xFF090A0E)
+                        containerColor = Color(0xFFC49AFF),
+                        contentColor = Color(0xFF090610)
                     )
                 ) {
                     if (socialLoading) {
-                        CircularProgressIndicator(Modifier.size(15.dp), color = Color(0xFF090A0E), strokeWidth = 2.dp)
+                        CircularProgressIndicator(Modifier.size(15.dp), color = Color(0xFF090610), strokeWidth = 2.dp)
                         Spacer(Modifier.size(7.dp))
                     }
                     Text(if (socialLoading) "جارٍ فحص الفهارس العامة…" else "ابحث في Telegram والمنصات الاجتماعية",
@@ -277,29 +277,29 @@ internal fun DeepScoutExtensionsPanel(
                 OutlinedButton(
                     onClick = { openCommunityUrl() },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC6A66F))
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
                 ) { Text("افتح الرابط في التطبيق الرسمي", fontSize = 10.sp) }
                 socialMessage?.let {
-                    Text(it, color = Color(0xFFB9A17A), fontSize = 10.sp, lineHeight = 15.sp)
+                    Text(it, color = Color(0xFFA99FBD), fontSize = 10.sp, lineHeight = 15.sp)
                 }
                 socialResults.forEach { hit ->
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Text(hit.platform, color = Color(0xFFC6A66F), fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                        Text(hit.title, color = Color(0xFFEEF2F7), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text(hit.platform, color = Color(0xFFC49AFF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text(hit.title, color = Color(0xFFF0EAF8), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         OutlinedButton(
                             onClick = {
                                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(hit.url))) }
                             },
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC6A66F))
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
                         ) { Text("افتح النتيجة العامة", fontSize = 9.sp) }
                     }
                 }
                 Text(
                     "المجموعات التي تتطلب الانضمام: افتحها بحسابك بعد الحصول على دعوة أو اشتراك مشروع. يمكن للتطبيق عرض رابطها فقط؛ ولا يتجاوز الدعوات أو الدفع أو صلاحيات Telegram. لا توجد فهرسة شاملة للمجموعات الخاصة أو محتوى Dark Web.",
-                    color = Color(0xFF9AA8B8), fontSize = 9.sp, lineHeight = 14.sp
+                    color = Color(0xFFA99FBD), fontSize = 9.sp, lineHeight = 14.sp
                 )
             }
         }

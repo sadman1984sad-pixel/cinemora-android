@@ -1230,7 +1230,7 @@ fun CinemoraPlayerScreen(
         val textGroups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
         AlertDialog(
             onDismissRequest = { showSubtitleDialog = false },
-            title = { Text("الترجمة والشرح CC", color = Color(0xFFB78CFF)) },
+            title = { Text("الترجمة والشرح CC", color = Color(0xFFC49AFF)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     if (textGroups.isEmpty()) {
@@ -1263,7 +1263,7 @@ fun CinemoraPlayerScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text((if (selected) "✓ " else "") + label + " • " + subtitleLanguageName(language),
-                                        color = if (selected) Color(0xFFB78CFF) else Color(0xFFE4E0D8))
+                                        color = if (selected) Color(0xFFC49AFF) else Color(0xFFE4E0D8))
                                 }
                             }
                         }
@@ -1285,7 +1285,7 @@ fun CinemoraPlayerScreen(
             },
             confirmButton = { TextButton(onClick = { showSubtitleDialog = false }) { Text("إغلاق") } },
             containerColor = Color(0xFF151021),
-            titleContentColor = Color(0xFFF4F0FF),
+            titleContentColor = Color(0xFFF0EAF8),
             textContentColor = Color(0xFFE4E0D8)
         )
     }
@@ -1297,7 +1297,7 @@ fun CinemoraPlayerScreen(
                 pendingSubtitleUri = null
                 pendingSubtitleMime = null
             },
-            title = { Text("لغة ملف الترجمة", color = Color(0xFFB78CFF)) },
+            title = { Text("لغة ملف الترجمة", color = Color(0xFFC49AFF)) },
             text = { Text("اختر لغة ملف الترجمة المرفق. سيُربط بالفيديو الحالي فقط.", color = Color(0xFFE4E0D8)) },
             confirmButton = {
                 Row {
@@ -1343,7 +1343,7 @@ fun CinemoraPlayerScreen(
                 }) { Text("إلغاء") }
             },
             containerColor = Color(0xFF151021),
-            titleContentColor = Color(0xFFF4F0FF)
+            titleContentColor = Color(0xFFF0EAF8)
         )
     }
 
@@ -1351,7 +1351,7 @@ fun CinemoraPlayerScreen(
         val videoGroups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
         AlertDialog(
             onDismissRequest = { showQualityDialog = false },
-            title = { Text("جودة الفيديو", color = Color(0xFFB78CFF)) },
+            title = { Text("جودة الفيديو", color = Color(0xFFC49AFF)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = {
@@ -1361,7 +1361,7 @@ fun CinemoraPlayerScreen(
                             .build()
                         showQualityDialog = false
                     }, modifier = Modifier.fillMaxWidth()) {
-                        Text("تلقائية (اختيار المشغل)", color = Color(0xFFB78CFF))
+                        Text("تلقائية (اختيار المشغل)", color = Color(0xFFC49AFF))
                     }
                     videoGroups.forEach { group ->
                         for (index in 0 until group.length) {
@@ -1397,7 +1397,7 @@ fun CinemoraPlayerScreen(
         val audioGroups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
         AlertDialog(
             onDismissRequest = { showAudioDialog = false },
-            title = { Text("مسار الصوت", color = Color(0xFFB78CFF)) },
+            title = { Text("مسار الصوت", color = Color(0xFFC49AFF)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     audioGroups.forEach { group ->
@@ -1492,7 +1492,7 @@ fun CinemoraPlayerScreen(
                         ) {
                             Text(
                                 if (isPlaying) "Ⅱ" else "▶",
-                                color = Color(0xFFB78CFF),
+                                color = Color(0xFFC49AFF),
                                 fontSize = 25.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -1539,13 +1539,13 @@ fun CinemoraPlayerScreen(
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             TextButton(onClick = { showSubtitleDialog = true }) {
-                                Text("CC", color = Color(0xFFB78CFF))
+                                Text("CC", color = Color(0xFFC49AFF))
                             }
                             TextButton(onClick = { showAudioDialog = true }) {
-                                Text("الصوت", color = Color(0xFFB78CFF))
+                                Text("الصوت", color = Color(0xFFC49AFF))
                             }
                             TextButton(onClick = { showQualityDialog = true }) {
-                                Text("الجودة", color = Color(0xFFB78CFF))
+                                Text("الجودة", color = Color(0xFFC49AFF))
                             }
                         }
                     }
@@ -1565,7 +1565,7 @@ fun CinemoraPlayerScreen(
                         ) {
                             channelTitles.forEachIndexed { index, channelName ->
                                 Surface(
-                                    color = if (index == selectedChannelIndex) Color(0xFFB78CFF) else Color(0xFF241833),
+                                    color = if (index == selectedChannelIndex) Color(0xFFC49AFF) else Color(0xFF241833),
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.clickable {
                                         onSelectChannel(index)
@@ -1575,7 +1575,7 @@ fun CinemoraPlayerScreen(
                                     Text(
                                         channelName,
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                                        color = if (index == selectedChannelIndex) Color(0xFF080610) else Color(0xFFF4F0FF),
+                                        color = if (index == selectedChannelIndex) Color(0xFF090610) else Color(0xFFF0EAF8),
                                         fontSize = 12.sp,
                                         fontWeight = if (index == selectedChannelIndex) FontWeight.Bold else FontWeight.Medium,
                                         maxLines = 1
@@ -1596,7 +1596,7 @@ fun CinemoraPlayerScreen(
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color(0xDD171920),
-                        contentColor = Color(0xFFF4F0FF)
+                        contentColor = Color(0xFFF0EAF8)
                     )
                 ) {
                     Text(if (isChannelPlayback) "العودة للوضع العمودي" else "العودة إلى التفاصيل")
@@ -1605,7 +1605,7 @@ fun CinemoraPlayerScreen(
         } else {
             Column(
                 Modifier.fillMaxSize()
-                    .background(Color(0xFF080610))
+                    .background(Color(0xFF090610))
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1618,7 +1618,7 @@ fun CinemoraPlayerScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             "CINEMORA",
-                            color = Color(0xFFB78CFF),
+                            color = Color(0xFFC49AFF),
                             fontSize = 19.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
@@ -1632,7 +1632,7 @@ fun CinemoraPlayerScreen(
                         onClick = onBack,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = Color(0xFFF4F0FF)
+                            contentColor = Color(0xFFF0EAF8)
                         )
                     ) {
                         Text("رجوع")
@@ -1650,13 +1650,13 @@ fun CinemoraPlayerScreen(
                     ) {
                         Text(
                             "الآن تشاهد",
-                            color = Color(0xFFB78CFF),
+                            color = Color(0xFFC49AFF),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             title,
-                            color = Color(0xFFF4F0FF),
+                            color = Color(0xFFF0EAF8),
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                             lineHeight = 25.sp
@@ -1680,7 +1680,7 @@ fun CinemoraPlayerScreen(
                                     channelQueueVisible = true
                                 },
                                 modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB78CFF))
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
                             ) { Text(if (isLandscape) "العودة للوضع العمودي" else "تدوير الشاشة إلى الوضع الأفقي") }
                         }
                         if (channelPosition != null && channelCount > 0) {
@@ -1694,11 +1694,11 @@ fun CinemoraPlayerScreen(
                                     enabled = channelPosition > 0,
                                     modifier = Modifier.weight(1f),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 7.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB78CFF))
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
                                 ) { Text("القناة السابقة", fontSize = 11.sp) }
                                 Text(
                                     "القناة ${channelPosition + 1} / $channelCount",
-                                    color = Color(0xFFF4F0FF),
+                                    color = Color(0xFFF0EAF8),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -1707,7 +1707,7 @@ fun CinemoraPlayerScreen(
                                     enabled = channelPosition < channelCount - 1,
                                     modifier = Modifier.weight(1f),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 7.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB78CFF))
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
                                 ) { Text("القناة التالية", fontSize = 11.sp) }
                             }
                         }
@@ -1725,7 +1725,7 @@ fun CinemoraPlayerScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(queueContentType, color = Color(0xFFB78CFF),
+                                    Text(queueContentType, color = Color(0xFFC49AFF),
                                         fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     Text("${queuePosition + 1} / ${queueTitles.size}",
                                         color = Color(0xFFA99FBD), fontSize = 10.sp)
@@ -1743,7 +1743,7 @@ fun CinemoraPlayerScreen(
                                             Text(
                                                 queueTitles[index],
                                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                                color = if (index == queuePosition) Color(0xFFF4F0FF) else Color(0xFFA99FBD),
+                                                color = if (index == queuePosition) Color(0xFFF0EAF8) else Color(0xFFA99FBD),
                                                 fontSize = 10.sp,
                                                 maxLines = 1
                                             )
@@ -1823,7 +1823,7 @@ fun CinemoraPlayerScreen(
                             ) {
                                 Text(
                                     if (isPlaying) "Ⅱ" else "▶",
-                                    color = Color(0xFFB78CFF),
+                                    color = Color(0xFFC49AFF),
                                     fontSize = 25.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -1860,7 +1860,7 @@ fun CinemoraPlayerScreen(
                             ) {
                                 channelTitles.forEachIndexed { index, channelName ->
                                     Surface(
-                                        color = if (index == selectedChannelIndex) Color(0xFFB78CFF) else Color(0xFF241833),
+                                        color = if (index == selectedChannelIndex) Color(0xFFC49AFF) else Color(0xFF241833),
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.clickable {
                                             onSelectChannel(index)
@@ -1870,7 +1870,7 @@ fun CinemoraPlayerScreen(
                                         Text(
                                             channelName,
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                            color = if (index == selectedChannelIndex) Color(0xFF080610) else Color(0xFFF4F0FF),
+                                            color = if (index == selectedChannelIndex) Color(0xFF090610) else Color(0xFFF0EAF8),
                                             fontSize = 11.sp,
                                             maxLines = 1
                                         )
@@ -1909,13 +1909,13 @@ fun CinemoraPlayerScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 CircularProgressIndicator(
-                                    color = Color(0xFFB78CFF),
+                                    color = Color(0xFFC49AFF),
                                     strokeWidth = 2.dp,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
                                     "جارٍ الاتصال بالمصدر…",
-                                    color = Color(0xFFF4F0FF),
+                                    color = Color(0xFFF0EAF8),
                                     fontSize = 12.sp
                                 )
                             }
@@ -1948,8 +1948,8 @@ fun CinemoraPlayerScreen(
                             valueRange = 0f..(durationMs.coerceAtLeast(1L).toFloat()),
                             enabled = durationMs > 0L,
                             colors = SliderDefaults.colors(
-                                thumbColor = Color(0xFFB78CFF),
-                                activeTrackColor = Color(0xFFB78CFF),
+                                thumbColor = Color(0xFFC49AFF),
+                                activeTrackColor = Color(0xFFC49AFF),
                                 inactiveTrackColor = Color(0xFF454650)
                             )
                         )
@@ -1991,11 +1991,11 @@ fun CinemoraPlayerScreen(
                         ) {
                             if (durationMs > 0L) TextButton(onClick = {
                                 player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
-                            }) { Text("−10 ث", color = Color(0xFFB78CFF)) }
+                            }) { Text("−10 ث", color = Color(0xFFC49AFF)) }
 
                             if (durationMs > 0L) TextButton(onClick = {
                                 player.seekTo((player.currentPosition + 10_000L).coerceAtMost(durationMs))
-                            }) { Text("+10 ث", color = Color(0xFFB78CFF)) }
+                            }) { Text("+10 ث", color = Color(0xFFC49AFF)) }
                         }
                         Row(
                             Modifier.fillMaxWidth(),
@@ -2004,17 +2004,17 @@ fun CinemoraPlayerScreen(
                             OutlinedButton(
                                 onClick = { showQualityDialog = true },
                                 modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB78CFF))
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
                             ) { Text("الجودة") }
                             OutlinedButton(
                                 onClick = { showAudioDialog = true },
                                 modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB78CFF))
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
                             ) { Text("الصوت") }
                             OutlinedButton(
                                 onClick = { expandedVideo = true },
                                 modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB78CFF))
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
                             ) { Text("ملء الشاشة") }
                             OutlinedButton(
                                 onClick = {
@@ -2025,7 +2025,7 @@ fun CinemoraPlayerScreen(
                                     }
                                 },
                                 modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB78CFF))
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
                             ) {
                                 Text(
                                     when (videoResizeMode) {
@@ -2063,7 +2063,7 @@ fun CinemoraPlayerScreen(
                             },
                             color = when {
                                 errorMessage != null -> Color(0xFFFF9B91)
-                                isBuffering -> Color(0xFFB78CFF)
+                                isBuffering -> Color(0xFFC49AFF)
                                 hasRenderedFirstFrame -> Color(0xFF8AD0A5)
                                 else -> Color(0xFFB9B5AC)
                             },
@@ -2129,7 +2129,7 @@ fun CinemoraPlayerScreen(
                                     },
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = Color(0xFFB78CFF)
+                                        contentColor = Color(0xFFC49AFF)
                                     )
                                 ) {
                                     Text(
@@ -2150,8 +2150,8 @@ fun CinemoraPlayerScreen(
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(11.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFFB78CFF),
-                                        contentColor = Color(0xFF080610)
+                                        containerColor = Color(0xFFC49AFF),
+                                        contentColor = Color(0xFF090610)
                                     )
                                 ) { Text("إعادة المحاولة") }
                                 OutlinedButton(
@@ -2170,7 +2170,7 @@ fun CinemoraPlayerScreen(
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(11.dp),
                                     colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = Color(0xFFB78CFF)
+                                        contentColor = Color(0xFFC49AFF)
                                     )
                                 ) { Text("مصدر بديل") }
                             }
@@ -2194,13 +2194,13 @@ fun CinemoraPlayerScreen(
                         onClick = { showSubtitleDialog = true },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB78CFF))
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
                     ) { Text("الترجمة CC") }
                     OutlinedButton(
                         onClick = { subtitleFilePicker.launch(arrayOf("*/*")) },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB78CFF))
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
                     ) { Text("إرفاق SRT / VTT") }
                     }
                     Row(
@@ -2236,7 +2236,7 @@ fun CinemoraPlayerScreen(
                         LinearProgressIndicator(
                             progress = { speechModelProgress },
                             modifier = Modifier.fillMaxWidth(),
-                            color = Color(0xFFB78CFF),
+                            color = Color(0xFFC49AFF),
                             trackColor = Color(0xFF293647)
                         )
                     }
@@ -2268,7 +2268,7 @@ fun CinemoraPlayerScreen(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = Color(0xFFB78CFF)
+                            contentColor = Color(0xFFC49AFF)
                         )
                     ) { Text("تكبير العرض") }
                     OutlinedButton(
@@ -2287,7 +2287,7 @@ fun CinemoraPlayerScreen(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = Color(0xFFB78CFF)
+                            contentColor = Color(0xFFC49AFF)
                         )
                     ) { Text("تبديل المصدر") }
                 }
@@ -2309,7 +2309,7 @@ fun CinemoraPlayerScreen(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = Color(0xFFB78CFF)
+                            contentColor = Color(0xFFC49AFF)
                         )
                     ) {
                         Text(
@@ -2333,7 +2333,7 @@ fun CinemoraPlayerScreen(
                     ) {
                         Text(
                             "إعدادات المشاهدة",
-                            color = Color(0xFFB78CFF),
+                            color = Color(0xFFC49AFF),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )
