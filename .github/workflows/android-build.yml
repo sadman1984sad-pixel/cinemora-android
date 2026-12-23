@@ -8,6 +8,7 @@ on:
       - "feature/**"
       - "design/**"
       - "work/**"
+      - "fix/**"
   pull_request:
     branches:
       - main
@@ -40,6 +41,20 @@ jobs:
         with:
           packages: platform-tools
 
+      - name: Set up private CI test signing key
+        id: test-signing
+        env:
+          CINEMORA_CI_DEBUG_KEYSTORE_B64: ${{ secrets.CINEMORA_CI_DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -z "${CINEMORA_CI_DEBUG_KEYSTORE_B64:-}" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Persistent signing secret is not configured; this run can test installation, but will not publish an APK."
+            exit 0
+          fi
+          printf '%s' "$CINEMORA_CI_DEBUG_KEYSTORE_B64" | base64 --decode > app/ci-debug.keystore
+          chmod 600 app/ci-debug.keystore
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+
       - name: Install Android 36 SDK
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
@@ -57,6 +72,17 @@ jobs:
       - name: Name the unified test APK
         run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/CINEMORA_0.9.7_Neon_Purple_Android.apk
 
+      - name: Verify APK signature and package metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="app/build/outputs/apk/debug/CINEMORA_0.9.7_Neon_Purple_Android.apk"
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | tee "$RUNNER_TEMP/cinemora-badging.txt"
+          grep -F "package: name='com.cinemora.app.standalone090'" "$RUNNER_TEMP/cinemora-badging.txt"
+          sha256sum "$apk" | tee "$RUNNER_TEMP/cinemora-apk.sha256"
+
       - name: Verify ML Kit provider exists in the base APK
         run: |
           python3 - <<'PY'
@@ -71,19 +97,12 @@ jobs:
           print("Verified: ML Kit provider class is packaged in the base APK DEX files")
           PY
 
-      - name: Upload unified test APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: CINEMORA-0.9.7-Neon-Purple-Android-APK
-          path: app/build/outputs/apk/debug/CINEMORA_0.9.7_Neon_Purple_Android.apk
-          if-no-files-found: error
-
       - name: Preinstall Android emulator image with retries
         shell: bash
         run: |
           set -euo pipefail
           yes | sdkmanager --licenses > /dev/null || true
-          image="system-images;android-28;default;x86"
+          image="system-images;android-35;default;x86_64"
           for attempt in 1 2 3; do
             echo "Installing emulator image (attempt ${attempt}/3)..."
             if sdkmanager --install "$image" --channel=0; then
@@ -91,7 +110,7 @@ jobs:
               exit 0
             fi
             echo "SDK image download failed; removing partial files before retry."
-            rm -rf "$ANDROID_HOME/system-images/android-28/default/x86"
+            rm -rf "$ANDROID_HOME/system-images/android-35/default/x86_64"
             rm -rf "$HOME/.android/cache"
             sleep 5
           done
@@ -99,20 +118,33 @@ jobs:
           exit 1
 
       - name: Launch smoke test on Android emulator
-        timeout-minutes: 18
+        timeout-minutes: 20
         env:
           # Hosted Linux runners may not expose KVM. Explicitly allow the emulator's
           # software CPU fallback instead of failing immediately with "-accel off".
           ANDROID_I_WANT_MY_TCG: "yes"
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 28
+          api-level: 35
           target: default
-          arch: x86
+          arch: x86_64
           profile: pixel_2
           force-avd-creation: true
           emulator-boot-timeout: 600
           emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -camera-back none"
-          disable-animations: true
-          script: |
-            echo 'c2V0IC1ldW8gcGlwZWZhaWwKcGtnPSJjb20uY2luZW1vcmEuYXBwLnN0YW5kYWxvbmUwOTAiCmFwaz0iJEdJVEhVQl9XT1JLU1BBQ0UvYXBwL2J1aWxkL291dHB1dHMvYXBrL2RlYnVnL2FwcC1kZWJ1Zy5hcGsiCndhaXRfZm9yX2xhdW5jaCgpIHsgcGhhc2U9IiQxIjsgZWNobyAiTGF1bmNoaW5nIENJTkVNT1JBICgkcGhhc2UpLi4uIjsgYWRiIHNoZWxsIG1vbmtleSAtcCAiJHBrZyIgLWMgYW5kcm9pZC5pbnRlbnQuY2F0ZWdvcnkuTEFVTkNIRVIgMTsgcmVhZHk9MDsgZm9yIGF0dGVtcHQgaW4gJChzZXEgMSA2MCk7IGRvIGlmIGFkYiBzaGVsbCBwaWRvZiAiJHBrZyIgfCBncmVwIC1FcSAnWzAtOV0nOyB0aGVuIHJlYWR5PTE7IGJyZWFrOyBmaTsgaWYgYWRiIGxvZ2NhdCAtZCAtdCAzMDAwIC1zIEFuZHJvaWRSdW50aW1lOkUgfCBncmVwIC1FICdGQVRBTCBFWENFUFRJT04uKmNvbVwuY2luZW1vcmF8UHJvY2VzczpbIF1jb21cLmNpbmVtb3JhJzsgdGhlbiBhZGIgbG9nY2F0IC1kIC10IDUwMDA7IHJldHVybiAxOyBmaTsgc2xlZXAgMjsgZG9uZTsgaWYgWyAiJHJlYWR5IiAtbmUgMSBdOyB0aGVuIGFkYiBzaGVsbCBkdW1wc3lzIHBhY2thZ2UgIiRwa2ciIHx8IHRydWU7IGFkYiBsb2djYXQgLWQgLXQgNTAwMDsgcmV0dXJuIDE7IGZpOyBzbGVlcCA1OyBhZGIgc2hlbGwgZHVtcHN5cyBhY3Rpdml0eSBhY3Rpdml0aWVzIHwgZ3JlcCAtRiAiJHBrZyIgfHwgeyBhZGIgc2hlbGwgZHVtcHN5cyBhY3Rpdml0eSBhY3Rpdml0aWVzOyBhZGIgbG9nY2F0IC1kIC10IDUwMDA7IHJldHVybiAxOyB9OyBpZiBhZGIgbG9nY2F0IC1kIC10IDUwMDAgLXMgQW5kcm9pZFJ1bnRpbWU6RSB8IGdyZXAgLUUgJ0ZBVEFMIEVYQ0VQVElPTi4qY29tXC5jaW5lbW9yYXxQcm9jZXNzOlsgXWNvbVwuY2luZW1vcmEnOyB0aGVuIGFkYiBsb2djYXQgLWQgLXQgNTAwMDsgcmV0dXJuIDE7IGZpOyBlY2hvICJDSU5FTU9SQSAkcGhhc2UgbGF1bmNoIHZlcmlmaWVkLiI7IH0KZWNobyAiSW5zdGFsbGluZyBDSU5FTU9SQSAwLjkuNyAoJHBrZykuLi4iOyBhZGIgd2FpdC1mb3ItZGV2aWNlOyB0ZXN0IC1zICIkYXBrIjsgYWRiIGluc3RhbGwgLXIgIiRhcGsiOyBhZGIgc2hlbGwgcG0gcGF0aCAiJHBrZyI7IGFkYiBsb2djYXQgLWM7IGFkYiBzaGVsbCBhbSBmb3JjZS1zdG9wICIkcGtnIiB8fCB0cnVlOyB3YWl0X2Zvcl9sYXVuY2ggZmlyc3Q7IGFkYiBzaGVsbCBhbSBmb3JjZS1zdG9wICIkcGtnIjsgc3RvcHBlZD0wOyBmb3IgYXR0ZW1wdCBpbiAkKHNlcSAxIDE1KTsgZG8gaWYgYWRiIHNoZWxsIGR1bXBzeXMgcGFja2FnZSAiJHBrZyIgfCBncmVwIC1FcSAnVXNlciAwOi4qc3RvcHBlZD10cnVlJzsgdGhlbiBzdG9wcGVkPTE7IGJyZWFrOyBmaTsgc2xlZXAgMTsgZG9uZTsgaWYgWyAiJHN0b3BwZWQiIC1uZSAxIF07IHRoZW4gZWNobyAiUGFja2FnZSBkaWQgbm90IGVudGVyIGZvcmNlLXN0b3BwZWQgc3RhdGUiOyBhZGIgc2hlbGwgZHVtcHN5cyBwYWNrYWdlICIkcGtnIjsgYWRiIGxvZ2NhdCAtZCAtdCA1MDAwOyBleGl0IDE7IGZpOyB3YWl0X2Zvcl9sYXVuY2ggY29sZC1yZWxhdW5jaDsgZWNobyAiQ0lORU1PUkEgZmlyc3QtbGF1bmNoIGFuZCBjb2xkLXJlbGF1bmNoIHNtb2tlIHRlc3RzIHBhc3NlZC4iCg==' | base64 -d | sed 's/adb logcat -c;/adb logcat -c || true;/g' | bash
+          disable-animations: false
+          working-directory: ${{ github.workspace }}
+          script: bash .github/scripts/android15-smoke-test.sh
+
+      - name: Confirm the tested APK is unchanged
+        shell: bash
+        run: sha256sum --check "$RUNNER_TEMP/cinemora-apk.sha256"
+
+
+      # Publish only after the API 35 install and first/cold-launch checks succeed.
+      - name: Upload verified Android 15 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: CINEMORA-0.9.7-Android15-Verified-APK
+          path: app/build/outputs/apk/debug/CINEMORA_0.9.7_Neon_Purple_Android.apk
+          if-no-files-found: error
