@@ -3727,6 +3727,8 @@ private fun SmartFilmDiscoveryScreen(
         ) {
             Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    CinemoraBrandMark(size = 44.dp)
+                    Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("CINEMORA  /  DEEP SCOUT", color = Gold, fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
@@ -4679,52 +4681,10 @@ private fun CinemoraHomeScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
             item {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        "CINEMORA",
-                        color = Ivory,
-                        fontSize = 23.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 2.2.sp
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier.width(20.dp).height(1.dp)
-                                .background(Gold)
-                        )
-                        Spacer(Modifier.width(7.dp))
-                        Text("عالم سينمائي بلغتك", color = Muted, fontSize = 10.sp)
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                TextButton(
-                    onClick = { showDirectTester = !showDirectTester },
-                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp)
-                ) {
-                    Text(
-                        if (showDirectTester) "إخفاء الاختبار" else "اختبار رابط",
-                        color = Muted,
-                        fontSize = 10.sp
-                    )
-                }
-                Surface(
-                    color = Panel,
-                    shape = RoundedCornerShape(13.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Border)
-                ) {
-                    Text(
-                        "C",
-                        color = Gold,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
-                    )
-                }
-            }
+                CinemoraBrandHeader(
+                    onSearch = { selectedShelf = "التتبّع الذكي" },
+                    onTools = { showDirectTester = !showDirectTester }
+                )
             }
 
             if (showDirectTester) {
@@ -4766,114 +4726,29 @@ private fun CinemoraHomeScreen(
                 }
             }
 
-            item {
-            val heroEntry = catalogItems.firstOrNull {
-                !it.logoUrl.isNullOrBlank() &&
-                    !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
-            } ?: catalogItems.firstOrNull {
-                !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
-            }
-            Box(
-                Modifier.fillMaxWidth().height(188.dp).clip(RoundedCornerShape(19.dp))
-            ) {
-                if (!heroEntry?.logoUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = heroEntry?.logoUrl,
-                        contentDescription = heroEntry?.title ?: "CINEMORA featured film",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Box(
-                        Modifier.fillMaxSize().background(
-                            Brush.linearGradient(
-                                listOf(Color(0xFF28183D), Color(0xFF151021), Color(0xFF080610))
-                            )
-                        )
+            if (selectedShelf == "المكتبة") {
+                item {
+                    val heroEntry = catalogItems.firstOrNull {
+                        !it.logoUrl.isNullOrBlank() &&
+                            !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
+                    } ?: catalogItems.firstOrNull {
+                        !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
+                    }
+                    val heroTitle = heroEntry?.title ?: "اكتشف عالماً من الحكايات"
+                    val heroSubtitle = listOfNotNull(heroEntry?.year, heroEntry?.category)
+                        .joinToString("  •  ")
+                        .ifBlank { "أفلام ومسلسلات واختيارات من مكتبتك" }
+                    CinemoraFeaturedHero(
+                        title = heroTitle,
+                        subtitle = heroSubtitle,
+                        imageUrl = heroEntry?.logoUrl,
+                        onWatch = {
+                            if (heroEntry != null) onPlayCatalog(heroEntry)
+                            else selectedShelf = "الأفلام"
+                        },
+                        onExplore = { selectedShelf = "الأفلام" }
                     )
                 }
-                Box(
-                    Modifier.fillMaxSize().background(
-                        Brush.horizontalGradient(
-                            listOf(Color(0xEE080610), Color(0xA8080610), Color(0x55080610))
-                        )
-                    )
-                )
-                Column(
-                    Modifier.fillMaxSize().padding(horizontal = 17.dp, vertical = 15.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "CINEMORA  /  SELECTED",
-                            color = Gold,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.4.sp
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Surface(
-                            color = Color(0x99151021),
-                            shape = RoundedCornerShape(8.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x5538264F))
-                        ) {
-                            Text(
-                                "اختيار من مكتبتك",
-                                color = Ivory,
-                                fontSize = 9.sp,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            heroEntry?.title ?: "اكتشف عالماً من الحكايات",
-                            color = Ivory,
-                            fontSize = 21.sp,
-                            lineHeight = 27.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 2
-                        )
-                        Text(
-                            listOfNotNull(heroEntry?.year, heroEntry?.category)
-                                .joinToString("  •  ")
-                                .ifBlank { "أفلام ومسلسلات ومكتبتك الخاصة" },
-                            color = Color(0xFFD8CCEB),
-                            fontSize = 10.sp,
-                            maxLines = 1
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = {
-                                    if (heroEntry != null) onPlayCatalog(heroEntry)
-                                    else selectedShelf = "الأفلام"
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 15.dp, vertical = 5.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Gold,
-                                    contentColor = Color(0xFF080610)
-                                )
-                            ) {
-                                Text(
-                                    if (heroEntry != null) "شاهد الآن  ▶" else "اكتشف المكتبة",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            TextButton(
-                                onClick = { selectedShelf = "الأفلام" },
-                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 5.dp)
-                            ) {
-                                Text("استكشف الأفلام", color = Ivory, fontSize = 10.sp)
-                            }
-                        }
-                    }
-                }
-            }
             }
 
             item {
@@ -5718,7 +5593,7 @@ private fun CatalogSection(args: CatalogSectionArgs) {
             selectedShelf == "القائمة الجديدة" || selectedShelf == "إدارة M3U") {
             Card(
                 Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(containerColor = Panel)
             ) {
                 Column(
@@ -6541,7 +6416,7 @@ private fun FeaturedCatalogCard(
             } else {
                 Box(
                     Modifier.fillMaxSize().background(
-                        Brush.linearGradient(listOf(Color(0xFF302516), Color(0xFF111217), Color(0xFF3B2A17)))
+                        Brush.linearGradient(listOf(Color(0xFF46266D), Color(0xFF151021), Color(0xFF090610)))
                     )
                 )
             }
@@ -6594,12 +6469,12 @@ private fun CinematicPosterCard(
 ) {
     Card(
         modifier,
-        shape = RoundedCornerShape(15.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF121318))
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = Panel)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Box(
-                Modifier.fillMaxWidth().height(190.dp).background(Color(0xFF182435))
+                Modifier.fillMaxWidth().height(205.dp).background(Color(0xFF21142F))
             ) {
                 if (!entry.logoUrl.isNullOrBlank()) {
                     AsyncImage(
@@ -6611,11 +6486,15 @@ private fun CinematicPosterCard(
                 } else {
                     Box(
                         Modifier.fillMaxSize().background(
-                            Brush.verticalGradient(listOf(Color(0xFF43301B), Color(0xFF18151A), Color(0xFF090A0E)))
+                            Brush.verticalGradient(listOf(Color(0xFF59328A), Color(0xFF21142F), Color(0xFF090610)))
                         ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("CINEMORA", color = Gold, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CinemoraBrandMark(size = 64.dp)
+                            Text("CINEMORA", color = Gold, fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp)
+                        }
                     }
                 }
                 if (isConfirmed18Rating(entry.ageRating)) {

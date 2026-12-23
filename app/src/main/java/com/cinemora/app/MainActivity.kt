@@ -13,8 +13,8 @@ class MainActivity : ComponentActivity() {
 
         // Keep a dark branded window visible while the saved catalog restores asynchronously.
         window.decorView.setBackgroundColor(android.graphics.Color.rgb(8, 6, 16))
-        window.statusBarColor = android.graphics.Color.rgb(10, 7, 18)
-        window.navigationBarColor = android.graphics.Color.rgb(9, 10, 14)
+        window.statusBarColor = android.graphics.Color.rgb(9, 6, 16)
+        window.navigationBarColor = android.graphics.Color.rgb(9, 6, 16)
 
         setContent {
             MaterialTheme(
