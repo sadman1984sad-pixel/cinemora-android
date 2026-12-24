@@ -488,6 +488,29 @@ function onYouTubeIframeAPIReady() {
 </html>
 """.trimIndent()
 
+/**
+ * Resolves IPTV transport type from both the URL path and provider query hints.
+ * Some Xtream-style providers expose MPEG-TS through opaque PHP endpoints such as
+ * /play/live.php?extension=ts, so looking only at the final path suffix is insufficient.
+ */
+private fun inferPlaybackMimeType(uri: Uri): String? {
+    val pathExtension = uri.lastPathSegment.orEmpty()
+        .substringAfterLast('.', "")
+        .lowercase(Locale.ROOT)
+    val queryExtension = runCatching {
+        uri.getQueryParameter("extension")?.trim()?.lowercase(Locale.ROOT)
+    }.getOrNull()
+    val extension = queryExtension?.takeIf { it.isNotBlank() } ?: pathExtension
+
+    return when (extension) {
+        "m3u8" -> MimeTypes.APPLICATION_M3U8
+        "mpd" -> MimeTypes.APPLICATION_MPD
+        "ts", "mpegts", "m2ts", "mts" -> MimeTypes.VIDEO_MP2T
+        "mp4", "m4v" -> MimeTypes.VIDEO_MP4
+        else -> null
+    }
+}
+
 private fun describePlaybackFailure(error: PlaybackException): String {
     val causes = mutableListOf<Throwable>()
     var current: Throwable? = error
@@ -585,21 +608,31 @@ fun CinemoraPlayerScreen(
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val isChannelPlayback = channelPosition != null && channelTitles.isNotEmpty()
     val playbackSpeechCapture = remember(context) { PlaybackSpeechAudioCapture() }
-    val player = remember(context, playbackSpeechCapture) {
+    val player = remember(context, playbackSpeechCapture, isChannelPlayback) {
         val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("CINEMORA-Android/0.9.7")
-            .setDefaultRequestProperties(requestHeaders)
+            .setUserAgent("CINEMORA-Android/0.9.8")
+            .setDefaultRequestProperties(
+                buildMap {
+                    put("Accept", "*/*")
+                    putAll(requestHeaders)
+                }
+            )
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(20000)
-            .setReadTimeoutMs(30000)
-        // Balanced mobile buffering: protect playback from short network drops
-        // without reserving the very large 90-second buffer on lower-memory phones.
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(30_000)
+
+        // IPTV streams need a separate memory-bounded buffer profile. Keep enough
+        // reserve for mobile-network jitter without applying the VOD profile to
+        // long-running live TS feeds on mid-range phones.
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                30_000, // minimum buffer for variable mobile networks
-                90_000, // maximum buffer, bounded for lower-memory phones
-                4_000,  // initial start threshold
-                8_000   // resume threshold after a network stall
+                if (isChannelPlayback) 20_000 else 30_000,
+                if (isChannelPlayback) 75_000 else 90_000,
+                if (isChannelPlayback) 3_000 else 4_000,
+                if (isChannelPlayback) 10_000 else 8_000
+            )
+            .setTargetBufferBytes(
+                if (isChannelPlayback) 48 * 1024 * 1024 else 64 * 1024 * 1024
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
@@ -808,7 +841,12 @@ fun CinemoraPlayerScreen(
                 continue
             }
 
-            val waitBeforeRecovery = if (failed) 1_000L else 25_000L
+            val livePlayback = isChannelPlayback || player.isCurrentMediaItemLive
+            val waitBeforeRecovery = when {
+                failed -> 1_000L
+                livePlayback -> 10_000L
+                else -> 25_000L
+            }
             if (now - lastProgressAt < waitBeforeRecovery) continue
 
             if (recoveryAttempts >= 3) {
@@ -826,7 +864,16 @@ fun CinemoraPlayerScreen(
             statusMessage = runtimeRecoveryMessage.orEmpty()
             runCatching {
                 player.playWhenReady = false
-                player.seekTo(resumeAt)
+                if (livePlayback) {
+                    // A live MPEG-TS feed is commonly non-seekable. Reopening its
+                    // current item is safer than seeking to a stale progressive position.
+                    val currentItem = player.currentMediaItem
+                        ?: error("لا يوجد عنصر بث حالي لإعادة الاتصال.")
+                    player.stop()
+                    player.setMediaItem(currentItem)
+                } else {
+                    player.seekTo(resumeAt)
+                }
                 player.prepare()
                 player.playWhenReady = true
             }.onFailure { failure ->
@@ -1154,13 +1201,9 @@ fun CinemoraPlayerScreen(
                 isBuffering = true
                 statusMessage = "محاولة رابط التشغيل " + (index + 1) + " من " + candidates.size + "…"
                 val uri = Uri.parse(candidate)
-                val path = uri.lastPathSegment.orEmpty().lowercase()
+                val inferredMimeType = inferPlaybackMimeType(uri)
                 val mediaItem = MediaItem.Builder().setUri(uri).apply {
-                    when {
-                        path.endsWith(".m3u8") -> setMimeType(MimeTypes.APPLICATION_M3U8)
-                        path.endsWith(".mpd") -> setMimeType(MimeTypes.APPLICATION_MPD)
-                        path.endsWith(".mp4") -> setMimeType(MimeTypes.VIDEO_MP4)
-                    }
+                    inferredMimeType?.let(::setMimeType)
                 }.build()
                 isPlaying = false
                 isLiveStream = isChannelPlayback || player.isCurrentMediaItemLive
@@ -1168,14 +1211,18 @@ fun CinemoraPlayerScreen(
                 player.prepare()
                 player.playWhenReady = true
 
-                val outcome = withTimeoutOrNull(20000L) {
+                val outcome = withTimeoutOrNull(if (isChannelPlayback) 30_000L else 20_000L) {
                     snapshotFlow { hasRenderedFirstFrame to errorMessage }
                         .first { it.first || it.second != null }
                 }
                 if (outcome?.first == true) {
                     val startPosition = player.currentPosition
                     kotlinx.coroutines.delay(2200L)
-                    val progressed = isChannelPlayback || isLiveStream || player.currentPosition > startPosition + 250L
+                    val progressed = if (isChannelPlayback || isLiveStream) {
+                        player.isPlaying && player.playbackState == Player.STATE_READY
+                    } else {
+                        player.currentPosition > startPosition + 250L
+                    }
                     if (progressed || player.playbackState == Player.STATE_ENDED) {
                         errorMessage = null
                         isBuffering = false
