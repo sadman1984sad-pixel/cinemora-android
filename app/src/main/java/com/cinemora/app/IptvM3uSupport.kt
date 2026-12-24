@@ -9,8 +9,6 @@ import java.util.Locale
  * Header values are deliberately allow-listed and CR/LF is rejected before reaching HTTP.
  */
 internal object IptvM3uSupport {
-    private val allowedHeaders = setOf(
-        "User-Agent", "Referer", "Origin", "Cookie", "Authorization", "Accept", "Accept-Language"
     )
 
     fun normalizeHeaderName(raw: String): String? = when (raw.trim().lowercase(Locale.ROOT)) {
@@ -46,7 +44,7 @@ internal object IptvM3uSupport {
     fun applyExtHttp(line: String, headers: MutableMap<String, String>) {
         val payload = line.substringAfter(':', "").trim()
         // EXTHTTP is a JSON object. Parse string-valued fields without exposing unknown headers.
-        val pattern = Regex(""""([^"]+)"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"""")
+        val pattern = Regex(""""([^"]+)"\s*:\s*"((?:\\.|[^"\\])*)"""")
         pattern.findAll(payload).forEach { match ->
             val name = normalizeHeaderName(match.groupValues[1]) ?: return@forEach
             val value = match.groupValues[2]
