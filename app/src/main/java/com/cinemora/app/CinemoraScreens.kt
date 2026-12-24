@@ -542,7 +542,8 @@ private data class CatalogEntry(
     val license: String? = null,
     val author: String? = null,
     val ageRating: String? = null,
-    val country: String? = null
+    val country: String? = null,
+    val requestHeaders: Map<String, String> = emptyMap()
 )
 
 
@@ -1244,6 +1245,11 @@ private fun catalogEntryJson(entry: CatalogEntry): org.json.JSONObject =
         put("author", entry.author ?: org.json.JSONObject.NULL)
         put("ageRating", entry.ageRating ?: org.json.JSONObject.NULL)
         put("country", entry.country ?: org.json.JSONObject.NULL)
+        put("requestHeaders", org.json.JSONObject().apply {
+            IptvM3uSupport.sanitizeHeaders(entry.requestHeaders).forEach { (name, value) ->
+                put(name, value)
+            }
+        })
         put("streamUrls", org.json.JSONArray().apply {
             entry.streamUrls.forEach { put(it) }
         })
@@ -1261,6 +1267,19 @@ private fun catalogEntryFromJson(value: org.json.JSONObject): CatalogEntry? {
     }
     if (streams.isEmpty()) return null
     fun nullable(key: String) = value.optString(key).takeIf { it.isNotBlank() && it != "null" }
+    val rawHeaders = value.optJSONObject("requestHeaders")
+    val requestHeaders = buildMap {
+        if (rawHeaders != null) {
+            val keys = rawHeaders.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val headerName = IptvM3uSupport.normalizeHeaderName(key) ?: continue
+                val headerValue = rawHeaders.optString(key)
+                IptvM3uSupport.sanitizeHeaders(mapOf(headerName to headerValue))[headerName]
+                    ?.let { put(headerName, it) }
+            }
+        }
+    }
     return CatalogEntry(
         title = title,
         category = value.optString("category", "متنوع"),
@@ -1270,6 +1289,7 @@ private fun catalogEntryFromJson(value: org.json.JSONObject): CatalogEntry? {
         logoUrl = nullable("logoUrl"),
         streamUrls = streams,
         source = value.optString("source", "محفوظ محلياً"),
+        requestHeaders = requestHeaders,
         license = nullable("license"),
         author = nullable("author"),
         ageRating = nullable("ageRating"),
@@ -2341,12 +2361,14 @@ private fun parseM3u(
     var metadata = ""
     var title = ""
     val currentUrls = mutableListOf<String>()
+    val currentHeaders = linkedMapOf<String, String>()
 
     fun finishEntry() {
         if (title.isBlank()) {
             currentUrls.clear()
             return
         }
+        val entryHeaders = IptvM3uSupport.sanitizeHeaders(currentHeaders)
         val licence = readAttribute(metadata, "x-licence") ?: readAttribute(metadata, "license")
         val freeVodLicencePresent = allowLicensedArchive &&
             readAttribute(metadata, "x-tier").equals("free-vod", true) &&
@@ -2390,6 +2412,7 @@ private fun parseM3u(
                 logoUrl = readAttribute(metadata, "tvg-logo"),
                 streamUrls = urls,
                 source = if (freeVodLicencePresent) "Nexonic Free VOD" else source,
+                requestHeaders = entryHeaders,
                 license = licence,
                 author = readAttribute(metadata, "x-author"),
                 ageRating = ageRating,
@@ -2399,6 +2422,7 @@ private fun parseM3u(
             )
         }
         currentUrls.clear()
+        currentHeaders.clear()
     }
 
     text.lineSequence().forEach { raw ->
@@ -2409,8 +2433,16 @@ private fun parseM3u(
                 metadata = line
                 title = extractExtInfTitle(line)
             }
-            (line.startsWith("http://", true) || line.startsWith("https://", true)) && title.isNotBlank() ->
-                currentUrls += line
+            line.startsWith("#EXTVLCOPT:", true) ->
+                IptvM3uSupport.applyVlcOption(line, currentHeaders)
+            line.startsWith("#EXTHTTP:", true) ->
+                IptvM3uSupport.applyExtHttp(line, currentHeaders)
+            (line.startsWith("http://", true) || line.startsWith("https://", true)) && title.isNotBlank() -> {
+                val mediaUrl = IptvM3uSupport.stripStreamOptions(line, currentHeaders)
+                if (mediaUrl.startsWith("http://", true) || mediaUrl.startsWith("https://", true)) {
+                    currentUrls += mediaUrl
+                }
+            }
         }
     }
     finishEntry()
@@ -3370,7 +3402,7 @@ fun CinemoraRoot() {
                                     (entry.source == "Nexonic Free VOD" && !entry.license.isNullOrBlank()) }
                                 .distinct()
                                 .sortedBy(::playbackUrlPriority),
-                            emptyMap()
+                            entry.requestHeaders
                         )
                     }
                 }
@@ -4726,6 +4758,14 @@ private fun buildM3uExport(entries: List<CatalogEntry>): String = buildString {
         entry.streamUrls.distinct().forEachIndexed { index, url ->
             val title = if (entry.streamUrls.size > 1) safeTitle + " (" + (index + 1) + ")" else safeTitle
             appendLine("#EXTINF:-1 group-title=\"" + safeGroup + "\"," + title)
+            if (entry.requestHeaders.isNotEmpty()) {
+                val headersJson = org.json.JSONObject().apply {
+                    IptvM3uSupport.sanitizeHeaders(entry.requestHeaders).forEach { (name, value) ->
+                        put(name, value)
+                    }
+                }
+                appendLine("#EXTHTTP:" + headersJson.toString())
+            }
             appendLine(url)
         }
     }
