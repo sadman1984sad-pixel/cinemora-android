@@ -1352,7 +1352,7 @@ fun CinemoraPlayerScreen(
                                 if (player.playbackState == Player.STATE_ENDED) {
                                     return@withTimeoutOrNull false
                                 }
-                                if (additionalFrames >= 60L &&
+                                if (additionalFrames >= 100L &&
                                     player.isPlaying &&
                                     player.playbackState == Player.STATE_READY
                                 ) {
@@ -1396,9 +1396,9 @@ fun CinemoraPlayerScreen(
                         ?: "لم تصل الصورة الأولى خلال 20 ثانية."
                 }
 
-                player.stop()
-                hasRenderedFirstFrame = false
                 if (index < orderedCandidates.lastIndex) {
+                    player.stop()
+                    hasRenderedFirstFrame = false
                     errorMessage = null
                     isBuffering = true
                     statusMessage = "تعذّر الرابط الحالي؛ نجرب رابطاً بديلاً…"
