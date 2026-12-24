@@ -3,7 +3,7 @@ set -euo pipefail
 
 pkg="com.cinemora.app.standalone090"
 repo_root="$(pwd)"
-apk="$repo_root/app/build/outputs/apk/debug/CINEMORA_0.9.8_Purple_Cinema_Android.apk"
+apk="$repo_root/app/build/outputs/apk/debug/CINEMORA_0.9.9_Purple_Cinema_Android.apk"
 
 echo "SMOKE_WORKDIR=$repo_root"
 echo "SMOKE_STAGE=wait_for_device"
