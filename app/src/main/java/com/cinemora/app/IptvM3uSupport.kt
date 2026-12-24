@@ -9,7 +9,6 @@ import java.util.Locale
  * Header values are deliberately allow-listed and CR/LF is rejected before reaching HTTP.
  */
 internal object IptvM3uSupport {
-    )
 
     fun normalizeHeaderName(raw: String): String? = when (raw.trim().lowercase(Locale.ROOT)) {
         "user-agent", "http-user-agent" -> "User-Agent"
