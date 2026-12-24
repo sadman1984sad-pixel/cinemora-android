@@ -1301,9 +1301,10 @@ fun CinemoraPlayerScreen(
                     kotlinx.coroutines.delay(2200L)
                     val progressed = if (isChannelPlayback || isLiveStream) {
                         withTimeoutOrNull(12_000L) {
-                            snapshotFlow {
-                                player.isPlaying && player.playbackState == Player.STATE_READY
-                            }.first { it }
+                            while (!player.isPlaying || player.playbackState != Player.STATE_READY) {
+                                kotlinx.coroutines.delay(250L)
+                            }
+                            true
                         } == true
                     } else {
                         player.currentPosition > startPosition + 250L
