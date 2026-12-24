@@ -58,6 +58,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
@@ -79,6 +80,7 @@ import java.io.File
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.flow.first
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.withTimeoutOrNull
 
 
@@ -705,6 +707,9 @@ fun CinemoraPlayerScreen(
         }
         builtPlayer
     }
+    // Count decoded video frames, not just the first rendered frame or a generic READY state.
+    val decodedVideoFrameCount = remember(player) { AtomicLong(0L) }
+    var startupValidationComplete by remember(player, urls) { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var statusMessage by remember { mutableStateOf("يتم تجهيز المصدر داخل مشغل سينيمورا.") }
     var isBuffering by remember { mutableStateOf(false) }
@@ -852,53 +857,76 @@ fun CinemoraPlayerScreen(
         }
     }
 
-    LaunchedEffect(player, urls, youtubeVideoId, providerPageUrl) {
-        if (youtubeVideoId != null || providerPageUrl != null) return@LaunchedEffect
-        var lastPositionMs = 0L
+    LaunchedEffect(player, urls, youtubeVideoId, providerPageUrl, startupValidationComplete) {
+        if (youtubeVideoId != null || providerPageUrl != null || !startupValidationComplete) {
+            return@LaunchedEffect
+        }
+        var lastPositionMs = player.currentPosition.coerceAtLeast(0L)
+        var lastFrameCount = decodedVideoFrameCount.get()
         var lastProgressAt = SystemClock.elapsedRealtime()
         var recoveryAttempts = 0
         while (isActive) {
             delay(3_000L)
             val now = SystemClock.elapsedRealtime()
-            if (!hasRenderedFirstFrame || !player.playWhenReady ||
-                player.playbackState == Player.STATE_ENDED ||
+            val livePlayback = isChannelPlayback || player.isCurrentMediaItemLive
+            if (!player.playWhenReady ||
+                (!livePlayback && player.playbackState == Player.STATE_ENDED) ||
                 (player.playbackState == Player.STATE_IDLE && errorMessage == null)
             ) {
                 lastPositionMs = player.currentPosition.coerceAtLeast(0L)
                 lastProgressAt = now
+                lastFrameCount = decodedVideoFrameCount.get()
                 continue
             }
 
             val position = player.currentPosition.coerceAtLeast(0L)
-            val advanced = player.isPlaying && position > lastPositionMs + 350L
+            val currentFrameCount = decodedVideoFrameCount.get()
+            val framesAdvanced = currentFrameCount > lastFrameCount
+            val positionAdvanced = player.isPlaying && position > lastPositionMs + 350L
+            val advanced = if (livePlayback) framesAdvanced else positionAdvanced
             if (advanced) {
                 lastPositionMs = position
+                lastFrameCount = currentFrameCount
                 lastProgressAt = now
                 recoveryAttempts = 0
+                val wasFailed = errorMessage != null
+                errorMessage = null
+                isBuffering = false
                 runtimeRecoveryMessage = null
+                if (wasFailed) {
+                    statusMessage = "استُعيد تدفق الفيديو؛ القناة تعمل داخل CINEMORA."
+                    onPlaybackResult(true)
+                }
                 continue
             }
 
             val failed = errorMessage != null
-            val stalled = player.playbackState == Player.STATE_BUFFERING ||
-                (player.playbackState == Player.STATE_READY && !player.isPlaying)
+            val endedLive = livePlayback && player.playbackState == Player.STATE_ENDED
+            val stalled = endedLive ||
+                player.playbackState == Player.STATE_BUFFERING ||
+                (player.playbackState == Player.STATE_READY && !player.isPlaying) ||
+                (livePlayback && hasRenderedFirstFrame && now - lastProgressAt >= 15_000L)
             if (!failed && !stalled) {
-                lastPositionMs = position
-                lastProgressAt = now
+                // A live stream may not expose a meaningful seek position. Do not refresh
+                // its progress clock unless new video frames actually arrive.
+                if (!livePlayback) {
+                    lastPositionMs = position
+                    lastProgressAt = now
+                }
+                lastFrameCount = currentFrameCount
                 continue
             }
 
-            val livePlayback = isChannelPlayback || player.isCurrentMediaItemLive
             val waitBeforeRecovery = when {
-                failed -> 1_000L
-                livePlayback -> 10_000L
+                failed || endedLive -> 1_000L
+                livePlayback -> 3_000L
                 else -> 25_000L
             }
             if (now - lastProgressAt < waitBeforeRecovery) continue
 
             if (recoveryAttempts >= 5) {
                 isBuffering = false
-                runtimeRecoveryMessage = "تعذرت استعادة التشغيل تلقائياً بعد 5 محاولات. تحقق من الإنترنت أو اختر مصدراً بديلاً."
+                runtimeRecoveryMessage = "تعذرت استعادة التشغيل تلقائياً بعد 5 محاولات. تحقق من اتصال الشبكة أو صلاحية المصدر."
                 statusMessage = runtimeRecoveryMessage.orEmpty()
                 break
             }
@@ -907,13 +935,11 @@ fun CinemoraPlayerScreen(
             val resumeAt = maxOf(position, lastPositionMs)
             isBuffering = true
             errorMessage = null
-            runtimeRecoveryMessage = "انقطع تدفق البيانات؛ محاولة الاستعادة ${recoveryAttempts}/5 مع الاحتفاظ بموضع المشاهدة…"
+            runtimeRecoveryMessage = "انقطع تدفق الإطارات؛ إعادة الاتصال تلقائياً ${recoveryAttempts}/5…"
             statusMessage = runtimeRecoveryMessage.orEmpty()
             runCatching {
                 player.playWhenReady = false
                 if (livePlayback) {
-                    // A live MPEG-TS feed is commonly non-seekable. Reopening its
-                    // current item is safer than seeking to a stale progressive position.
                     val currentItem = player.currentMediaItem
                         ?: error("لا يوجد عنصر بث حالي لإعادة الاتصال.")
                     player.stop()
@@ -927,6 +953,7 @@ fun CinemoraPlayerScreen(
                 errorMessage = "تعذرت إعادة الاتصال: " + (failure.message ?: "خطأ غير معروف")
             }
             lastPositionMs = resumeAt
+            lastFrameCount = decodedVideoFrameCount.get()
             lastProgressAt = now
         }
     }
@@ -1208,8 +1235,22 @@ fun CinemoraPlayerScreen(
                 tracksVersion++
             }
         }
+        val analyticsListener = object : AnalyticsListener {
+            override fun onVideoFrameProcessingOffset(
+                eventTime: AnalyticsListener.EventTime,
+                totalProcessingOffsetUs: Long,
+                frameCount: Int
+            ) {
+                if (frameCount > 0) decodedVideoFrameCount.addAndGet(frameCount.toLong())
+            }
+        }
         player.addListener(listener)
-        onDispose { player.removeListener(listener); player.release() }
+        player.addAnalyticsListener(analyticsListener)
+        onDispose {
+            player.removeListener(listener)
+            player.removeAnalyticsListener(analyticsListener)
+            player.release()
+        }
     }
 
     LaunchedEffect(player, urls, sourceDiagnostic, retryToken, preferredSourceIndex) {
@@ -1229,6 +1270,7 @@ fun CinemoraPlayerScreen(
             statusMessage = "يجري فتح صفحة العرض الرسمية داخل CINEMORA…"
             return@LaunchedEffect
         }
+        startupValidationComplete = false
         val candidates = urls.filter { it.startsWith("https://") || it.startsWith("http://") }.distinct()
         val orderedCandidates = if (candidates.isEmpty()) emptyList() else {
             val startAt = preferredSourceIndex.coerceIn(0, candidates.lastIndex)
@@ -1239,6 +1281,7 @@ fun CinemoraPlayerScreen(
             errorMessage = "لا يوجد رابط تشغيل صالح لهذا العنوان." +
                 (sourceDiagnostic?.let { " " + it } ?: "")
             isBuffering = false
+            startupValidationComplete = true
             onPlaybackResult(false)
         } else {
             orderedCandidates.forEachIndexed { index, candidate ->
@@ -1252,6 +1295,7 @@ fun CinemoraPlayerScreen(
                 val mediaItem = MediaItem.Builder().setUri(uri).apply {
                     inferredMimeType?.let(::setMimeType)
                 }.build()
+                val framesBeforePlayback = decodedVideoFrameCount.get()
                 isPlaying = false
                 isLiveStream = isChannelPlayback || player.isCurrentMediaItemLive
                 val mediaSource = if (inferredMimeType == MimeTypes.APPLICATION_M3U8) {
@@ -1298,25 +1342,55 @@ fun CinemoraPlayerScreen(
                 }
                 if (outcome?.first == true) {
                     val startPosition = player.currentPosition
-                    kotlinx.coroutines.delay(2200L)
-                    val progressed = if (isChannelPlayback || isLiveStream) {
-                        withTimeoutOrNull(12_000L) {
-                            while (!player.isPlaying || player.playbackState != Player.STATE_READY) {
+                    val livePlayback = isChannelPlayback || isLiveStream
+                    val progressed = if (livePlayback) {
+                        // Require a real sequence of decoded frames. STATE_ENDED is a failure
+                        // for live TV, never proof that a live channel started successfully.
+                        withTimeoutOrNull(30_000L) {
+                            while (true) {
+                                val additionalFrames = decodedVideoFrameCount.get() - framesBeforePlayback
+                                if (player.playbackState == Player.STATE_ENDED) {
+                                    return@withTimeoutOrNull false
+                                }
+                                if (additionalFrames >= 60L &&
+                                    player.isPlaying &&
+                                    player.playbackState == Player.STATE_READY
+                                ) {
+                                    return@withTimeoutOrNull true
+                                }
                                 kotlinx.coroutines.delay(250L)
                             }
-                            true
+                            @Suppress("UNREACHABLE_CODE")
+                            false
                         } == true
                     } else {
-                        player.currentPosition > startPosition + 250L
+                        withTimeoutOrNull(8_000L) {
+                            while (player.currentPosition <= startPosition + 250L &&
+                                player.playbackState != Player.STATE_ENDED
+                            ) {
+                                kotlinx.coroutines.delay(250L)
+                            }
+                            player.currentPosition > startPosition + 250L ||
+                                player.playbackState == Player.STATE_ENDED
+                        } == true
                     }
-                    if (progressed || player.playbackState == Player.STATE_ENDED) {
+                    if (progressed) {
                         errorMessage = null
                         isBuffering = false
-                        statusMessage = "ظهرت الصورة وتقدم وقت الفيديو داخل CINEMORA."
+                        startupValidationComplete = true
+                        statusMessage = if (livePlayback) {
+                            "تأكد استمرار تدفق الإطارات؛ القناة تعمل داخل CINEMORA."
+                        } else {
+                            "ظهرت الصورة وتقدم وقت الفيديو داخل CINEMORA."
+                        }
                         onPlaybackResult(true)
                         return@LaunchedEffect
                     }
-                    lastFailure = "ظهرت صورة أولية، لكن البث لم يدخل حالة التشغيل المستمر بعد مهلة تحقق إضافية قدرها 12 ثانية."
+                    lastFailure = if (livePlayback) {
+                        "ظهرت صورة أولية، لكن لم يصل تدفق مستمر من الإطارات أو انتهى اتصال البث الحي."
+                    } else {
+                        "ظهرت صورة أولية لكن وقت الفيديو لم يتقدم."
+                    }
                 } else {
                     lastFailure = outcome?.second
                         ?: "لم تصل الصورة الأولى خلال 20 ثانية."
@@ -1332,9 +1406,15 @@ fun CinemoraPlayerScreen(
             }
             errorMessage = "فشلت تجربة " + candidates.size + " روابط تشغيل. " + lastFailure +
                 (sourceDiagnostic?.let { " تشخيص المصدر: " + it } ?: "")
-            statusMessage = "لم يبدأ عرض الفيديو."
+            statusMessage = if (isChannelPlayback) {
+                "لم يستمر بث القناة؛ ستبدأ محاولة استعادة تلقائية."
+            } else {
+                "لم يبدأ عرض الفيديو."
+            }
             isBuffering = false
-            player.stop()
+            // Keep a live item attached so the watchdog can reopen it after an EOF/stall.
+            if (!isChannelPlayback) player.stop()
+            startupValidationComplete = true
             onPlaybackResult(false)
         }
     }
