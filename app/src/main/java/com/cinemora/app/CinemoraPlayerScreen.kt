@@ -688,7 +688,8 @@ fun CinemoraPlayerScreen(
         }
         val builtPlayer = ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(
-                DefaultMediaSourceFactory(httpFactory).setExtractorsFactory(
+                DefaultMediaSourceFactory(
+                    httpFactory,
                     DefaultExtractorsFactory().setTsExtractorFlags(tsExtractorFlags)
                 )
             )
@@ -1283,10 +1284,9 @@ fun CinemoraPlayerScreen(
                             )
                             .setAllowCrossProtocolRedirects(true)
                             .setConnectTimeoutMs(15_000)
-                            .setReadTimeoutMs(30_000)
-                    )
-                        .setExtractorsFactory(DefaultExtractorsFactory().setTsExtractorFlags(tsExtractorFlags))
-                        .createMediaSource(mediaItem)
+                            .setReadTimeoutMs(30_000),
+                        DefaultExtractorsFactory().setTsExtractorFlags(tsExtractorFlags)
+                    ).createMediaSource(mediaItem)
                 }
                 player.setMediaSource(mediaSource)
                 player.prepare()
