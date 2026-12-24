@@ -45,7 +45,7 @@ class IptvM3uSupportTest {
         val headers = IptvM3uSupport.sanitizeHeaders(
             mapOf(
                 "Host" to "evil.example",
-                "User-Agent" to "safe-agent\\r\\nX-Injected: yes",
+                "User-Agent" to "safe-agent\r\nX-Injected: yes",
                 "Referer" to "https://provider.example/"
             )
         )
