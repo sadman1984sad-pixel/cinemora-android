@@ -64,6 +64,10 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
@@ -607,6 +611,11 @@ fun CinemoraPlayerScreen(
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val isChannelPlayback = channelPosition != null && channelTitles.isNotEmpty()
+    // Some IPTV TS feeds omit AUD markers and/or use non-IDR H.264 keyframes.
+    // These flags allow Media3 to split samples and start on those streams.
+    val tsExtractorFlags =
+        DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS or
+            DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
     val playbackSpeechCapture = remember(context) { PlaybackSpeechAudioCapture() }
     val playerSettings = remember(context) {
         context.getSharedPreferences("cinemora_player_settings", Context.MODE_PRIVATE)
@@ -618,12 +627,13 @@ fun CinemoraPlayerScreen(
         )
     }
     val player = remember(context, playbackSpeechCapture, isChannelPlayback, networkMode) {
+        val safeHeaders = IptvM3uSupport.sanitizeHeaders(requestHeaders)
         val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("CINEMORA-Android/0.9.8")
+            .setUserAgent(safeHeaders["User-Agent"] ?: "CINEMORA-Android/0.9.9")
             .setDefaultRequestProperties(
                 buildMap {
                     put("Accept", "*/*")
-                    putAll(requestHeaders)
+                    putAll(safeHeaders.filterKeys { it != "User-Agent" })
                 }
             )
             .setAllowCrossProtocolRedirects(true)
@@ -677,7 +687,11 @@ fun CinemoraPlayerScreen(
             }
         }
         val builtPlayer = ExoPlayer.Builder(context, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(httpFactory).setExtractorsFactory(
+                    DefaultExtractorsFactory().setTsExtractorFlags(tsExtractorFlags)
+                )
+            )
             .setLoadControl(loadControl)
             .build()
         if (networkMode == "data") {
@@ -1239,7 +1253,42 @@ fun CinemoraPlayerScreen(
                 }.build()
                 isPlaying = false
                 isLiveStream = isChannelPlayback || player.isCurrentMediaItemLive
-                player.setMediaItem(mediaItem)
+                val mediaSource = if (inferredMimeType == MimeTypes.APPLICATION_M3U8) {
+                    HlsMediaSource.Factory(
+                        DefaultHttpDataSource.Factory()
+                            .setUserAgent(requestHeaders["User-Agent"] ?: "CINEMORA-Android/0.9.9")
+                            .setDefaultRequestProperties(
+                                buildMap {
+                                    put("Accept", "*/*")
+                                    putAll(IptvM3uSupport.sanitizeHeaders(requestHeaders)
+                                        .filterKeys { it != "User-Agent" })
+                                }
+                            )
+                            .setAllowCrossProtocolRedirects(true)
+                            .setConnectTimeoutMs(15_000)
+                            .setReadTimeoutMs(30_000)
+                    )
+                        .setExtractorFactory(DefaultHlsExtractorFactory(tsExtractorFlags, true))
+                        .createMediaSource(mediaItem)
+                } else {
+                    DefaultMediaSourceFactory(
+                        DefaultHttpDataSource.Factory()
+                            .setUserAgent(requestHeaders["User-Agent"] ?: "CINEMORA-Android/0.9.9")
+                            .setDefaultRequestProperties(
+                                buildMap {
+                                    put("Accept", "*/*")
+                                    putAll(IptvM3uSupport.sanitizeHeaders(requestHeaders)
+                                        .filterKeys { it != "User-Agent" })
+                                }
+                            )
+                            .setAllowCrossProtocolRedirects(true)
+                            .setConnectTimeoutMs(15_000)
+                            .setReadTimeoutMs(30_000)
+                    )
+                        .setExtractorsFactory(DefaultExtractorsFactory().setTsExtractorFlags(tsExtractorFlags))
+                        .createMediaSource(mediaItem)
+                }
+                player.setMediaSource(mediaSource)
                 player.prepare()
                 player.playWhenReady = true
 
@@ -1251,7 +1300,11 @@ fun CinemoraPlayerScreen(
                     val startPosition = player.currentPosition
                     kotlinx.coroutines.delay(2200L)
                     val progressed = if (isChannelPlayback || isLiveStream) {
-                        player.isPlaying && player.playbackState == Player.STATE_READY
+                        withTimeoutOrNull(12_000L) {
+                            snapshotFlow {
+                                player.isPlaying && player.playbackState == Player.STATE_READY
+                            }.first { it }
+                        } == true
                     } else {
                         player.currentPosition > startPosition + 250L
                     }
@@ -1262,7 +1315,7 @@ fun CinemoraPlayerScreen(
                         onPlaybackResult(true)
                         return@LaunchedEffect
                     }
-                    lastFailure = "ظهرت صورة أولية لكن وقت الفيديو لم يتقدم."
+                    lastFailure = "ظهرت صورة أولية، لكن البث لم يدخل حالة التشغيل المستمر بعد مهلة تحقق إضافية قدرها 12 ثانية."
                 } else {
                     lastFailure = outcome?.second
                         ?: "لم تصل الصورة الأولى خلال 20 ثانية."
