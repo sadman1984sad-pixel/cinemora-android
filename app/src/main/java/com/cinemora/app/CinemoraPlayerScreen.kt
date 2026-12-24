@@ -608,7 +608,16 @@ fun CinemoraPlayerScreen(
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val isChannelPlayback = channelPosition != null && channelTitles.isNotEmpty()
     val playbackSpeechCapture = remember(context) { PlaybackSpeechAudioCapture() }
-    val player = remember(context, playbackSpeechCapture, isChannelPlayback) {
+    val playerSettings = remember(context) {
+        context.getSharedPreferences("cinemora_player_settings", Context.MODE_PRIVATE)
+    }
+    var networkMode by remember(context) {
+        mutableStateOf(
+            (playerSettings.getString("iptv_network_mode", "auto") ?: "auto")
+                .takeIf { it in setOf("auto", "balanced", "weak", "data") } ?: "auto"
+        )
+    }
+    val player = remember(context, playbackSpeechCapture, isChannelPlayback, networkMode) {
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent("CINEMORA-Android/0.9.8")
             .setDefaultRequestProperties(
@@ -621,23 +630,40 @@ fun CinemoraPlayerScreen(
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(30_000)
 
-        // IPTV streams need a separate memory-bounded buffer profile. Keep enough
-        // reserve for mobile-network jitter without applying the VOD profile to
-        // long-running live TS feeds on mid-range phones.
+        // Profiles balance startup delay, network jitter tolerance and memory use.
+        // Weak-network mode deliberately waits for a deeper buffer before playback.
+        val bufferProfile = when {
+            isChannelPlayback && networkMode == "weak" ->
+                intArrayOf(45_000, 120_000, 8_000, 18_000, 64 * 1024 * 1024)
+            isChannelPlayback && networkMode == "balanced" ->
+                intArrayOf(30_000, 90_000, 5_000, 12_000, 48 * 1024 * 1024)
+            isChannelPlayback && networkMode == "data" ->
+                intArrayOf(25_000, 90_000, 5_000, 12_000, 40 * 1024 * 1024)
+            isChannelPlayback ->
+                intArrayOf(20_000, 75_000, 3_000, 10_000, 48 * 1024 * 1024)
+            networkMode == "weak" ->
+                intArrayOf(45_000, 120_000, 8_000, 18_000, 64 * 1024 * 1024)
+            networkMode == "balanced" ->
+                intArrayOf(30_000, 90_000, 5_000, 12_000, 56 * 1024 * 1024)
+            networkMode == "data" ->
+                intArrayOf(25_000, 90_000, 5_000, 12_000, 40 * 1024 * 1024)
+            else ->
+                intArrayOf(30_000, 90_000, 4_000, 8_000, 64 * 1024 * 1024)
+        }
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                if (isChannelPlayback) 20_000 else 30_000,
-                if (isChannelPlayback) 75_000 else 90_000,
-                if (isChannelPlayback) 3_000 else 4_000,
-                if (isChannelPlayback) 10_000 else 8_000
+                bufferProfile[0], bufferProfile[1], bufferProfile[2], bufferProfile[3]
             )
-            .setTargetBufferBytes(
-                if (isChannelPlayback) 48 * 1024 * 1024 else 64 * 1024 * 1024
-            )
+            .setTargetBufferBytes(bufferProfile[4])
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         val teeProcessor = TeeAudioProcessor(playbackSpeechCapture)
         val renderersFactory = object : DefaultRenderersFactory(context) {
+            init {
+                // Try a lower-priority compatible codec if the preferred decoder fails.
+                setEnableDecoderFallback(true)
+            }
+
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
@@ -650,10 +676,19 @@ fun CinemoraPlayerScreen(
                     .build()
             }
         }
-        ExoPlayer.Builder(context, renderersFactory)
+        val builtPlayer = ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
             .setLoadControl(loadControl)
             .build()
+        if (networkMode == "data") {
+            // Adaptive HLS/DASH sources may select a smaller rendition in data-saving mode.
+            // A single-quality TS stream cannot be transcoded or downscaled by this setting.
+            builtPlayer.trackSelectionParameters = builtPlayer.trackSelectionParameters.buildUpon()
+                .setMaxVideoBitrate(1_200_000)
+                .setMaxVideoSize(854, 480)
+                .build()
+        }
+        builtPlayer
     }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var statusMessage by remember { mutableStateOf("يتم تجهيز المصدر داخل مشغل سينيمورا.") }
@@ -683,9 +718,6 @@ fun CinemoraPlayerScreen(
             context.getSharedPreferences("cinemora_player_settings", android.content.Context.MODE_PRIVATE)
                 .getString("subtitle_language", "ar") ?: "ar"
         )
-    }
-    val playerSettings = remember(context) {
-        context.getSharedPreferences("cinemora_player_settings", Context.MODE_PRIVATE)
     }
     val speechModePreferenceKey = remember(title) {
         "speech_subtitle_mode_" + title.hashCode().toUInt().toString(16)
@@ -849,9 +881,9 @@ fun CinemoraPlayerScreen(
             }
             if (now - lastProgressAt < waitBeforeRecovery) continue
 
-            if (recoveryAttempts >= 3) {
+            if (recoveryAttempts >= 5) {
                 isBuffering = false
-                runtimeRecoveryMessage = "تعذرت استعادة التشغيل تلقائياً بعد 3 محاولات. تحقق من الإنترنت أو اختر مصدراً بديلاً."
+                runtimeRecoveryMessage = "تعذرت استعادة التشغيل تلقائياً بعد 5 محاولات. تحقق من الإنترنت أو اختر مصدراً بديلاً."
                 statusMessage = runtimeRecoveryMessage.orEmpty()
                 break
             }
@@ -860,7 +892,7 @@ fun CinemoraPlayerScreen(
             val resumeAt = maxOf(position, lastPositionMs)
             isBuffering = true
             errorMessage = null
-            runtimeRecoveryMessage = "انقطع تدفق البيانات؛ محاولة الاستعادة ${recoveryAttempts}/3 مع الاحتفاظ بموضع المشاهدة…"
+            runtimeRecoveryMessage = "انقطع تدفق البيانات؛ محاولة الاستعادة ${recoveryAttempts}/5 مع الاحتفاظ بموضع المشاهدة…"
             statusMessage = runtimeRecoveryMessage.orEmpty()
             runCatching {
                 player.playWhenReady = false
@@ -1165,7 +1197,7 @@ fun CinemoraPlayerScreen(
         onDispose { player.removeListener(listener); player.release() }
     }
 
-    LaunchedEffect(urls, sourceDiagnostic, retryToken, preferredSourceIndex) {
+    LaunchedEffect(player, urls, sourceDiagnostic, retryToken, preferredSourceIndex) {
         if (youtubeVideoId != null) {
             player.stop()
             errorMessage = null
@@ -2379,16 +2411,64 @@ fun CinemoraPlayerScreen(
                         verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
-                            "إعدادات المشاهدة",
+                            "إعدادات المشاهدة والشبكة",
                             color = Color(0xFFC49AFF),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            FilterChip(
+                                selected = networkMode == "auto",
+                                onClick = {
+                                    networkMode = "auto"
+                                    playerSettings.edit().putString("iptv_network_mode", "auto").apply()
+                                },
+                                label = { Text("تلقائي", fontSize = 11.sp) }
+                            )
+                            FilterChip(
+                                selected = networkMode == "balanced",
+                                onClick = {
+                                    networkMode = "balanced"
+                                    playerSettings.edit().putString("iptv_network_mode", "balanced").apply()
+                                },
+                                label = { Text("متوازن", fontSize = 11.sp) }
+                            )
+                            FilterChip(
+                                selected = networkMode == "weak",
+                                onClick = {
+                                    networkMode = "weak"
+                                    playerSettings.edit().putString("iptv_network_mode", "weak").apply()
+                                },
+                                label = { Text("إنترنت ضعيف", fontSize = 11.sp) }
+                            )
+                            FilterChip(
+                                selected = networkMode == "data",
+                                onClick = {
+                                    networkMode = "data"
+                                    playerSettings.edit().putString("iptv_network_mode", "data").apply()
+                                },
+                                label = { Text("توفير البيانات", fontSize = 11.sp) }
+                            )
+                        }
                         Text(
-                            "تظهر خيارات الجودة والترجمة والصوت وفق المسارات التي يوفّرها مصدر الفيديو. لا يعرض التطبيق خيارات غير متاحة فعلياً.",
+                            when (networkMode) {
+                                "weak" -> "إنترنت ضعيف: يرفع عمق التخزين المؤقت لتقليل التوقفات، وقد يتأخر بدء العرض."
+                                "balanced" -> "متوازن: موازنة بين سرعة بدء الفيديو ومقاومة تقطع الاتصال."
+                                "data" -> "توفير البيانات: يطلب جودة لا تتجاوز 480p و1.2 Mbps عند توفر مسارات تكيفية."
+                                else -> "تلقائي: يستخدم إعدادات مناسبة للقنوات الحية والأفلام دون تقييد الجودة."
+                            },
                             color = Color(0xFFA99FBD),
                             fontSize = 11.sp,
                             lineHeight = 17.sp
+                        )
+                        Text(
+                            "تعمل خيارات الجودة والصوت والترجمة بحسب المسارات التي يوفّرها المصدر. تم تفعيل تجربة مفكّك ترميز بديل عند فشل المفكّك الأساسي.",
+                            color = Color(0xFFA99FBD),
+                            fontSize = 10.sp,
+                            lineHeight = 16.sp
                         )
                     }
                 }
