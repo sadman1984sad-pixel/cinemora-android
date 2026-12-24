@@ -865,8 +865,10 @@ fun CinemoraPlayerScreen(
         var lastFrameCount = decodedVideoFrameCount.get()
         var lastProgressAt = SystemClock.elapsedRealtime()
         var recoveryAttempts = 0
+        var nextRecoveryAt = 0L
+        val backoffScheduleMs = longArrayOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L, 30_000L)
         while (isActive) {
-            delay(3_000L)
+            delay(1_000L)
             val now = SystemClock.elapsedRealtime()
             val livePlayback = isChannelPlayback || player.isCurrentMediaItemLive
             if (!player.playWhenReady ||
@@ -889,6 +891,7 @@ fun CinemoraPlayerScreen(
                 lastFrameCount = currentFrameCount
                 lastProgressAt = now
                 recoveryAttempts = 0
+                nextRecoveryAt = 0L
                 val wasFailed = errorMessage != null
                 errorMessage = null
                 isBuffering = false
@@ -905,10 +908,8 @@ fun CinemoraPlayerScreen(
             val stalled = endedLive ||
                 player.playbackState == Player.STATE_BUFFERING ||
                 (player.playbackState == Player.STATE_READY && !player.isPlaying) ||
-                (livePlayback && hasRenderedFirstFrame && now - lastProgressAt >= 15_000L)
+                (livePlayback && hasRenderedFirstFrame && now - lastProgressAt >= 8_000L)
             if (!failed && !stalled) {
-                // A live stream may not expose a meaningful seek position. Do not refresh
-                // its progress clock unless new video frames actually arrive.
                 if (!livePlayback) {
                     lastPositionMs = position
                     lastProgressAt = now
@@ -919,38 +920,37 @@ fun CinemoraPlayerScreen(
 
             val waitBeforeRecovery = when {
                 failed || endedLive -> 1_000L
-                livePlayback -> 3_000L
+                livePlayback -> 2_000L
                 else -> 25_000L
             }
-            if (now - lastProgressAt < waitBeforeRecovery) continue
-
-            if (recoveryAttempts >= 5) {
-                isBuffering = false
-                runtimeRecoveryMessage = "تعذرت استعادة التشغيل تلقائياً بعد 5 محاولات. تحقق من اتصال الشبكة أو صلاحية المصدر."
-                statusMessage = runtimeRecoveryMessage.orEmpty()
-                break
-            }
+            if (now - lastProgressAt < waitBeforeRecovery || now < nextRecoveryAt) continue
 
             recoveryAttempts++
+            val backoffIndex = (recoveryAttempts - 1).coerceIn(0, backoffScheduleMs.lastIndex)
+            val retryDelayMs = backoffScheduleMs[backoffIndex]
+            nextRecoveryAt = now + retryDelayMs
             val resumeAt = maxOf(position, lastPositionMs)
             isBuffering = true
             errorMessage = null
-            runtimeRecoveryMessage = "انقطع تدفق الإطارات؛ إعادة الاتصال تلقائياً ${recoveryAttempts}/5…"
+            runtimeRecoveryMessage = "انقطع تدفق الإطارات؛ إعادة بناء الاتصال تلقائياً، المحاولة $recoveryAttempts…"
             statusMessage = runtimeRecoveryMessage.orEmpty()
-            runCatching {
-                player.playWhenReady = false
-                if (livePlayback) {
-                    val currentItem = player.currentMediaItem
-                        ?: error("لا يوجد عنصر بث حالي لإعادة الاتصال.")
-                    player.stop()
-                    player.setMediaItem(currentItem)
+
+            if (livePlayback) {
+                // Incrementing retryToken rebuilds the MediaSource and HTTP data source,
+                // reapplying M3U headers instead of reusing a stale network session.
+                val sourceCount = urls.filter { it.startsWith("https://") || it.startsWith("http://") }
+                    .distinct().size
+                if (sourceCount > 1) {
+                    preferredSourceIndex = (currentSourceIndex + 1).mod(sourceCount)
                 } else {
-                    player.seekTo(resumeAt)
+                    preferredSourceIndex = currentSourceIndex.coerceAtLeast(0)
                 }
-                player.prepare()
-                player.playWhenReady = true
-            }.onFailure { failure ->
-                errorMessage = "تعذرت إعادة الاتصال: " + (failure.message ?: "خطأ غير معروف")
+                retryToken++
+            } else {
+                runCatching { player.seekTo(resumeAt) }
+                    .onFailure { failure ->
+                        errorMessage = "تعذرت استعادة موضع الفيديو: " + (failure.message ?: "خطأ غير معروف")
+                    }
             }
             lastPositionMs = resumeAt
             lastFrameCount = decodedVideoFrameCount.get()
