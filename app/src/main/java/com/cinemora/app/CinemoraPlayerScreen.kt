@@ -2040,6 +2040,87 @@ fun CinemoraPlayerScreen(
                             .padding(bottom = if (isChannelPlayback && channelQueueVisible) 76.dp else 12.dp)
                     )
                 }
+                if (isBuffering && errorMessage == null && youtubeVideoId == null && providerPageUrl == null) {
+                    Surface(
+                        modifier = Modifier.align(Alignment.Center),
+                        color = Color(0xE8171420),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                color = Color(0xFFC49AFF),
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(21.dp)
+                            )
+                            Text(
+                                "جارٍ الاتصال وإحضار إطارات الفيديو…",
+                                color = Color(0xFFF0EAF8),
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+                if (errorMessage != null && youtubeVideoId == null && providerPageUrl == null) {
+                    Surface(
+                        modifier = Modifier.align(Alignment.Center).fillMaxWidth(0.88f),
+                        color = Color(0xF0171420),
+                        shape = RoundedCornerShape(16.dp),
+                        shadowElevation = 10.dp
+                    ) {
+                        Column(
+                            Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(9.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                "تعذّر تشغيل هذا المصدر",
+                                color = Color(0xFFFFB7A8),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                errorMessage.orEmpty(),
+                                color = Color(0xFFF0EAF8),
+                                fontSize = 11.sp,
+                                lineHeight = 17.sp,
+                                textAlign = TextAlign.Center
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TextButton(onClick = {
+                                    errorMessage = null
+                                    hasRenderedFirstFrame = false
+                                    isBuffering = true
+                                    statusMessage = "نعيد محاولة الاتصال بالمصدر…"
+                                    retryToken++
+                                }) {
+                                    Text("إعادة المحاولة", color = Color(0xFFC49AFF))
+                                }
+                                val alternatives = urls.filter {
+                                    it.startsWith("https://") || it.startsWith("http://")
+                                }.distinct()
+                                if (alternatives.size > 1) {
+                                    TextButton(onClick = {
+                                        preferredSourceIndex = (currentSourceIndex + 1) % alternatives.size
+                                        errorMessage = null
+                                        hasRenderedFirstFrame = false
+                                        isBuffering = true
+                                        statusMessage = "نجرب رابطاً بديلاً…"
+                                        retryToken++
+                                    }) {
+                                        Text("مصدر بديل", color = Color(0xFFC49AFF))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 if (gestureFeedbackText != null) {
                     Surface(
                         modifier = Modifier.align(Alignment.Center),
@@ -2055,7 +2136,9 @@ fun CinemoraPlayerScreen(
                         )
                     }
                 }
-                if ((overlayControlsVisible || !isPlaying) && youtubeVideoId == null && providerPageUrl == null) {
+                if ((overlayControlsVisible || !isPlaying) && errorMessage == null &&
+                    youtubeVideoId == null && providerPageUrl == null
+                ) {
                     Surface(
                         modifier = Modifier.align(Alignment.Center),
                         color = Color(0xB8171A22),
