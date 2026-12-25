@@ -5455,8 +5455,16 @@ private fun CatalogSection(args: CatalogSectionArgs) {
         }
         // Accept multi-block Portal/MAC provider text in the same field as playlist URLs.
         val batch = parseSmartSubscriptionPaste(value)
+        val containsXtreamCredentialUrl = batch.playlistUrls.any { raw ->
+            runCatching {
+                val uri = Uri.parse(raw)
+                uri.isHierarchical && uri.path.orEmpty().endsWith("/get.php", true) &&
+                    !uri.getQueryParameter("username").isNullOrBlank() &&
+                    !uri.getQueryParameter("password").isNullOrBlank()
+            }.getOrDefault(false)
+        }
         val isProviderBatch = batch.magSubscriptions.isNotEmpty() ||
-            batch.urls.size > 1 || batch.epgUrl != null
+            batch.urls.size > 1 || batch.epgUrl != null || containsXtreamCredentialUrl
         if (isProviderBatch) {
             if (batch.unrecognizedUrls.isNotEmpty() ||
                 (batch.playlistUrls.isEmpty() && batch.magSubscriptions.isEmpty())) {
