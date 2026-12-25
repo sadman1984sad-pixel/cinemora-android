@@ -2015,7 +2015,7 @@ fun CinemoraPlayerScreen(
                             )
                         }
                     }
-                    if (isLiveStream) {
+                    if (isLiveStream && hasRenderedFirstFrame) {
                         Surface(
                             modifier = Modifier.align(Alignment.TopStart).padding(14.dp),
                             color = Color(0xE61D3329),
