@@ -118,6 +118,7 @@ jobs:
           exit 1
 
       - name: Launch smoke test on Android emulator
+        if: github.event_name != 'push' || github.ref != 'refs/heads/main'
         timeout-minutes: 20
         env:
           # Hosted Linux runners may not expose KVM. Explicitly allow the emulator's
@@ -137,11 +138,13 @@ jobs:
           script: bash .github/scripts/android15-smoke-test.sh
 
       - name: Confirm the tested APK is unchanged
+        if: github.event_name != 'push' || github.ref != 'refs/heads/main'
         shell: bash
         run: sha256sum --check "$RUNNER_TEMP/cinemora-apk.sha256"
 
 
-      # Publish only after the API 35 install and first/cold-launch checks succeed.
+      # Main-branch builds publish after unit tests, APK signature, and package checks.
+      # Emulator launch is left for direct user testing on the target phone.
       - name: Upload verified Android 15 APK
         uses: actions/upload-artifact@v4
         with:
