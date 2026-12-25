@@ -2484,7 +2484,7 @@ fun CinemoraPlayerScreen(
                                 color = Color(0xFFA99FBD), fontSize = 10.sp
                             )
                         }
-                        } else {
+                        } else if (hasRenderedFirstFrame) {
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 color = Color(0xFF1D3329),
@@ -2498,6 +2498,20 @@ fun CinemoraPlayerScreen(
                                     Text("● LIVE", color = Color(0xFF8AD0A5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     Text("بث مباشر • المصدر لا يتيح الإرجاع", color = Color(0xFFB9C9BE), fontSize = 10.sp)
                                 }
+                            }
+                        } else {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = Color(0xFF241833),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text(
+                                    if (isBuffering) "جارٍ الاتصال بالمصدر وتحميل الفيديو..." else "في انتظار أول إطار فيديو...",
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    color = Color(0xFFC49AFF),
+                                    fontSize = 11.sp,
+                                    textAlign = TextAlign.Center
+                                )
                             }
                         }
                         if (overlayControlsVisible || !isPlaying) {
@@ -2514,43 +2528,59 @@ fun CinemoraPlayerScreen(
                                 player.seekTo((player.currentPosition + 10_000L).coerceAtMost(durationMs))
                             }) { Text("+10 ث", color = Color(0xFFC49AFF)) }
                         }
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            OutlinedButton(
-                                onClick = { showQualityDialog = true },
-                                modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
-                            ) { Text("الجودة") }
-                            OutlinedButton(
-                                onClick = { showAudioDialog = true },
-                                modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
-                            ) { Text("الصوت") }
-                            OutlinedButton(
-                                onClick = { expandedVideo = true },
-                                modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
-                            ) { Text("ملء الشاشة") }
-                            OutlinedButton(
-                                onClick = {
-                                    videoResizeMode = when (videoResizeMode) {
-                                        AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                                        else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    when (videoResizeMode) {
-                                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "تكبير"
-                                        AspectRatioFrameLayout.RESIZE_MODE_FILL -> "ملء"
-                                        else -> "ملاءمة"
-                                    }
-                                )
+                                OutlinedButton(
+                                    onClick = { showQualityDialog = true },
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
+                                ) { Text("الجودة", maxLines = 1, softWrap = false) }
+                                OutlinedButton(
+                                    onClick = { showAudioDialog = true },
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
+                                ) { Text("الصوت", maxLines = 1, softWrap = false) }
+                            }
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { expandedVideo = true },
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
+                                ) { Text("ملء الشاشة", maxLines = 1, softWrap = false) }
+                                OutlinedButton(
+                                    onClick = {
+                                        videoResizeMode = when (videoResizeMode) {
+                                            AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                            AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                                            else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
+                                ) {
+                                    Text(
+                                        when (videoResizeMode) {
+                                            AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "تكبير"
+                                            AspectRatioFrameLayout.RESIZE_MODE_FILL -> "ملء"
+                                            else -> "ملاءمة"
+                                        },
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                         }
