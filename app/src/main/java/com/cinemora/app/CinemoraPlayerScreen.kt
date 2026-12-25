@@ -2044,7 +2044,7 @@ fun CinemoraPlayerScreen(
                         )
                     }
                 }
-                if (isChannelPlayback && (channelQueueVisible || overlayControlsVisible)) {
+                if (overlayControlsVisible && youtubeVideoId == null && providerPageUrl == null) {
                     Surface(
                         modifier = Modifier.align(Alignment.TopEnd).padding(14.dp),
                         color = Color(0xE6111A26),
