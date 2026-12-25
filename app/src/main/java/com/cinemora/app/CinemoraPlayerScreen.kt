@@ -763,6 +763,7 @@ fun CinemoraPlayerScreen(
     var videoResizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var runtimeRecoveryMessage by remember { mutableStateOf<String?>(null) }
     var overlayControlsVisible by rememberSaveable { mutableStateOf(true) }
+    var overlayControlsTouchToken by remember { mutableIntStateOf(0) }
     var playerOverlayVolume by remember(player) { mutableFloatStateOf(player.volume.coerceIn(0f, 1f)) }
     var gestureFeedbackText by remember { mutableStateOf<String?>(null) }
     var gestureStartX by remember { mutableFloatStateOf(0f) }
@@ -895,7 +896,7 @@ fun CinemoraPlayerScreen(
         }
     }
 
-    LaunchedEffect(overlayControlsVisible, isPlaying) {
+    LaunchedEffect(overlayControlsVisible, isPlaying, overlayControlsTouchToken) {
         if (overlayControlsVisible && isPlaying) {
             delay(3500L)
             overlayControlsVisible = false
@@ -1990,6 +1991,7 @@ fun CinemoraPlayerScreen(
                         onQuality = { showQualityDialog = true },
                         onAudio = { showAudioDialog = true },
                         onSubtitles = { showSubtitleDialog = true },
+                        onControlsTouched = { overlayControlsVisible = true; overlayControlsTouchToken++ },
                         onVolumeChange = {
                             playerOverlayVolume = it
                             player.volume = it
@@ -2009,6 +2011,8 @@ fun CinemoraPlayerScreen(
                             if (isChannelPlayback) {
                                 activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                                 channelQueueVisible = false
+                            } else {
+                                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                             }
                             expandedVideo = false
                         },
@@ -2348,6 +2352,7 @@ fun CinemoraPlayerScreen(
                             onQuality = { showQualityDialog = true },
                             onAudio = { showAudioDialog = true },
                             onSubtitles = { showSubtitleDialog = true },
+                            onControlsTouched = { overlayControlsVisible = true; overlayControlsTouchToken++ },
                             onVolumeChange = {
                                 playerOverlayVolume = it
                                 player.volume = it
@@ -2367,6 +2372,8 @@ fun CinemoraPlayerScreen(
                                 if (isChannelPlayback) {
                                     activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                                     channelQueueVisible = true
+                                } else {
+                                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                                 }
                                 expandedVideo = true
                             },
@@ -3004,6 +3011,7 @@ private fun CinemoraOverlayControlBar(
     onMuteToggle: () -> Unit,
     onCycleResize: () -> Unit,
     onFullscreenToggle: () -> Unit,
+    onControlsTouched: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -3019,27 +3027,27 @@ private fun CinemoraOverlayControlBar(
             horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(onClick = onPlayPause) {
+            TextButton(onClick = { onControlsTouched(); onPlayPause() }) {
                 Text(if (isPlaying) "Ⅱ" else "▶", color = Color(0xFFC49AFF),
                     fontSize = 19.sp, fontWeight = FontWeight.Bold)
             }
-            TextButton(onClick = onQuality) {
+            TextButton(onClick = { onControlsTouched(); onQuality() }) {
                 Text("الجودة", color = Color(0xFFF0EAF8), fontSize = 11.sp)
             }
-            TextButton(onClick = onAudio) {
+            TextButton(onClick = { onControlsTouched(); onAudio() }) {
                 Text("الصوت", color = Color(0xFFF0EAF8), fontSize = 11.sp)
             }
-            TextButton(onClick = onSubtitles) {
+            TextButton(onClick = { onControlsTouched(); onSubtitles() }) {
                 Text("CC", color = Color(0xFFF0EAF8), fontSize = 11.sp)
             }
-            TextButton(onClick = onMuteToggle) {
+            TextButton(onClick = { onControlsTouched(); onMuteToggle() }) {
                 Text(if (volume <= 0.01f) "إلغاء الكتم" else "كتم",
                     color = if (volume <= 0.01f) Color(0xFFFFB7A8) else Color(0xFFF0EAF8),
                     fontSize = 10.sp, maxLines = 1)
             }
             Slider(
                 value = volume.coerceIn(0f, 1f),
-                onValueChange = onVolumeChange,
+                onValueChange = { onControlsTouched(); onVolumeChange(it) },
                 modifier = Modifier.width(92.dp),
                 valueRange = 0f..1f,
                 colors = SliderDefaults.colors(
@@ -3048,7 +3056,7 @@ private fun CinemoraOverlayControlBar(
                     inactiveTrackColor = Color(0xFF62576D)
                 )
             )
-            TextButton(onClick = onCycleResize) {
+            TextButton(onClick = { onControlsTouched(); onCycleResize() }) {
                 Text(
                     when (resizeMode) {
                         AspectRatioFrameLayout.RESIZE_MODE_FIT -> "ملاءمة"
@@ -3058,7 +3066,7 @@ private fun CinemoraOverlayControlBar(
                     color = Color(0xFFF0EAF8), fontSize = 10.sp, maxLines = 1
                 )
             }
-            TextButton(onClick = onFullscreenToggle) {
+            TextButton(onClick = { onControlsTouched(); onFullscreenToggle() }) {
                 Text(if (isExpanded) "تصغير" else "ملء الشاشة",
                     color = Color(0xFFC49AFF), fontSize = 10.sp, maxLines = 1)
             }
