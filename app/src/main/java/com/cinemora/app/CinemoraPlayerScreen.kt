@@ -64,6 +64,8 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
@@ -717,13 +719,22 @@ fun CinemoraPlayerScreen(
                     .build()
             }
         }
+        // Keep adaptive HLS/DASH quality selection enabled while allowing compatible
+        // mixed MIME renditions and non-seamless switches when providers vary codecs.
+        val adaptiveTrackSelector = DefaultTrackSelector(context).apply {
+            parameters = buildUponParameters()
+                .setForceLowestBitrate(false)
+                .setAllowVideoMixedMimeTypeAdaptiveness(true)
+                .setAllowVideoNonSeamlessAdaptiveness(true)
+                .build()
+        }
+        val mediaSourceFactory = DefaultMediaSourceFactory(
+            httpFactory,
+            DefaultExtractorsFactory().setTsExtractorFlags(tsExtractorFlags)
+        ).setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
         val builtPlayer = ExoPlayer.Builder(context, renderersFactory)
-            .setMediaSourceFactory(
-                DefaultMediaSourceFactory(
-                    httpFactory,
-                    DefaultExtractorsFactory().setTsExtractorFlags(tsExtractorFlags)
-                )
-            )
+            .setTrackSelector(adaptiveTrackSelector)
+            .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
             .build()
         if (networkMode == "data") {
