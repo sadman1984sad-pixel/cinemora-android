@@ -1058,10 +1058,22 @@ fun CinemoraPlayerScreen(
 
             val failed = errorMessage != null
             val endedLive = livePlayback && player.playbackState == Player.STATE_ENDED
-            val stalled = endedLive ||
-                player.playbackState == Player.STATE_BUFFERING ||
-                (player.playbackState == Player.STATE_READY && !player.isPlaying) ||
-                (livePlayback && hasRenderedFirstFrame && now - lastProgressAt >= 8_000L)
+            // A temporary BUFFERING state is normal for IPTV: Wi-Fi jitter, segment
+            // boundaries and provider-side pacing can pause delivery briefly. Do not
+            // rebuild the HTTP session after only 2 seconds; that destroys useful
+            // buffered data and often makes playback less stable.
+            val noFrameProgressMs = now - lastProgressAt
+            val bufferingStalled = livePlayback &&
+                hasRenderedFirstFrame &&
+                player.playbackState == Player.STATE_BUFFERING &&
+                noFrameProgressMs >= 12_000L
+            val readyButNotPlayingStalled = livePlayback &&
+                player.playbackState == Player.STATE_READY &&
+                player.playWhenReady &&
+                !player.isPlaying &&
+                noFrameProgressMs >= 10_000L
+            val stalled = endedLive || bufferingStalled || readyButNotPlayingStalled ||
+                (livePlayback && hasRenderedFirstFrame && noFrameProgressMs >= 15_000L)
             if (!failed && !stalled) {
                 if (!livePlayback) {
                     lastPositionMs = position
@@ -1073,7 +1085,7 @@ fun CinemoraPlayerScreen(
 
             val waitBeforeRecovery = when {
                 failed || endedLive -> 1_000L
-                livePlayback -> 2_000L
+                livePlayback -> 12_000L
                 else -> 25_000L
             }
             if (now - lastProgressAt < waitBeforeRecovery || now < nextRecoveryAt) continue
@@ -1093,8 +1105,11 @@ fun CinemoraPlayerScreen(
                 // reapplying M3U headers instead of reusing a stale network session.
                 val sourceCount = urls.filter { it.startsWith("https://") || it.startsWith("http://") }
                     .distinct().size
-                if (sourceCount > 1) {
+                if (sourceCount > 1 && recoveryAttempts >= 3) {
+                    // Give the current source two chances to recover first. Switching
+                    // providers on the first short interruption causes needless zapping.
                     preferredSourceIndex = (currentSourceIndex + 1).mod(sourceCount)
+                    recoveryAttempts = 0
                 } else {
                     preferredSourceIndex = currentSourceIndex.coerceAtLeast(0)
                 }
