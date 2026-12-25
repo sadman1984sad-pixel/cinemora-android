@@ -10,10 +10,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import java.io.File
 import java.io.RandomAccessFile
+import java.io.DataInputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.MessageDigest
 import kotlin.math.roundToInt
 
 internal data class PlaybackSpeechCaption(
@@ -29,6 +31,56 @@ internal data class PlaybackPcmPacket(
     val channelCount: Int,
     val encoding: Int
 )
+
+/**
+ * Validate the Whisper GGML header before native code receives a model path.
+ * Large unrelated files and GGUF models are intentionally rejected.
+ */
+internal fun isValidWhisperGgmlModel(file: File): Boolean = runCatching {
+    if (!file.isFile || file.length() < 50L * 1024L * 1024L) return@runCatching false
+    val header = ByteArray(48)
+    DataInputStream(file.inputStream().buffered()).use { it.readFully(header) }
+    val values = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+    val magic = values.int
+    val vocabulary = values.int
+    val audioContext = values.int
+    val audioState = values.int
+    val audioHeads = values.int
+    val audioLayers = values.int
+    val textContext = values.int
+    val textState = values.int
+    val textHeads = values.int
+    val textLayers = values.int
+    val melBins = values.int
+    val fileType = values.int
+
+    magic == 0x67676d6c &&
+        vocabulary in 50_000..60_000 &&
+        audioContext == 1500 &&
+        audioState in setOf(384, 512, 768, 1024, 1280) &&
+        audioHeads in setOf(6, 8, 12, 16, 20) &&
+        audioLayers in setOf(4, 6, 12, 24, 32) &&
+        textContext == 448 &&
+        textState == audioState &&
+        textHeads == audioHeads &&
+        textLayers == audioLayers &&
+        melBins in setOf(80, 128) &&
+        fileType in 0..32
+}.getOrDefault(false)
+
+private fun sha256Hex(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().buffered().use { input ->
+        val buffer = ByteArray(1024 * 1024)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            digest.update(buffer, 0, count)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
+
 
 @OptIn(UnstableApi::class)
 internal class PlaybackSpeechAudioCapture : TeeAudioProcessor.AudioBufferSink {
@@ -164,7 +216,9 @@ internal fun writeMonoPcmWav(file: File, pcm16: ByteArray, sampleRateHz: Int) {
     }
 }
 
-internal suspend fun ensureWhisperTinyModel(
+private const val WHISPER_BASE_SHA256 = "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"
+
+internal suspend fun ensureWhisperBaseModel(
     context: Context,
     onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit
 ): File = withContext(Dispatchers.IO) {
@@ -173,16 +227,19 @@ internal suspend fun ensureWhisperTinyModel(
         error("تعذر إنشاء مجلد نموذج الترجمة.")
     }
     val modelFile = File(modelDirectory, "ggml-base.bin")
-    if (modelFile.exists() && modelFile.length() > 100L * 1024L * 1024L) return@withContext modelFile
+    if (isValidWhisperGgmlModel(modelFile) && sha256Hex(modelFile) == WHISPER_BASE_SHA256) {
+        return@withContext modelFile
+    }
+    if (modelFile.exists()) modelFile.delete()
 
     val partialFile = File(modelDirectory, "ggml-base.bin.download")
     val connection = (URL(
-        "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin?download=true"
+        "https://huggingface.co/ggerganov/whisper.cpp/resolve/0b364b566045a405be7225ee1e415a073e04da77/ggml-base.bin?download=true"
     ).openConnection() as HttpURLConnection).apply {
         connectTimeout = 30000
         readTimeout = 60000
         instanceFollowRedirects = true
-        setRequestProperty("User-Agent", "CINEMORA-Android/0.8.0")
+        setRequestProperty("User-Agent", "CINEMORA-Android/0.9.5")
     }
     try {
         connection.connect()
@@ -201,9 +258,6 @@ internal suspend fun ensureWhisperTinyModel(
                     if (count < 0) break
                     output.write(buffer, 0, count)
                     downloaded += count
-
-                    // Avoid dispatching a Compose state update for every 64 KiB
-                    // network read. Frequent main-thread callbacks can starve video UI.
                     val now = System.currentTimeMillis()
                     if (downloaded - lastReportedBytes >= 1024L * 1024L ||
                         now - lastReportedAtMs >= 750L
@@ -217,8 +271,11 @@ internal suspend fun ensureWhisperTinyModel(
                 onProgress(downloaded, total)
             }
         }
-        if (partialFile.length() < 100L * 1024L * 1024L) {
-            error("حجم نموذج Whisper أقل من المتوقع؛ أُوقف التنزيل لحماية الملف.")
+        if (!isValidWhisperGgmlModel(partialFile)) {
+            error("ملف النموذج الذي تم تنزيله ليس نموذج Whisper GGML صالحاً.")
+        }
+        if (sha256Hex(partialFile) != WHISPER_BASE_SHA256) {
+            error("فشل التحقق من سلامة نموذج Whisper (SHA-256 غير مطابق).")
         }
         if (modelFile.exists()) modelFile.delete()
         if (!partialFile.renameTo(modelFile)) {
