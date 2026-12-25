@@ -4890,10 +4890,16 @@ private fun CinemoraHomeScreen(
             if (selectedShelf == "المكتبة") {
                 item {
                     val heroEntry = catalogItems.firstOrNull {
-                        !it.logoUrl.isNullOrBlank() &&
-                            !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
+                        !it.source.startsWith("مكتبة •") &&
+                            !it.source.startsWith("قائمة مضافة ") &&
+                            !it.source.startsWith("ملف محلي •") &&
+                            !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) &&
+                            !it.logoUrl.isNullOrBlank()
                     } ?: catalogItems.firstOrNull {
-                        !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
+                        !it.source.startsWith("مكتبة •") &&
+                            !it.source.startsWith("قائمة مضافة ") &&
+                            !it.source.startsWith("ملف محلي •") &&
+                            !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
                     }
                     val heroTitle = heroEntry?.title ?: "اكتشف عالماً من الحكايات"
                     val heroSubtitle = listOfNotNull(heroEntry?.year, heroEntry?.category)
@@ -5976,7 +5982,8 @@ private fun CatalogSection(args: CatalogSectionArgs) {
                 }
             }
         }
-        if (selectedShelf == "إدارة M3U" || selectedShelf == "قوائم M3U") {
+        if (selectedShelf == "إدارة M3U" || selectedShelf == "قوائم M3U" ||
+            selectedShelf == "محتوى M3U") {
             Button(
                 onClick = onRefreshM3uPlaylists,
                 enabled = !m3uRefreshing,
@@ -6008,7 +6015,8 @@ private fun CatalogSection(args: CatalogSectionArgs) {
             if (channelRefreshMessage != null) {
                 Text(channelRefreshMessage, color = Color(0xFFFFB0A8), fontSize = 12.sp, lineHeight = 18.sp)
             }
-        } else if (selectedShelf != "إدارة M3U" && selectedShelf != "قوائم M3U") {
+        } else if (selectedShelf != "إدارة M3U" && selectedShelf != "قوائم M3U" &&
+            selectedShelf != "محتوى M3U") {
             Button(
                 onClick = onLoad,
                 enabled = !isLoading,
