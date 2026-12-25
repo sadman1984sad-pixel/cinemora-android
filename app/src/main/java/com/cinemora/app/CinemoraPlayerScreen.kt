@@ -5,13 +5,16 @@ import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.content.Intent
+import android.media.AudioManager
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.LayoutInflater
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.webkit.JavascriptInterface
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -53,6 +56,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -613,6 +617,31 @@ fun CinemoraPlayerScreen(
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val isChannelPlayback = channelPosition != null && channelTitles.isNotEmpty()
+    val audioManager = remember(context) {
+        context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    }
+    val maxMusicVolume = remember(audioManager) {
+        audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    }
+    var volumeFraction by remember(audioManager) {
+        mutableFloatStateOf(
+            audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() /
+                maxMusicVolume.toFloat()
+        )
+    }
+    val originalWindowBrightness = remember(activity) {
+        activity?.window?.attributes?.screenBrightness ?: -1f
+    }
+    val initialWindowBrightness = remember(context, originalWindowBrightness) {
+        if (originalWindowBrightness >= 0f) originalWindowBrightness.coerceIn(0.05f, 1f)
+        else runCatching {
+            Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+                .toFloat() / 255f
+        }.getOrDefault(0.5f).coerceIn(0.05f, 1f)
+    }
+    var currentWindowBrightness by remember(initialWindowBrightness) {
+        mutableFloatStateOf(initialWindowBrightness)
+    }
     // Some IPTV TS feeds omit AUD markers and/or use non-IDR H.264 keyframes.
     // These flags allow Media3 to split samples and start on those streams.
     val tsExtractorFlags =
@@ -719,10 +748,20 @@ fun CinemoraPlayerScreen(
     var retryToken by remember { mutableStateOf(0) }
     var preferredSourceIndex by remember { mutableStateOf(0) }
     var currentSourceIndex by remember { mutableStateOf(0) }
-    var expandedVideo by remember { mutableStateOf(false) }
+    var expandedVideo by remember(isChannelPlayback) { mutableStateOf(isChannelPlayback) }
     var videoResizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var runtimeRecoveryMessage by remember { mutableStateOf<String?>(null) }
     var overlayControlsVisible by rememberSaveable { mutableStateOf(true) }
+    var gestureFeedbackText by remember { mutableStateOf<String?>(null) }
+    var gestureStartX by remember { mutableFloatStateOf(0f) }
+    var gestureStartY by remember { mutableFloatStateOf(0f) }
+    var gestureLastY by remember { mutableFloatStateOf(0f) }
+    var gestureMode by remember { mutableIntStateOf(0) } // 0=tap/hold, 1=brightness, 2=volume, 3=horizontal
+    var gestureMoved by remember { mutableStateOf(false) }
+    var longPressTriggered by remember { mutableStateOf(false) }
+    var fastForwardActive by remember { mutableStateOf(false) }
+    val gestureHandler = remember { Handler(Looper.getMainLooper()) }
+    var longPressTask by remember { mutableStateOf<Runnable?>(null) }
     var channelQueueVisible by rememberSaveable(channelPosition) { mutableStateOf(true) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
     var showSubtitleLanguageDialog by remember { mutableStateOf(false) }
@@ -757,7 +796,8 @@ fun CinemoraPlayerScreen(
     DisposableEffect(activity, isChannelPlayback) {
         val previousOrientation = activity?.requestedOrientation
         if (isChannelPlayback) {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            // IPTV is presented as a television experience in landscape by default.
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         }
         onDispose {
             if (activity != null && isChannelPlayback) {
@@ -774,10 +814,36 @@ fun CinemoraPlayerScreen(
         }
     }
 
-    LaunchedEffect(channelQueueVisible, isChannelPlayback, isLandscape) {
-        if (channelQueueVisible && isChannelPlayback && !isLandscape) {
-            delay(3500L)
+    LaunchedEffect(channelQueueVisible, isChannelPlayback) {
+        if (channelQueueVisible && isChannelPlayback) {
+            delay(4500L)
             channelQueueVisible = false
+        }
+    }
+
+    LaunchedEffect(gestureFeedbackText) {
+        if (gestureFeedbackText != null) {
+            delay(1100L)
+            gestureFeedbackText = null
+        }
+    }
+
+    DisposableEffect(activity, originalWindowBrightness) {
+        onDispose {
+            activity?.window?.let { window ->
+                val params = window.attributes
+                params.screenBrightness = originalWindowBrightness
+                window.attributes = params
+            }
+        }
+    }
+
+    DisposableEffect(gestureHandler, player) {
+        onDispose {
+            longPressTask?.let(gestureHandler::removeCallbacks)
+            if (fastForwardActive) {
+                runCatching { player.setPlaybackParameters(PlaybackParameters(1f)) }
+            }
         }
     }
 
@@ -1648,13 +1714,147 @@ fun CinemoraPlayerScreen(
                     youtubeVideoId = youtubeVideoId,
                     providerPageUrl = providerPageUrl,
                     retryToken = retryToken,
-                    modifier = Modifier.fillMaxSize().pointerInput(isChannelPlayback) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            if (waitForUpOrCancellation() != null) {
-                                overlayControlsVisible = !overlayControlsVisible
-                                if (isChannelPlayback) channelQueueVisible = !channelQueueVisible
+                    modifier = Modifier.fillMaxSize().pointerInteropFilter { event ->
+                        val displayWidth = context.resources.displayMetrics.widthPixels.toFloat().coerceAtLeast(1f)
+                        val displayHeight = context.resources.displayMetrics.heightPixels.toFloat().coerceAtLeast(1f)
+                        val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+                        when (event.actionMasked) {
+                            MotionEvent.ACTION_DOWN -> {
+                                gestureStartX = event.x
+                                gestureStartY = event.y
+                                gestureLastY = event.y
+                                gestureMode = 0
+                                gestureMoved = false
+                                longPressTriggered = false
+                                fastForwardActive = false
+                                longPressTask?.let(gestureHandler::removeCallbacks)
+                                val task = Runnable {
+                                    if (gestureMode == 0 && !gestureMoved) {
+                                        longPressTriggered = true
+                                        val canFastForward = youtubeVideoId == null &&
+                                            providerPageUrl == null &&
+                                            player.isCurrentMediaItemSeekable &&
+                                            player.duration > 0L
+                                        if (canFastForward) {
+                                            runCatching {
+                                                player.setPlaybackParameters(PlaybackParameters(2f))
+                                                fastForwardActive = true
+                                                gestureFeedbackText = "تقديم سريع ×2"
+                                            }.onFailure {
+                                                gestureFeedbackText = "التقديم السريع غير متاح لهذا المصدر"
+                                            }
+                                        } else {
+                                            gestureFeedbackText = if (isChannelPlayback) {
+                                                "البث المباشر لا يدعم التقديم"
+                                            } else {
+                                                "هذا المصدر لا يدعم التقديم"
+                                            }
+                                        }
+                                        overlayControlsVisible = true
+                                    }
+                                }
+                                longPressTask = task
+                                gestureHandler.postDelayed(task, ViewConfiguration.getLongPressTimeout().toLong())
+                                true
                             }
+                            MotionEvent.ACTION_MOVE -> {
+                                val dx = event.x - gestureStartX
+                                val dyFromStart = event.y - gestureStartY
+                                if (gestureMode == 0 &&
+                                    kotlin.math.hypot(dx.toDouble(), dyFromStart.toDouble()) > touchSlop
+                                ) {
+                                    longPressTask?.let(gestureHandler::removeCallbacks)
+                                    gestureMoved = true
+                                    gestureMode = if (kotlin.math.abs(dx) > kotlin.math.abs(dyFromStart)) {
+                                        3
+                                    } else if (gestureStartX < displayWidth / 2f) {
+                                        1
+                                    } else {
+                                        2
+                                    }
+                                    overlayControlsVisible = true
+                                }
+
+                                if (gestureMode == 1 || gestureMode == 2) {
+                                    val deltaY = event.y - gestureLastY
+                                    if (kotlin.math.abs(deltaY) > 0.1f) {
+                                        if (gestureMode == 1) {
+                                            val next = (currentWindowBrightness - deltaY / displayHeight).coerceIn(0.05f, 1f)
+                                            currentWindowBrightness = next
+                                            activity?.window?.let { window ->
+                                                val params = window.attributes
+                                                params.screenBrightness = next
+                                                window.attributes = params
+                                            }
+                                            gestureFeedbackText = "السطوع " + (next * 100f).toInt() + "%"
+                                        } else {
+                                            val nextFraction = (volumeFraction - deltaY / displayHeight).coerceIn(0f, 1f)
+                                            volumeFraction = nextFraction
+                                            val nextVolume = (nextFraction * maxMusicVolume).toInt().coerceIn(0, maxMusicVolume)
+                                            if (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) != nextVolume) {
+                                                runCatching {
+                                                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextVolume, 0)
+                                                }
+                                            }
+                                            gestureFeedbackText = "الصوت " + (nextFraction * 100f).toInt() + "%"
+                                        }
+                                    }
+                                    gestureLastY = event.y
+                                }
+                                true
+                            }
+                            MotionEvent.ACTION_UP -> {
+                                longPressTask?.let(gestureHandler::removeCallbacks)
+                                if (fastForwardActive) {
+                                    runCatching { player.setPlaybackParameters(PlaybackParameters(1f)) }
+                                    fastForwardActive = false
+                                }
+                                if (gestureMode == 0 && !longPressTriggered && !gestureMoved) {
+                                    overlayControlsVisible = !overlayControlsVisible
+                                    if (isChannelPlayback) channelQueueVisible = !channelQueueVisible
+                                } else if (gestureMode == 3 && !longPressTriggered) {
+                                    val totalDx = event.x - gestureStartX
+                                    if (isChannelPlayback) {
+                                        val threshold = 70f * context.resources.displayMetrics.density
+                                        if (totalDx <= -threshold && (channelPosition ?: 0) < channelCount - 1) {
+                                            onChannelStep(1)
+                                            gestureFeedbackText = "القناة التالية"
+                                            channelQueueVisible = true
+                                        } else if (totalDx >= threshold && (channelPosition ?: 0) > 0) {
+                                            onChannelStep(-1)
+                                            gestureFeedbackText = "القناة السابقة"
+                                            channelQueueVisible = true
+                                        } else if (kotlin.math.abs(totalDx) >= threshold) {
+                                            gestureFeedbackText = "لا توجد قناة أخرى بهذا الاتجاه"
+                                        }
+                                    } else if (player.isCurrentMediaItemSeekable && player.duration > 0L) {
+                                        val deltaMs = ((-totalDx / displayWidth) * 90_000f).toLong()
+                                        val target = (player.currentPosition + deltaMs).coerceIn(0L, player.duration)
+                                        player.seekTo(target)
+                                        gestureFeedbackText = if (deltaMs >= 0L) {
+                                            "تقديم " + (kotlin.math.abs(deltaMs) / 1000L) + " ثانية"
+                                        } else {
+                                            "ترجيع " + (kotlin.math.abs(deltaMs) / 1000L) + " ثانية"
+                                        }
+                                    }
+                                }
+                                gestureMode = 0
+                                gestureMoved = false
+                                longPressTriggered = false
+                                true
+                            }
+                            MotionEvent.ACTION_CANCEL -> {
+                                longPressTask?.let(gestureHandler::removeCallbacks)
+                                if (fastForwardActive) {
+                                    runCatching { player.setPlaybackParameters(PlaybackParameters(1f)) }
+                                    fastForwardActive = false
+                                }
+                                gestureMode = 0
+                                gestureMoved = false
+                                longPressTriggered = false
+                                true
+                            }
+                            else -> true
                         }
                     },
                     resizeMode = videoResizeMode,
@@ -1690,6 +1890,21 @@ fun CinemoraPlayerScreen(
                         statusMessage = "قد تحتاج الصفحة إلى المتصفح الرسمي أو تكون مقيدة جغرافياً."
                     }
                 )
+                if (gestureFeedbackText != null) {
+                    Surface(
+                        modifier = Modifier.align(Alignment.Center),
+                        color = Color(0xE61B1724),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(
+                            gestureFeedbackText.orEmpty(),
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
                 if ((overlayControlsVisible || !isPlaying) && youtubeVideoId == null && providerPageUrl == null) {
                     Surface(
                         modifier = Modifier.align(Alignment.Center),
@@ -1740,7 +1955,7 @@ fun CinemoraPlayerScreen(
                         )
                     }
                 }
-                if (isChannelPlayback && (channelQueueVisible || isLandscape)) {
+                if (isChannelPlayback && (channelQueueVisible || overlayControlsVisible)) {
                     Surface(
                         modifier = Modifier.align(Alignment.TopEnd).padding(14.dp),
                         color = Color(0xE6111A26),
@@ -1763,7 +1978,7 @@ fun CinemoraPlayerScreen(
                         }
                     }
                 }
-                if (isChannelPlayback && (channelQueueVisible || isLandscape)) {
+                if (isChannelPlayback && (channelQueueVisible || overlayControlsVisible)) {
                     Surface(
                         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                             .padding(horizontal = 10.dp, vertical = 14.dp),
