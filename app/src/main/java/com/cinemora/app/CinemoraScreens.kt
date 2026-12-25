@@ -5672,7 +5672,7 @@ private fun CatalogSection(args: CatalogSectionArgs) {
     }
     val shelfItems = remember(
         selectedShelf, selectedCustomPlaylistSource, selectedChannelSource, privateShelfUnlocked,
-        m3uItems, favoriteEntries, newItems, items, channels, privateItems,
+        m3uItems, m3uFavoriteEntries, favoriteEntries, newItems, items, channels, privateItems,
         userM3uSources, userIptvSources
     ) {
         when (selectedShelf) {
