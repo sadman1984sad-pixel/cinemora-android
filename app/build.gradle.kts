@@ -25,8 +25,8 @@ android {
         applicationId = "com.cinemora.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 38
-        versionName = "0.9.8"
+        versionCode = 41
+        versionName = "0.9.11"
     }
     buildTypes {
         getByName("debug") {
@@ -65,5 +65,6 @@ dependencies {
     // Only the small ML Kit common provider stays in the base APK; heavy models remain on-demand.
     implementation("com.google.mlkit:common:18.11.0")
     implementation("com.google.android.play:feature-delivery:2.1.0")
+    testImplementation("junit:junit:4.13.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
