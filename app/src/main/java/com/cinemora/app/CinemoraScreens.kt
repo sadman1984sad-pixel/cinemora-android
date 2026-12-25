@@ -2635,6 +2635,9 @@ fun CinemoraRoot() {
     val favoritesPrefs = remember(context) {
         context.getSharedPreferences("cinemora-favorites", Context.MODE_PRIVATE)
     }
+    val m3uFavoritesPrefs = remember(context) {
+        context.getSharedPreferences("cinemora-m3u-favorites", Context.MODE_PRIVATE)
+    }
     val channelPrefs = remember(context) {
         context.getSharedPreferences("cinemora-channel-playlists", Context.MODE_PRIVATE)
     }
@@ -2692,6 +2695,9 @@ fun CinemoraRoot() {
     var favoriteCatalogKeys by remember(favoritesPrefs) {
         mutableStateOf(favoritesPrefs.readStringSet("keys"))
     }
+    var m3uFavoriteKeys by remember(m3uFavoritesPrefs) {
+        mutableStateOf(m3uFavoritesPrefs.readStringSet("keys"))
+    }
     var pendingExport by remember { mutableStateOf("") }
     var localImportTarget by remember { mutableStateOf("movies") }
     var exportMessage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2724,6 +2730,16 @@ fun CinemoraRoot() {
     val scope = rememberCoroutineScope()
     val favoriteEntries = remember(catalog, favoriteCatalogKeys) {
         catalog.distinctBy(::catalogKey).filter { catalogKey(it) in favoriteCatalogKeys }
+    }
+    val m3uFavoriteEntries = remember(m3uCatalog, m3uFavoriteKeys) {
+        m3uCatalog.distinctBy(::catalogKey).filter { catalogKey(it) in m3uFavoriteKeys }
+    }
+    val toggleM3uFavorite: (CatalogEntry) -> Unit = { entry ->
+        val key = catalogKey(entry)
+        val updated = if (key in m3uFavoriteKeys) m3uFavoriteKeys - key
+            else m3uFavoriteKeys + key
+        m3uFavoriteKeys = updated
+        m3uFavoritesPrefs.edit().putStringSet("keys", updated.toMutableSet()).apply()
     }
     val toggleFavorite: (CatalogEntry) -> Unit = { entry ->
         val key = catalogKey(entry)
@@ -3502,6 +3518,9 @@ fun CinemoraRoot() {
             favoriteEntries = favoriteEntries,
             favoriteKeys = favoriteCatalogKeys,
             onToggleFavorite = toggleFavorite,
+            m3uFavoriteEntries = m3uFavoriteEntries,
+            m3uFavoriteKeys = m3uFavoriteKeys,
+            onToggleM3uFavorite = toggleM3uFavorite,
             customPlaylistCount = customPlaylistUrls.size,
             channelPlaylistCount = channelPlaylistUrls.size + CHANNEL_PLAYLIST_SOURCES.size + stalkerPortals.size +
                 channelCatalog.map { it.source }.filter { it.startsWith("ملف محلي •") }.distinct().size,
@@ -4827,6 +4846,9 @@ private fun CinemoraHomeScreen(
     onClearNewItems: () -> Unit,
     onDeleteCatalogItem: (CatalogEntry) -> Unit,
     onDeleteCatalogItems: (List<CatalogEntry>) -> Unit,
+    m3uFavoriteEntries: List<CatalogEntry>,
+    m3uFavoriteKeys: Set<String>,
+    onToggleM3uFavorite: (CatalogEntry) -> Unit,
     onExportM3u: (List<CatalogEntry>) -> Unit,
     exportMessage: String?,
     onPlayCatalog: (CatalogEntry) -> Unit
@@ -4935,6 +4957,9 @@ private fun CinemoraHomeScreen(
                 favoriteEntries = favoriteEntries,
                 favoriteKeys = favoriteKeys,
                 onToggleFavorite = onToggleFavorite,
+                m3uFavoriteEntries = m3uFavoriteEntries,
+                m3uFavoriteKeys = m3uFavoriteKeys,
+                onToggleM3uFavorite = onToggleM3uFavorite,
                 customPlaylistCount = customPlaylistCount,
                 channelPlaylistCount = channelPlaylistCount,
                 privatePlaylistCount = privatePlaylistCount,
@@ -5017,7 +5042,7 @@ private fun CinemoraHomeScreen(
                 }
                 NavigationBarItem(
                     selected = moreMenuExpanded || selectedShelf in
-                        listOf("القنوات", "اشتراكات IPTV", "إدارة M3U", "قوائم M3U", "محتوى M3U", "القائمة الجديدة", "القسم الخاص", "مكتبتي", "مصادر المشاهدة"),
+                        listOf("القنوات", "اشتراكات IPTV", "إدارة M3U", "قوائم M3U", "محتوى M3U", "القائمة الجديدة", "القسم الخاص", "مكتبتي", "مصادر المشاهدة", "مفضلة M3U"),
                     onClick = { moreMenuExpanded = true },
                     icon = {
                         Box {
@@ -5031,7 +5056,8 @@ private fun CinemoraHomeScreen(
                                     "المفضلة" to "المفضلة",
                                     "اشتراكات IPTV" to "اشتراكات IPTV",
                                     "قوائم M3U" to "قوائم M3U",
-                                                "وصل حديثاً" to "القائمة الجديدة",
+                                    "مفضلة M3U" to "مفضلة M3U",
+                                    "وصل حديثاً" to "القائمة الجديدة",
                                                 "مصادر المشاهدة" to "مصادر المشاهدة"
                                 ).forEach { (label, destination) ->
                                     DropdownMenuItem(
@@ -5126,6 +5152,9 @@ private data class CatalogSectionArgs(
     val favoriteEntries: List<CatalogEntry>,
     val favoriteKeys: Set<String>,
     val onToggleFavorite: (CatalogEntry) -> Unit,
+    val m3uFavoriteEntries: List<CatalogEntry>,
+    val m3uFavoriteKeys: Set<String>,
+    val onToggleM3uFavorite: (CatalogEntry) -> Unit,
     val customPlaylistCount: Int,
     val channelPlaylistCount: Int,
     val privatePlaylistCount: Int,
@@ -5165,6 +5194,9 @@ private data class CatalogSectionArgs(
     val onClearNewItems: () -> Unit,
     val onDeleteItem: (CatalogEntry) -> Unit,
     val onDeleteItems: (List<CatalogEntry>) -> Unit,
+    val m3uFavoriteEntries: List<CatalogEntry>,
+    val m3uFavoriteKeys: Set<String>,
+    val onToggleM3uFavorite: (CatalogEntry) -> Unit,
     val onExportM3u: (List<CatalogEntry>) -> Unit,
     val exportMessage: String?,
     val onPlay: (CatalogEntry) -> Unit,
@@ -5186,6 +5218,9 @@ private fun CatalogSection(args: CatalogSectionArgs) {
     val favoriteEntries = args.favoriteEntries
     val favoriteKeys = args.favoriteKeys
     val onToggleFavorite = args.onToggleFavorite
+    val m3uFavoriteEntries = args.m3uFavoriteEntries
+    val m3uFavoriteKeys = args.m3uFavoriteKeys
+    val onToggleM3uFavorite = args.onToggleM3uFavorite
     val customPlaylistCount = args.customPlaylistCount
     val channelPlaylistCount = args.channelPlaylistCount
     val privatePlaylistCount = args.privatePlaylistCount
@@ -5654,6 +5689,7 @@ private fun CatalogSection(args: CatalogSectionArgs) {
                     (selectedChannelSource == "الكل" || entry.source == selectedChannelSource)
             }
             "المفضلة" -> favoriteEntries
+            "مفضلة M3U" -> m3uFavoriteEntries
             "القائمة الجديدة" -> newItems.filterNot {
                 matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) ||
                     it.source in userM3uSources ||
@@ -5802,6 +5838,7 @@ private fun CatalogSection(args: CatalogSectionArgs) {
                         "الأفلام" -> "اكتشف الأفلام"
                         "المسلسلات" -> "المسلسلات"
                         "مكتبتي" -> "مكتبتي"
+                        "مفضلة M3U" -> "مفضلة قوائم M3U"
                         "المفضلة" -> "قائمتي المفضلة"
                         else -> "اكتشف عالم السينما"
                     },
@@ -5857,7 +5894,7 @@ private fun CatalogSection(args: CatalogSectionArgs) {
             selectedShelf == "المسلسلات" || selectedShelf == "مكتبتي" || selectedShelf == "المفضلة" ||
             selectedShelf == "القسم الخاص" || selectedShelf == "القنوات" ||
             selectedShelf == "اشتراكات IPTV" || selectedShelf == "القائمة الجديدة" ||
-            selectedShelf == "محتوى M3U" || selectedShelf == "إدارة M3U" || selectedShelf == "قوائم M3U") {
+            selectedShelf == "محتوى M3U" || selectedShelf == "إدارة M3U" || selectedShelf == "قوائم M3U" || selectedShelf == "مفضلة M3U") {
             Card(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(22.dp),
@@ -6565,6 +6602,14 @@ private fun CatalogSection(args: CatalogSectionArgs) {
                     border = androidx.compose.foundation.BorderStroke(1.dp, Border)
                 ) { Text("إخفاء العناوين الجديدة بعد مراجعتها") }
             }
+            if (selectedShelf == "مفضلة M3U") {
+                Button(
+                    onClick = { onExportM3u(m3uFavoriteEntries) },
+                    enabled = m3uFavoriteEntries.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
+                ) { Text("تصدير كل مفضلات M3U كملف مستقل") }
+            }
             OutlinedButton(
                 onClick = { onExportM3u(filtered) },
                 modifier = Modifier.fillMaxWidth(),
@@ -6631,8 +6676,18 @@ private fun CatalogSection(args: CatalogSectionArgs) {
                                     selectedCatalogKeys = if (key in selectedCatalogKeys) selectedCatalogKeys - key
                                         else selectedCatalogKeys + key
                                 },
-                                isFavorite = catalogKey(entry) in favoriteKeys,
-                                onToggleFavorite = { onToggleFavorite(entry) }
+                                isFavorite = if (selectedShelf == "محتوى M3U" || selectedShelf == "مفضلة M3U") {
+                                    catalogKey(entry) in m3uFavoriteKeys
+                                } else {
+                                    catalogKey(entry) in favoriteKeys
+                                },
+                                onToggleFavorite = {
+                                    if (selectedShelf == "محتوى M3U" || selectedShelf == "مفضلة M3U") {
+                                        onToggleM3uFavorite(entry)
+                                    } else {
+                                        onToggleFavorite(entry)
+                                    }
+                                }
                             )
                         }
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
