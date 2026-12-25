@@ -64,6 +64,8 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
@@ -717,13 +719,22 @@ fun CinemoraPlayerScreen(
                     .build()
             }
         }
+        // Keep adaptive HLS/DASH quality selection enabled while allowing compatible
+        // mixed MIME renditions and non-seamless switches when providers vary codecs.
+        val adaptiveTrackSelector = DefaultTrackSelector(context).apply {
+            parameters = buildUponParameters()
+                .setForceLowestBitrate(false)
+                .setAllowVideoMixedMimeTypeAdaptiveness(true)
+                .setAllowVideoNonSeamlessAdaptiveness(true)
+                .build()
+        }
+        val mediaSourceFactory = DefaultMediaSourceFactory(
+            httpFactory,
+            DefaultExtractorsFactory().setTsExtractorFlags(tsExtractorFlags)
+        ).setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
         val builtPlayer = ExoPlayer.Builder(context, renderersFactory)
-            .setMediaSourceFactory(
-                DefaultMediaSourceFactory(
-                    httpFactory,
-                    DefaultExtractorsFactory().setTsExtractorFlags(tsExtractorFlags)
-                )
-            )
+            .setTrackSelector(adaptiveTrackSelector)
+            .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
             .build()
         if (networkMode == "data") {
@@ -788,6 +799,82 @@ fun CinemoraPlayerScreen(
         mutableStateOf("اختر النص باللغة الأصلية أو الترجمة العربية.")
     }
     var speechModelProgress by remember { mutableFloatStateOf(0f) }
+    var selectedSpeechModelPath by remember(context) {
+        mutableStateOf(playerSettings.getString("speech_model_path", null))
+    }
+    var selectedSpeechModelName by remember(context) {
+        mutableStateOf(playerSettings.getString("speech_model_name", null) ?: "النموذج الافتراضي")
+    }
+    val speechModelPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            speechSubtitleStatus = "جارٍ استيراد نموذج التعرف الصوتي من الجهاز..."
+            kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                val modelDir = File(context.filesDir, "speech-models")
+                val staging = File(modelDir, "whisper-imported.bin.importing")
+                val imported = File(modelDir, "whisper-imported.bin")
+                val backup = File(modelDir, "whisper-imported.bin.previous")
+                var previousModelMoved = false
+                var replacementStarted = false
+                var transactionCommitted = false
+                runCatching {
+                    if (!modelDir.exists() && !modelDir.mkdirs()) {
+                        error("تعذر إنشاء مجلد حفظ نموذج التعرف الصوتي.")
+                    }
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        staging.outputStream().buffered().use { output -> input.copyTo(output) }
+                    } ?: error("تعذر قراءة ملف النموذج المحدد.")
+                    require(isValidWhisperGgmlModel(staging)) {
+                        "هذا الملف ليس نموذج Whisper GGML متوافقاً. اختر ggml-base.bin أو نموذج GGML متوافقاً؛ لا يكفي أن يكون حجمه كبيراً."
+                    }
+                    if (backup.exists() && !backup.delete()) {
+                        error("تعذر إزالة النسخة الاحتياطية القديمة بأمان.")
+                    }
+                    if (imported.exists()) {
+                        if (!imported.renameTo(backup)) {
+                            error("تعذر حفظ النموذج السابق قبل الاستبدال.")
+                        }
+                        previousModelMoved = true
+                    }
+                    replacementStarted = true
+                    val installed = staging.renameTo(imported)
+                    if (!installed) {
+                        staging.copyTo(imported, overwrite = true)
+                        staging.delete()
+                    }
+                    require(isValidWhisperGgmlModel(imported)) {
+                        "فشل التحقق النهائي من النموذج بعد نسخه."
+                    }
+                    transactionCommitted = true
+                    backup.delete()
+                    withContext(Dispatchers.Main) {
+                        selectedSpeechModelPath = imported.absolutePath
+                        selectedSpeechModelName = "نموذج مستورد • ${imported.length() / (1024L * 1024L)} MB"
+                        playerSettings.edit()
+                            .putString("speech_model_path", imported.absolutePath)
+                            .putString("speech_model_name", selectedSpeechModelName)
+                            .apply()
+                        speechSubtitleStatus = "تم استيراد النموذج وحفظه على الجهاز. فعّل النص الأصلي أو العربية لبدء التعرف."
+                    }
+                }.onFailure { importFailure ->
+                    val rollbackFailure = if (!transactionCommitted) runCatching {
+                        staging.delete()
+                        if (replacementStarted && imported.exists() && !imported.delete()) {
+                            error("تعذر حذف ملف النموذج غير المكتمل.")
+                        }
+                        if (previousModelMoved && backup.exists() && !backup.renameTo(imported)) {
+                            error("تعذر استعادة النموذج السابق من النسخة الاحتياطية.")
+                        }
+                    }.exceptionOrNull() else null
+                    withContext(Dispatchers.Main) {
+                        val rollbackMessage = rollbackFailure?.message?.let { " فشل التراجع الآمن: $it" }.orEmpty()
+                        speechSubtitleStatus = "تعذر استيراد النموذج: ${importFailure.message ?: "تحقق من الملف."}$rollbackMessage"
+                    }
+                }
+            }
+        }
+    }
     val speechCaptions = remember(title) { mutableStateListOf<PlaybackSpeechCaption>() }
     var displayedSpeechCaption by remember(title) { mutableStateOf("") }
     val currentSpeechSubtitleMode by rememberUpdatedState(smartSubtitleMode)
@@ -1024,7 +1111,7 @@ fun CinemoraPlayerScreen(
         }
     }
 
-    LaunchedEffect(speechSubtitlesEnabled, youtubeVideoId, providerPageUrl, title) {
+    LaunchedEffect(speechSubtitlesEnabled, youtubeVideoId, providerPageUrl, title, selectedSpeechModelPath) {
         if (!speechSubtitlesEnabled) {
             playbackSpeechCapture.enabled = false
             playbackSpeechCapture.clearPending()
@@ -1059,7 +1146,9 @@ fun CinemoraPlayerScreen(
             ensureSpeechEngineInstalled(context) { message ->
                 withContext(Dispatchers.Main) { speechSubtitleStatus = message }
             }
-            val modelFile = ensureWhisperTinyModel(context) { downloaded, total ->
+            val modelFile = selectedSpeechModelPath?.let { path ->
+                File(path).takeIf(::isValidWhisperGgmlModel)
+            } ?: ensureWhisperBaseModel(context) { downloaded, total ->
                 withContext(Dispatchers.Main) {
                     speechModelProgress = if (total > 0L) {
                         (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
@@ -2631,6 +2720,22 @@ fun CinemoraPlayerScreen(
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
                     ) { Text("إرفاق SRT / VTT") }
                     }
+                    OutlinedButton(
+                        onClick = {
+                            speechModelPicker.launch(
+                                arrayOf("application/octet-stream", "application/x-binary", "*/*")
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
+                    ) { Text("استيراد نموذج التعرف الصوتي من الجهاز") }
+                    Text(
+                        selectedSpeechModelName,
+                        color = Color(0xFFA99FBD),
+                        fontSize = 9.sp,
+                        maxLines = 1
+                    )
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)

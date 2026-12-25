@@ -2635,6 +2635,9 @@ fun CinemoraRoot() {
     val favoritesPrefs = remember(context) {
         context.getSharedPreferences("cinemora-favorites", Context.MODE_PRIVATE)
     }
+    val m3uFavoritesPrefs = remember(context) {
+        context.getSharedPreferences("cinemora-m3u-favorites", Context.MODE_PRIVATE)
+    }
     val channelPrefs = remember(context) {
         context.getSharedPreferences("cinemora-channel-playlists", Context.MODE_PRIVATE)
     }
@@ -2692,6 +2695,9 @@ fun CinemoraRoot() {
     var favoriteCatalogKeys by remember(favoritesPrefs) {
         mutableStateOf(favoritesPrefs.readStringSet("keys"))
     }
+    var m3uFavoriteKeys by remember(m3uFavoritesPrefs) {
+        mutableStateOf(m3uFavoritesPrefs.readStringSet("keys"))
+    }
     var pendingExport by remember { mutableStateOf("") }
     var localImportTarget by remember { mutableStateOf("movies") }
     var exportMessage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2724,6 +2730,16 @@ fun CinemoraRoot() {
     val scope = rememberCoroutineScope()
     val favoriteEntries = remember(catalog, favoriteCatalogKeys) {
         catalog.distinctBy(::catalogKey).filter { catalogKey(it) in favoriteCatalogKeys }
+    }
+    val m3uFavoriteEntries = remember(m3uCatalog, m3uFavoriteKeys) {
+        m3uCatalog.distinctBy(::catalogKey).filter { catalogKey(it) in m3uFavoriteKeys }
+    }
+    val toggleM3uFavorite: (CatalogEntry) -> Unit = { entry ->
+        val key = catalogKey(entry)
+        val updated = if (key in m3uFavoriteKeys) m3uFavoriteKeys - key
+            else m3uFavoriteKeys + key
+        m3uFavoriteKeys = updated
+        m3uFavoritesPrefs.edit().putStringSet("keys", updated.toMutableSet()).apply()
     }
     val toggleFavorite: (CatalogEntry) -> Unit = { entry ->
         val key = catalogKey(entry)
@@ -3502,6 +3518,9 @@ fun CinemoraRoot() {
             favoriteEntries = favoriteEntries,
             favoriteKeys = favoriteCatalogKeys,
             onToggleFavorite = toggleFavorite,
+            m3uFavoriteEntries = m3uFavoriteEntries,
+            m3uFavoriteKeys = m3uFavoriteKeys,
+            onToggleM3uFavorite = toggleM3uFavorite,
             customPlaylistCount = customPlaylistUrls.size,
             channelPlaylistCount = channelPlaylistUrls.size + CHANNEL_PLAYLIST_SOURCES.size + stalkerPortals.size +
                 channelCatalog.map { it.source }.filter { it.startsWith("ملف محلي •") }.distinct().size,
@@ -4827,6 +4846,9 @@ private fun CinemoraHomeScreen(
     onClearNewItems: () -> Unit,
     onDeleteCatalogItem: (CatalogEntry) -> Unit,
     onDeleteCatalogItems: (List<CatalogEntry>) -> Unit,
+    m3uFavoriteEntries: List<CatalogEntry>,
+    m3uFavoriteKeys: Set<String>,
+    onToggleM3uFavorite: (CatalogEntry) -> Unit,
     onExportM3u: (List<CatalogEntry>) -> Unit,
     exportMessage: String?,
     onPlayCatalog: (CatalogEntry) -> Unit
@@ -4890,10 +4912,16 @@ private fun CinemoraHomeScreen(
             if (selectedShelf == "المكتبة") {
                 item {
                     val heroEntry = catalogItems.firstOrNull {
-                        !it.logoUrl.isNullOrBlank() &&
-                            !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
+                        !it.source.startsWith("مكتبة •") &&
+                            !it.source.startsWith("قائمة مضافة ") &&
+                            !it.source.startsWith("ملف محلي •") &&
+                            !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) &&
+                            !it.logoUrl.isNullOrBlank()
                     } ?: catalogItems.firstOrNull {
-                        !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
+                        !it.source.startsWith("مكتبة •") &&
+                            !it.source.startsWith("قائمة مضافة ") &&
+                            !it.source.startsWith("ملف محلي •") &&
+                            !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
                     }
                     val heroTitle = heroEntry?.title ?: "اكتشف عالماً من الحكايات"
                     val heroSubtitle = listOfNotNull(heroEntry?.year, heroEntry?.category)
@@ -4929,6 +4957,9 @@ private fun CinemoraHomeScreen(
                 favoriteEntries = favoriteEntries,
                 favoriteKeys = favoriteKeys,
                 onToggleFavorite = onToggleFavorite,
+                m3uFavoriteEntries = m3uFavoriteEntries,
+                m3uFavoriteKeys = m3uFavoriteKeys,
+                onToggleM3uFavorite = onToggleM3uFavorite,
                 customPlaylistCount = customPlaylistCount,
                 channelPlaylistCount = channelPlaylistCount,
                 privatePlaylistCount = privatePlaylistCount,
@@ -5011,7 +5042,7 @@ private fun CinemoraHomeScreen(
                 }
                 NavigationBarItem(
                     selected = moreMenuExpanded || selectedShelf in
-                        listOf("القنوات", "إدارة M3U", "القائمة الجديدة", "القسم الخاص", "مكتبتي", "مصادر المشاهدة"),
+                        listOf("القنوات", "اشتراكات IPTV", "إدارة M3U", "قوائم M3U", "محتوى M3U", "القائمة الجديدة", "القسم الخاص", "مكتبتي", "مصادر المشاهدة", "مفضلة M3U"),
                     onClick = { moreMenuExpanded = true },
                     icon = {
                         Box {
@@ -5023,9 +5054,10 @@ private fun CinemoraHomeScreen(
                                 listOf(
                                     "مكتبتي" to "مكتبتي",
                                     "المفضلة" to "المفضلة",
-                                    "IPTV والاشتراكات" to "القنوات",
-                                    "إدارة قوائم M3U" to "إدارة M3U",
-                                                "وصل حديثاً" to "القائمة الجديدة",
+                                    "اشتراكات IPTV" to "اشتراكات IPTV",
+                                    "قوائم M3U" to "قوائم M3U",
+                                    "مفضلة M3U" to "مفضلة M3U",
+                                    "وصل حديثاً" to "القائمة الجديدة",
                                                 "مصادر المشاهدة" to "مصادر المشاهدة"
                                 ).forEach { (label, destination) ->
                                     DropdownMenuItem(
@@ -5120,6 +5152,9 @@ private data class CatalogSectionArgs(
     val favoriteEntries: List<CatalogEntry>,
     val favoriteKeys: Set<String>,
     val onToggleFavorite: (CatalogEntry) -> Unit,
+    val m3uFavoriteEntries: List<CatalogEntry>,
+    val m3uFavoriteKeys: Set<String>,
+    val onToggleM3uFavorite: (CatalogEntry) -> Unit,
     val customPlaylistCount: Int,
     val channelPlaylistCount: Int,
     val privatePlaylistCount: Int,
@@ -5180,6 +5215,9 @@ private fun CatalogSection(args: CatalogSectionArgs) {
     val favoriteEntries = args.favoriteEntries
     val favoriteKeys = args.favoriteKeys
     val onToggleFavorite = args.onToggleFavorite
+    val m3uFavoriteEntries = args.m3uFavoriteEntries
+    val m3uFavoriteKeys = args.m3uFavoriteKeys
+    val onToggleM3uFavorite = args.onToggleM3uFavorite
     val customPlaylistCount = args.customPlaylistCount
     val channelPlaylistCount = args.channelPlaylistCount
     val privatePlaylistCount = args.privatePlaylistCount
@@ -5260,6 +5298,7 @@ private fun CatalogSection(args: CatalogSectionArgs) {
     var smartImportText by remember { mutableStateOf("") }
     var smartImportStatus by remember { mutableStateOf<String?>(null) }
     var autoLoadAfterSmartImport by remember { mutableStateOf(false) }
+    var autoLoadM3uAfterSmartImport by remember { mutableStateOf(false) }
     var lastAutoImportFingerprint by remember { mutableStateOf("") }
     var xtreamServer by remember { mutableStateOf("") }
     var xtreamUsername by remember { mutableStateOf("") }
@@ -5332,7 +5371,17 @@ private fun CatalogSection(args: CatalogSectionArgs) {
     }
 
     fun saveSmartImport(parsed: SmartSubscriptionPaste) {
-        val addedPlaylists = onAddChannelPlaylists(parsed.playlistUrls)
+        // Keep plain M3U/VOD lists separate from authenticated IPTV credentials.
+        val (xtreamUrls, m3uUrls) = parsed.playlistUrls.distinct().partition { raw ->
+            runCatching {
+                val uri = Uri.parse(raw)
+                uri.isHierarchical && uri.path.orEmpty().endsWith("/get.php", true) &&
+                    !uri.getQueryParameter("username").isNullOrBlank() &&
+                    !uri.getQueryParameter("password").isNullOrBlank()
+            }.getOrDefault(false)
+        }
+        val addedIptvCount = onAddChannelPlaylists(xtreamUrls)
+        val addedM3uCount = m3uUrls.count { onAddPlaylist(it) }
         val addedMagCount = parsed.magSubscriptions.count { mag ->
             val hostName = Uri.parse(mag.portalUrl).host.orEmpty()
             onAddStalkerPortal(
@@ -5352,7 +5401,8 @@ private fun CatalogSection(args: CatalogSectionArgs) {
         }
 
         val summary = buildList {
-            if (addedPlaylists > 0) add("تم حفظ $addedPlaylists قائمة M3U/Xtream مشفّرة")
+            if (addedM3uCount > 0) add("تم حفظ $addedM3uCount قائمة M3U في مكتبة M3U")
+            if (addedIptvCount > 0) add("تم حفظ $addedIptvCount اشتراك Xtream في مكتبة IPTV")
             if (portalAdded) add("تم حفظ $addedMagCount اشتراك MAG منفصل، حتى عند تكرار عنوان البوابة")
             if (parsed.hasPortalLabel && parsed.magSubscriptions.isEmpty()) {
                 add("تم التعرف على Portal لكن لم يُعثر على MAC صالح مرتبط به")
@@ -5361,10 +5411,10 @@ private fun CatalogSection(args: CatalogSectionArgs) {
             if (parsed.unrecognizedUrls.isNotEmpty()) {
                 add("تم تجاهل " + parsed.unrecognizedUrls.size + " روابط إضافية غير مدعومة")
             }
-            if (addedPlaylists == 0 && !portalAdded) add("لم تُضف اشتراكات جديدة؛ الروابط مكررة أو غير صالحة")
+            if (addedM3uCount == 0 && addedIptvCount == 0 && !portalAdded) add("لم تُضف اشتراكات جديدة؛ الروابط مكررة أو غير صالحة")
         }.joinToString(" • ")
-        smartImportStatus = if (addedPlaylists > 0 || portalAdded) {
-            "$summary. يتم تحديث اشتراكات القنوات فقط دون تحديث مكتبة الأفلام."
+        smartImportStatus = if (addedM3uCount > 0 || addedIptvCount > 0 || portalAdded) {
+            "$summary. يتم تحديث كل مكتبة بشكل مستقل."
         } else {
             summary
         }
@@ -5373,14 +5423,23 @@ private fun CatalogSection(args: CatalogSectionArgs) {
                 "|" + parsed.magSubscriptions.map { it.portalUrl + "|" + it.macAddress }.sorted().joinToString("|") +
                 "|" + parsed.epgUrl.orEmpty()
             ).hashCode().toString()
-        if (addedPlaylists > 0 || portalAdded) {
+        if (addedM3uCount > 0 || addedIptvCount > 0 || portalAdded) {
             smartImportText = ""
-            // MAG entries are fetched by addStalkerPortal; only refresh M3U/Xtream here.
-            autoLoadAfterSmartImport = addedPlaylists > 0
+            autoLoadAfterSmartImport = addedIptvCount > 0
+            autoLoadM3uAfterSmartImport = addedM3uCount > 0
         }
     }
 
-    // Wait for Compose to publish the newly saved list, then refresh only IPTV playlists.
+    // Refresh M3U and IPTV libraries independently after saving a smart import.
+    LaunchedEffect(autoLoadM3uAfterSmartImport, customPlaylistCount) {
+        if (!autoLoadM3uAfterSmartImport) return@LaunchedEffect
+        kotlinx.coroutines.delay(350)
+        if (autoLoadM3uAfterSmartImport) {
+            autoLoadM3uAfterSmartImport = false
+            onRefreshM3uPlaylists()
+        }
+    }
+
     LaunchedEffect(autoLoadAfterSmartImport, channelPlaylistCount) {
         if (!autoLoadAfterSmartImport) return@LaunchedEffect
         kotlinx.coroutines.delay(350)
@@ -5391,7 +5450,7 @@ private fun CatalogSection(args: CatalogSectionArgs) {
     }
 
     LaunchedEffect(smartImportText, selectedShelf) {
-        if (selectedShelf != "القنوات" || smartImportText.isBlank()) return@LaunchedEffect
+        if (selectedShelf !in setOf("القنوات", "اشتراكات IPTV") || smartImportText.isBlank()) return@LaunchedEffect
         kotlinx.coroutines.delay(1000)
         val parsed = parseSmartSubscriptionPaste(smartImportText)
         val validMag = parsed.magSubscriptions.isNotEmpty()
@@ -5428,8 +5487,42 @@ private fun CatalogSection(args: CatalogSectionArgs) {
 
     fun requestPlaylistValue(rawValue: String, target: String) {
         val value = rawValue.trim()
+        if (value.isBlank()) {
+            playlistMessage = "ألصق رابط M3U أو بيانات الاشتراك كاملة."
+            return
+        }
+        // Accept multi-block Portal/MAC provider text in the same field as playlist URLs.
+        val batch = parseSmartSubscriptionPaste(value)
+        val containsXtreamCredentialUrl = batch.playlistUrls.any { raw ->
+            runCatching {
+                val uri = Uri.parse(raw)
+                uri.isHierarchical && uri.path.orEmpty().endsWith("/get.php", true) &&
+                    !uri.getQueryParameter("username").isNullOrBlank() &&
+                    !uri.getQueryParameter("password").isNullOrBlank()
+            }.getOrDefault(false)
+        }
+        val isProviderBatch = batch.magSubscriptions.isNotEmpty() ||
+            batch.urls.size > 1 || batch.epgUrl != null || containsXtreamCredentialUrl
+        if (isProviderBatch) {
+            if (batch.unrecognizedUrls.isNotEmpty() ||
+                (batch.playlistUrls.isEmpty() && batch.magSubscriptions.isEmpty())) {
+                playlistMessage = "تعذر فهم بعض بيانات الاشتراك. تحقق من Portal وMAC أو روابط M3U/Xtream وEPG."
+                return
+            }
+            if (batch.urls.any { it.startsWith("http://", true) }) {
+                pendingSmartImport = batch
+                pendingHttpUrl = null
+                pendingHttpTarget = null
+                showHttpWarning = true
+            } else {
+                saveSmartImport(batch)
+                playlistUrl = ""
+                playlistMessage = smartImportStatus
+            }
+            return
+        }
         if (!isValidPlaylistUrl(value)) {
-            playlistMessage = "الرابط غير صالح. أدخل M3U/M3U8 أو رابط Xtream get.php يتضمن username وpassword."
+            playlistMessage = "الرابط غير صالح. أدخل M3U/M3U8 أو رابط Xtream get.php يتضمن username وpassword، أو الصق بيانات Portal وMAC كاملة."
         } else if (value.startsWith("http://", true)) {
             pendingSmartImport = null
             pendingHttpUrl = value
@@ -5554,7 +5647,7 @@ private fun CatalogSection(args: CatalogSectionArgs) {
             typeFilter = when (selectedShelf) {
                 "الأفلام" -> "أفلام"
                 "المسلسلات" -> "مسلسلات"
-                "القنوات" -> "قنوات"
+                "القنوات", "اشتراكات IPTV" -> "قنوات"
                 else -> "الكل"
             }
             page = 0
@@ -5562,23 +5655,59 @@ private fun CatalogSection(args: CatalogSectionArgs) {
         }
     }
 
+    // User-added M3U sources are identified separately from the public catalogue.
+    // Legacy ordinal names are included so cached entries from older releases remain browsable.
+    val legacyM3uSourceNames = remember(customPlaylistUrls) {
+        customPlaylistUrls.distinct().mapIndexed { index, url ->
+            "قائمة مضافة " + (index + 1) to customPlaylistSourceName(url)
+        }.toMap()
+    }
+    val userM3uSources = remember(customPlaylistSourceOptions, localMovieFiles, legacyM3uSourceNames) {
+        (customPlaylistSourceOptions + localMovieFiles + legacyM3uSourceNames.keys).toSet()
+    }
+    val userIptvSources = remember(channelPlaylistUrls, localChannelFiles, stalkerPortals) {
+        (channelPlaylistUrls.map(::channelPlaylistSourceName) +
+            localChannelFiles +
+            stalkerPortals.map { "MAG / Stalker Portal • " + it.name }).toSet()
+    }
     val shelfItems = remember(
         selectedShelf, selectedCustomPlaylistSource, selectedChannelSource, privateShelfUnlocked,
-        m3uItems, favoriteEntries, newItems, items, channels, privateItems
+        m3uItems, m3uFavoriteEntries, favoriteEntries, newItems, items, channels, privateItems,
+        userM3uSources, userIptvSources
     ) {
         when (selectedShelf) {
-            "إدارة M3U" -> if (selectedCustomPlaylistSource == "الكل") m3uItems
-                else m3uItems.filter { it.source == selectedCustomPlaylistSource }
-            "المفضلة" -> favoriteEntries
-            "القائمة الجديدة" -> newItems.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) }
-            "الأفلام" -> items.filter {
-                it.contentType == "فيلم" && !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY)
+            "إدارة M3U", "قوائم M3U" -> emptyList()
+            "محتوى M3U" -> m3uItems.filter { entry ->
+                entry.source == selectedCustomPlaylistSource ||
+                    legacyM3uSourceNames[entry.source] == selectedCustomPlaylistSource
             }
-            "المسلسلات" -> items.filter { it.contentType == "مسلسل" }
-            "القنوات" -> if (selectedChannelSource == "الكل") channels
-                else channels.filter { it.source == selectedChannelSource }
+            "اشتراكات IPTV", "القنوات" -> channels.filter { entry ->
+                entry.source in userIptvSources &&
+                    (selectedChannelSource == "الكل" || entry.source == selectedChannelSource)
+            }
+            "المفضلة" -> favoriteEntries
+            "مفضلة M3U" -> m3uFavoriteEntries
+            "القائمة الجديدة" -> newItems.filterNot {
+                matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) ||
+                    it.source in userM3uSources ||
+                    it.source.startsWith("مكتبة •") ||
+                    it.source.startsWith("قائمة مضافة ") ||
+                    it.source.startsWith("ملف محلي •")
+            }
+            "الأفلام" -> items.filter {
+                it.contentType == "فيلم" &&
+                    !matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) &&
+                    it.source !in userM3uSources && !it.source.startsWith("ملف محلي •")
+            }
+            "المسلسلات" -> items.filter {
+                it.contentType == "مسلسل" &&
+                    it.source !in userM3uSources && !it.source.startsWith("ملف محلي •")
+            }
             "القسم الخاص" -> if (privateShelfUnlocked) privateItems else emptyList()
-            else -> items.filterNot { matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) }
+            else -> items.filterNot {
+                matchesCinematicSection(it, LEGACY_REMOVED_MATURE_CATEGORY) ||
+                    it.source in userM3uSources || it.source.startsWith("ملف محلي •")
+            }
         }
     }
     // Public film taxonomy: deliberately excludes Vintage, age-restricted and private Sapphic shelves.
@@ -5631,7 +5760,7 @@ private fun CatalogSection(args: CatalogSectionArgs) {
                 .distinct().sorted()
             "الأفلام" -> (cinematicSections + availableRawCategories).distinct()
             "المسلسلات" -> (seriesSections + availableRawCategories).distinct()
-            "القنوات" -> availableRawCategories
+            "القنوات", "اشتراكات IPTV" -> availableRawCategories
             else -> (cinematicSections + seriesSections + availableRawCategories).distinct()
         }
     }
@@ -5699,11 +5828,14 @@ private fun CatalogSection(args: CatalogSectionArgs) {
                         "مصادر المشاهدة" -> "مصادر المشاهدة الرسمية"
                         "القنوات" -> "تلفزيون سينيمورا"
                         "القائمة الجديدة" -> "وصل حديثاً"
-                        "إدارة M3U" -> "إدارة قوائم M3U"
+                        "إدارة M3U", "قوائم M3U" -> "إدارة قوائم M3U"
+                        "محتوى M3U" -> "محتوى قائمة M3U"
+                        "اشتراكات IPTV" -> "اشتراكات IPTV"
                         "القسم الخاص" -> "المكتبة الخاصة"
                         "الأفلام" -> "اكتشف الأفلام"
                         "المسلسلات" -> "المسلسلات"
                         "مكتبتي" -> "مكتبتي"
+                        "مفضلة M3U" -> "مفضلة قوائم M3U"
                         "المفضلة" -> "قائمتي المفضلة"
                         else -> "اكتشف عالم السينما"
                     },
@@ -5758,7 +5890,8 @@ private fun CatalogSection(args: CatalogSectionArgs) {
         if (selectedShelf == "الأفلام" || selectedShelf == "المكتبة" ||
             selectedShelf == "المسلسلات" || selectedShelf == "مكتبتي" || selectedShelf == "المفضلة" ||
             selectedShelf == "القسم الخاص" || selectedShelf == "القنوات" ||
-            selectedShelf == "القائمة الجديدة" || selectedShelf == "إدارة M3U") {
+            selectedShelf == "اشتراكات IPTV" || selectedShelf == "القائمة الجديدة" ||
+            selectedShelf == "محتوى M3U" || selectedShelf == "إدارة M3U" || selectedShelf == "قوائم M3U" || selectedShelf == "مفضلة M3U") {
             Card(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(22.dp),
@@ -5883,7 +6016,8 @@ private fun CatalogSection(args: CatalogSectionArgs) {
                 }
             }
         }
-        if (selectedShelf == "إدارة M3U") {
+        if (selectedShelf == "إدارة M3U" || selectedShelf == "قوائم M3U" ||
+            selectedShelf == "محتوى M3U") {
             Button(
                 onClick = onRefreshM3uPlaylists,
                 enabled = !m3uRefreshing,
@@ -5898,7 +6032,7 @@ private fun CatalogSection(args: CatalogSectionArgs) {
                 color = Muted, fontSize = 10.sp, lineHeight = 15.sp
             )
             if (m3uMessage != null) Text(m3uMessage, color = Color(0xFFFFB0A8), fontSize = 12.sp, lineHeight = 18.sp)
-        } else if (selectedShelf == "القنوات") {
+        } else if (selectedShelf == "القنوات" || selectedShelf == "اشتراكات IPTV") {
             Button(
                 onClick = { onRefreshChannelPlaylists(true) },
                 enabled = !channelRefreshing,
@@ -5915,7 +6049,8 @@ private fun CatalogSection(args: CatalogSectionArgs) {
             if (channelRefreshMessage != null) {
                 Text(channelRefreshMessage, color = Color(0xFFFFB0A8), fontSize = 12.sp, lineHeight = 18.sp)
             }
-        } else if (selectedShelf != "إدارة M3U") {
+        } else if (selectedShelf != "إدارة M3U" && selectedShelf != "قوائم M3U" &&
+            selectedShelf != "محتوى M3U") {
             Button(
                 onClick = onLoad,
                 enabled = !isLoading,
@@ -5944,7 +6079,7 @@ private fun CatalogSection(args: CatalogSectionArgs) {
             Text("جارٍ تجهيز روابط التشغيل داخل المشغّل…", color = Gold, fontSize = 12.sp)
         }
 
-        if (selectedShelf == "إدارة M3U") {
+        if (selectedShelf == "إدارة M3U" || selectedShelf == "قوائم M3U") {
             Card(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -6022,7 +6157,7 @@ private fun CatalogSection(args: CatalogSectionArgs) {
                         items = m3uItems,
                         onBrowse = { source ->
                             selectedCustomPlaylistSource = source
-                            onShelfSelected("إدارة M3U")
+                            onShelfSelected("محتوى M3U")
                             page = 0
                         },
                         onRemove = onRemovePlaylist,
@@ -6035,7 +6170,7 @@ private fun CatalogSection(args: CatalogSectionArgs) {
                         onRemoveMany = onRemovePlaylists,
                         onBrowse = { url ->
                             selectedCustomPlaylistSource = customPlaylistSourceName(url)
-                            onShelfSelected("إدارة M3U")
+                            onShelfSelected("محتوى M3U")
                             page = 0
                         }
                     )
@@ -6043,7 +6178,7 @@ private fun CatalogSection(args: CatalogSectionArgs) {
             }
         }
 
-        if (selectedShelf == "القنوات") {
+        if (selectedShelf == "القنوات" || selectedShelf == "اشتراكات IPTV") {
             Card(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -6464,6 +6599,14 @@ private fun CatalogSection(args: CatalogSectionArgs) {
                     border = androidx.compose.foundation.BorderStroke(1.dp, Border)
                 ) { Text("إخفاء العناوين الجديدة بعد مراجعتها") }
             }
+            if (selectedShelf == "مفضلة M3U") {
+                Button(
+                    onClick = { onExportM3u(m3uFavoriteEntries) },
+                    enabled = m3uFavoriteEntries.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink)
+                ) { Text("تصدير كل مفضلات M3U كملف مستقل") }
+            }
             OutlinedButton(
                 onClick = { onExportM3u(filtered) },
                 modifier = Modifier.fillMaxWidth(),
@@ -6530,8 +6673,18 @@ private fun CatalogSection(args: CatalogSectionArgs) {
                                     selectedCatalogKeys = if (key in selectedCatalogKeys) selectedCatalogKeys - key
                                         else selectedCatalogKeys + key
                                 },
-                                isFavorite = catalogKey(entry) in favoriteKeys,
-                                onToggleFavorite = { onToggleFavorite(entry) }
+                                isFavorite = if (selectedShelf == "محتوى M3U" || selectedShelf == "مفضلة M3U") {
+                                    catalogKey(entry) in m3uFavoriteKeys
+                                } else {
+                                    catalogKey(entry) in favoriteKeys
+                                },
+                                onToggleFavorite = {
+                                    if (selectedShelf == "محتوى M3U" || selectedShelf == "مفضلة M3U") {
+                                        onToggleM3uFavorite(entry)
+                                    } else {
+                                        onToggleFavorite(entry)
+                                    }
+                                }
                             )
                         }
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
