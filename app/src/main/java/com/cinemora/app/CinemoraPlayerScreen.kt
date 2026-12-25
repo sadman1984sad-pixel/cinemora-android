@@ -763,6 +763,7 @@ fun CinemoraPlayerScreen(
     var videoResizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var runtimeRecoveryMessage by remember { mutableStateOf<String?>(null) }
     var overlayControlsVisible by rememberSaveable { mutableStateOf(true) }
+    var playerOverlayVolume by remember(player) { mutableFloatStateOf(player.volume.coerceIn(0f, 1f)) }
     var gestureFeedbackText by remember { mutableStateOf<String?>(null) }
     var gestureStartX by remember { mutableFloatStateOf(0f) }
     var gestureStartY by remember { mutableFloatStateOf(0f) }
@@ -1979,6 +1980,43 @@ fun CinemoraPlayerScreen(
                         statusMessage = "قد تحتاج الصفحة إلى المتصفح الرسمي أو تكون مقيدة جغرافياً."
                     }
                 )
+                if (overlayControlsVisible && youtubeVideoId == null && providerPageUrl == null) {
+                    CinemoraOverlayControlBar(
+                        isPlaying = isPlaying,
+                        volume = playerOverlayVolume,
+                        resizeMode = videoResizeMode,
+                        isExpanded = true,
+                        onPlayPause = { if (isPlaying) player.pause() else player.play() },
+                        onQuality = { showQualityDialog = true },
+                        onAudio = { showAudioDialog = true },
+                        onSubtitles = { showSubtitleDialog = true },
+                        onVolumeChange = {
+                            playerOverlayVolume = it
+                            player.volume = it
+                        },
+                        onMuteToggle = {
+                            playerOverlayVolume = if (playerOverlayVolume > 0.01f) 0f else 1f
+                            player.volume = playerOverlayVolume
+                        },
+                        onCycleResize = {
+                            videoResizeMode = when (videoResizeMode) {
+                                AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                                else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            }
+                        },
+                        onFullscreenToggle = {
+                            if (isChannelPlayback) {
+                                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                channelQueueVisible = false
+                            }
+                            expandedVideo = false
+                        },
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = if (isChannelPlayback && channelQueueVisible) 76.dp else 12.dp)
+                    )
+                }
                 if (gestureFeedbackText != null) {
                     Surface(
                         modifier = Modifier.align(Alignment.Center),
@@ -2042,29 +2080,6 @@ fun CinemoraPlayerScreen(
                             lineHeight = 24.sp,
                             textAlign = TextAlign.Center
                         )
-                    }
-                }
-                if (isChannelPlayback && (channelQueueVisible || overlayControlsVisible)) {
-                    Surface(
-                        modifier = Modifier.align(Alignment.TopEnd).padding(14.dp),
-                        color = Color(0xE6111A26),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            TextButton(onClick = { showSubtitleDialog = true }) {
-                                Text("CC", color = Color(0xFFC49AFF))
-                            }
-                            TextButton(onClick = { showAudioDialog = true }) {
-                                Text("الصوت", color = Color(0xFFC49AFF))
-                            }
-                            TextButton(onClick = { showQualityDialog = true }) {
-                                Text("الجودة", color = Color(0xFFC49AFF))
-                            }
-                        }
                     }
                 }
                 if (isChannelPlayback && (channelQueueVisible || overlayControlsVisible)) {
@@ -2323,6 +2338,43 @@ fun CinemoraPlayerScreen(
                             statusMessage = "قد تحتاج الصفحة إلى المتصفح الرسمي أو تكون مقيدة جغرافياً."
                         }
                     )
+                    if (overlayControlsVisible && youtubeVideoId == null && providerPageUrl == null) {
+                        CinemoraOverlayControlBar(
+                            isPlaying = isPlaying,
+                            volume = playerOverlayVolume,
+                            resizeMode = videoResizeMode,
+                            isExpanded = false,
+                            onPlayPause = { if (isPlaying) player.pause() else player.play() },
+                            onQuality = { showQualityDialog = true },
+                            onAudio = { showAudioDialog = true },
+                            onSubtitles = { showSubtitleDialog = true },
+                            onVolumeChange = {
+                                playerOverlayVolume = it
+                                player.volume = it
+                            },
+                            onMuteToggle = {
+                                playerOverlayVolume = if (playerOverlayVolume > 0.01f) 0f else 1f
+                                player.volume = playerOverlayVolume
+                            },
+                            onCycleResize = {
+                                videoResizeMode = when (videoResizeMode) {
+                                    AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                                    else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                }
+                            },
+                            onFullscreenToggle = {
+                                if (isChannelPlayback) {
+                                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                                    channelQueueVisible = true
+                                }
+                                expandedVideo = true
+                            },
+                            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                .padding(horizontal = 8.dp)
+                                .padding(bottom = if (isChannelPlayback && channelQueueVisible) 74.dp else 8.dp)
+                        )
+                    }
                     if ((overlayControlsVisible || !isPlaying) &&
                         youtubeVideoId == null && providerPageUrl == null && !isBuffering
                     ) {
@@ -2933,6 +2985,82 @@ fun CinemoraPlayerScreen(
                     fontSize = 10.sp,
                     lineHeight = 15.sp
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CinemoraOverlayControlBar(
+    isPlaying: Boolean,
+    volume: Float,
+    resizeMode: Int,
+    isExpanded: Boolean,
+    onPlayPause: () -> Unit,
+    onQuality: () -> Unit,
+    onAudio: () -> Unit,
+    onSubtitles: () -> Unit,
+    onVolumeChange: (Float) -> Unit,
+    onMuteToggle: () -> Unit,
+    onCycleResize: () -> Unit,
+    onFullscreenToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        color = Color(0xE8171420),
+        shape = RoundedCornerShape(15.dp),
+        shadowElevation = 8.dp
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 7.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onPlayPause) {
+                Text(if (isPlaying) "Ⅱ" else "▶", color = Color(0xFFC49AFF),
+                    fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            }
+            TextButton(onClick = onQuality) {
+                Text("الجودة", color = Color(0xFFF0EAF8), fontSize = 11.sp)
+            }
+            TextButton(onClick = onAudio) {
+                Text("الصوت", color = Color(0xFFF0EAF8), fontSize = 11.sp)
+            }
+            TextButton(onClick = onSubtitles) {
+                Text("CC", color = Color(0xFFF0EAF8), fontSize = 11.sp)
+            }
+            TextButton(onClick = onMuteToggle) {
+                Text(if (volume <= 0.01f) "إلغاء الكتم" else "كتم",
+                    color = if (volume <= 0.01f) Color(0xFFFFB7A8) else Color(0xFFF0EAF8),
+                    fontSize = 10.sp, maxLines = 1)
+            }
+            Slider(
+                value = volume.coerceIn(0f, 1f),
+                onValueChange = onVolumeChange,
+                modifier = Modifier.width(92.dp),
+                valueRange = 0f..1f,
+                colors = SliderDefaults.colors(
+                    thumbColor = Color(0xFFC49AFF),
+                    activeTrackColor = Color(0xFFC49AFF),
+                    inactiveTrackColor = Color(0xFF62576D)
+                )
+            )
+            TextButton(onClick = onCycleResize) {
+                Text(
+                    when (resizeMode) {
+                        AspectRatioFrameLayout.RESIZE_MODE_FIT -> "ملاءمة"
+                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "تكبير"
+                        else -> "تمديد"
+                    },
+                    color = Color(0xFFF0EAF8), fontSize = 10.sp, maxLines = 1
+                )
+            }
+            TextButton(onClick = onFullscreenToggle) {
+                Text(if (isExpanded) "تصغير" else "ملء الشاشة",
+                    color = Color(0xFFC49AFF), fontSize = 10.sp, maxLines = 1)
             }
         }
     }
