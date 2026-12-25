@@ -857,7 +857,7 @@ fun CinemoraPlayerScreen(
                             .apply()
                         speechSubtitleStatus = "تم استيراد النموذج وحفظه على الجهاز. فعّل النص الأصلي أو العربية لبدء التعرف."
                     }
-                }.onFailure { error ->
+                }.onFailure { importFailure ->
                     val rollbackFailure = if (!transactionCommitted) runCatching {
                         staging.delete()
                         if (replacementStarted && imported.exists() && !imported.delete()) {
@@ -869,7 +869,7 @@ fun CinemoraPlayerScreen(
                     }.exceptionOrNull() else null
                     withContext(Dispatchers.Main) {
                         val rollbackMessage = rollbackFailure?.message?.let { " فشل التراجع الآمن: $it" }.orEmpty()
-                        speechSubtitleStatus = "تعذر استيراد النموذج: ${error.message ?: "تحقق من الملف."}$rollbackMessage"
+                        speechSubtitleStatus = "تعذر استيراد النموذج: ${importFailure.message ?: "تحقق من الملف."}$rollbackMessage"
                     }
                 }
             }
