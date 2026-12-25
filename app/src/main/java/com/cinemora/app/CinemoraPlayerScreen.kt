@@ -811,34 +811,42 @@ fun CinemoraPlayerScreen(
         if (uri != null) {
             speechSubtitleStatus = "جارٍ استيراد نموذج التعرف الصوتي من الجهاز..."
             kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                val modelDir = File(context.filesDir, "speech-models")
+                val staging = File(modelDir, "whisper-imported.bin.importing")
+                val imported = File(modelDir, "whisper-imported.bin")
+                val backup = File(modelDir, "whisper-imported.bin.previous")
+                var previousModelMoved = false
+                var replacementStarted = false
+                var transactionCommitted = false
                 runCatching {
-                    val modelDir = File(context.filesDir, "speech-models")
                     if (!modelDir.exists() && !modelDir.mkdirs()) {
                         error("تعذر إنشاء مجلد حفظ نموذج التعرف الصوتي.")
                     }
-                    val staging = File(modelDir, "whisper-imported.bin.importing")
-                    val imported = File(modelDir, "whisper-imported.bin")
                     context.contentResolver.openInputStream(uri)?.use { input ->
                         staging.outputStream().buffered().use { output -> input.copyTo(output) }
                     } ?: error("تعذر قراءة ملف النموذج المحدد.")
                     require(isValidWhisperGgmlModel(staging)) {
                         "هذا الملف ليس نموذج Whisper GGML متوافقاً. اختر ggml-base.bin أو نموذج GGML متوافقاً؛ لا يكفي أن يكون حجمه كبيراً."
                     }
-                    val backup = File(modelDir, "whisper-imported.bin.previous")
-                    if (backup.exists()) backup.delete()
-                    if (imported.exists() && !imported.renameTo(backup)) {
-                        error("تعذر استبدال النموذج السابق بأمان.")
+                    if (backup.exists() && !backup.delete()) {
+                        error("تعذر إزالة النسخة الاحتياطية القديمة بأمان.")
                     }
+                    if (imported.exists()) {
+                        if (!imported.renameTo(backup)) {
+                            error("تعذر حفظ النموذج السابق قبل الاستبدال.")
+                        }
+                        previousModelMoved = true
+                    }
+                    replacementStarted = true
                     val installed = staging.renameTo(imported)
                     if (!installed) {
                         staging.copyTo(imported, overwrite = true)
                         staging.delete()
                     }
-                    if (!isValidWhisperGgmlModel(imported)) {
-                        imported.delete()
-                        if (backup.exists()) backup.renameTo(imported)
-                        error("فشل التحقق النهائي من النموذج بعد نسخه.")
+                    require(isValidWhisperGgmlModel(imported)) {
+                        "فشل التحقق النهائي من النموذج بعد نسخه."
                     }
+                    transactionCommitted = true
                     backup.delete()
                     withContext(Dispatchers.Main) {
                         selectedSpeechModelPath = imported.absolutePath
@@ -850,11 +858,18 @@ fun CinemoraPlayerScreen(
                         speechSubtitleStatus = "تم استيراد النموذج وحفظه على الجهاز. فعّل النص الأصلي أو العربية لبدء التعرف."
                     }
                 }.onFailure { error ->
-                    runCatching {
-                        File(context.filesDir, "speech-models/whisper-imported.bin.importing").delete()
-                    }
+                    val rollbackFailure = if (!transactionCommitted) runCatching {
+                        staging.delete()
+                        if (replacementStarted && imported.exists() && !imported.delete()) {
+                            error("تعذر حذف ملف النموذج غير المكتمل.")
+                        }
+                        if (previousModelMoved && backup.exists() && !backup.renameTo(imported)) {
+                            error("تعذر استعادة النموذج السابق من النسخة الاحتياطية.")
+                        }
+                    }.exceptionOrNull() else null
                     withContext(Dispatchers.Main) {
-                        speechSubtitleStatus = "تعذر استيراد النموذج: ${error.message ?: "تحقق من الملف."}"
+                        val rollbackMessage = rollbackFailure?.message?.let { " فشل التراجع الآمن: $it" }.orEmpty()
+                        speechSubtitleStatus = "تعذر استيراد النموذج: ${error.message ?: "تحقق من الملف."}$rollbackMessage"
                     }
                 }
             }
