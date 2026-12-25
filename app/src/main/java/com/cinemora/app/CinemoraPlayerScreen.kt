@@ -788,6 +788,65 @@ fun CinemoraPlayerScreen(
         mutableStateOf("اختر النص باللغة الأصلية أو الترجمة العربية.")
     }
     var speechModelProgress by remember { mutableFloatStateOf(0f) }
+    var selectedSpeechModelPath by remember(context) {
+        mutableStateOf(playerSettings.getString("speech_model_path", null))
+    }
+    var selectedSpeechModelName by remember(context) {
+        mutableStateOf(playerSettings.getString("speech_model_name", null) ?: "النموذج الافتراضي")
+    }
+    val speechModelPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            speechSubtitleStatus = "جارٍ استيراد نموذج التعرف الصوتي من الجهاز..."
+            kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                runCatching {
+                    val modelDir = File(context.filesDir, "speech-models")
+                    if (!modelDir.exists() && !modelDir.mkdirs()) {
+                        error("تعذر إنشاء مجلد حفظ نموذج التعرف الصوتي.")
+                    }
+                    val staging = File(modelDir, "whisper-imported.bin.importing")
+                    val imported = File(modelDir, "whisper-imported.bin")
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        staging.outputStream().buffered().use { output -> input.copyTo(output) }
+                    } ?: error("تعذر قراءة ملف النموذج المحدد.")
+                    require(isValidWhisperGgmlModel(staging)) {
+                        "هذا الملف ليس نموذج Whisper GGML متوافقاً. اختر ggml-base.bin أو نموذج GGML متوافقاً؛ لا يكفي أن يكون حجمه كبيراً."
+                    }
+                    val backup = File(modelDir, "whisper-imported.bin.previous")
+                    if (backup.exists()) backup.delete()
+                    if (imported.exists() && !imported.renameTo(backup)) {
+                        error("تعذر استبدال النموذج السابق بأمان.")
+                    }
+                    val installed = staging.renameTo(imported)
+                    if (!installed) {
+                        staging.copyTo(imported, overwrite = true)
+                        staging.delete()
+                    }
+                    if (!isValidWhisperGgmlModel(imported)) {
+                        imported.delete()
+                        if (backup.exists()) backup.renameTo(imported)
+                        error("فشل التحقق النهائي من النموذج بعد نسخه.")
+                    }
+                    backup.delete()
+                    withContext(Dispatchers.Main) {
+                        selectedSpeechModelPath = imported.absolutePath
+                        selectedSpeechModelName = "نموذج مستورد • ${imported.length() / (1024L * 1024L)} MB"
+                        playerSettings.edit()
+                            .putString("speech_model_path", imported.absolutePath)
+                            .putString("speech_model_name", selectedSpeechModelName)
+                            .apply()
+                        speechSubtitleStatus = "تم استيراد النموذج وحفظه على الجهاز. فعّل النص الأصلي أو العربية لبدء التعرف."
+                    }
+                }.onFailure { error ->
+                    stagingSafeCleanup(context)
+                    withContext(Dispatchers.Main) {
+                        speechSubtitleStatus = "تعذر استيراد النموذج: ${error.message ?: "تحقق من الملف."}"
+                    }
+                }
+            }
+        }
+    }
     val speechCaptions = remember(title) { mutableStateListOf<PlaybackSpeechCaption>() }
     var displayedSpeechCaption by remember(title) { mutableStateOf("") }
     val currentSpeechSubtitleMode by rememberUpdatedState(smartSubtitleMode)
@@ -1024,7 +1083,7 @@ fun CinemoraPlayerScreen(
         }
     }
 
-    LaunchedEffect(speechSubtitlesEnabled, youtubeVideoId, providerPageUrl, title) {
+    LaunchedEffect(speechSubtitlesEnabled, youtubeVideoId, providerPageUrl, title, selectedSpeechModelPath) {
         if (!speechSubtitlesEnabled) {
             playbackSpeechCapture.enabled = false
             playbackSpeechCapture.clearPending()
@@ -1059,7 +1118,9 @@ fun CinemoraPlayerScreen(
             ensureSpeechEngineInstalled(context) { message ->
                 withContext(Dispatchers.Main) { speechSubtitleStatus = message }
             }
-            val modelFile = ensureWhisperTinyModel(context) { downloaded, total ->
+            val modelFile = selectedSpeechModelPath?.let { path ->
+                File(path).takeIf(::isValidWhisperGgmlModel)
+            } ?: ensureWhisperBaseModel(context) { downloaded, total ->
                 withContext(Dispatchers.Main) {
                     speechModelProgress = if (total > 0L) {
                         (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
@@ -2631,6 +2692,22 @@ fun CinemoraPlayerScreen(
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
                     ) { Text("إرفاق SRT / VTT") }
                     }
+                    OutlinedButton(
+                        onClick = {
+                            speechModelPicker.launch(
+                                arrayOf("application/octet-stream", "application/x-binary", "*/*")
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
+                    ) { Text("استيراد نموذج التعرف الصوتي من الجهاز") }
+                    Text(
+                        selectedSpeechModelName,
+                        color = Color(0xFFA99FBD),
+                        fontSize = 9.sp,
+                        maxLines = 1
+                    )
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
