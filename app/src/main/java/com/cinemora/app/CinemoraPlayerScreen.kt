@@ -896,6 +896,25 @@ fun CinemoraPlayerScreen(
         }
     }
 
+    DisposableEffect(activity, expandedVideo) {
+        val decorView = activity?.window?.decorView
+        val previousUiVisibility = decorView?.systemUiVisibility
+        if (expandedVideo && decorView != null) {
+            decorView.systemUiVisibility = previousUiVisibility!! or
+                android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
+                android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        }
+        onDispose {
+            if (decorView != null && previousUiVisibility != null) {
+                decorView.systemUiVisibility = previousUiVisibility
+            }
+        }
+    }
+
     LaunchedEffect(overlayControlsVisible, isPlaying, overlayControlsTouchToken) {
         if (overlayControlsVisible && isPlaying) {
             delay(3500L)
@@ -2369,12 +2388,8 @@ fun CinemoraPlayerScreen(
                                 }
                             },
                             onFullscreenToggle = {
-                                if (isChannelPlayback) {
-                                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                                    channelQueueVisible = true
-                                } else {
-                                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                                }
+                                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                                if (isChannelPlayback) channelQueueVisible = true
                                 expandedVideo = true
                             },
                             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -3090,6 +3105,7 @@ private fun CinemoraVideoSurface(player: ExoPlayer, modifier: Modifier, resizeMo
         },
         update = { view ->
             if (view.player !== player) view.player = player
+            if (view.resizeMode != resizeMode) view.resizeMode = resizeMode
         },
         modifier = modifier.background(Color.Black)
     )
