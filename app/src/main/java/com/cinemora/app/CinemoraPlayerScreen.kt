@@ -839,7 +839,9 @@ fun CinemoraPlayerScreen(
                         speechSubtitleStatus = "تم استيراد النموذج وحفظه على الجهاز. فعّل النص الأصلي أو العربية لبدء التعرف."
                     }
                 }.onFailure { error ->
-                    stagingSafeCleanup(context)
+                    runCatching {
+                        File(context.filesDir, "speech-models/whisper-imported.bin.importing").delete()
+                    }
                     withContext(Dispatchers.Main) {
                         speechSubtitleStatus = "تعذر استيراد النموذج: ${error.message ?: "تحقق من الملف."}"
                     }
