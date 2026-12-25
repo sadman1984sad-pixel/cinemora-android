@@ -66,17 +66,45 @@ jobs:
       - name: Run unit tests
         run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
 
-      - name: Assemble debug APK
-        run: gradle --no-daemon --stacktrace :app:assembleDebug
+      - name: Build base APK, on-demand speech module and App Bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            echo "Gradle build attempt ${attempt}/3"
+            if gradle --no-daemon --stacktrace :speechpack:assembleDebug :app:assembleDebug :app:bundleDebug; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "Gradle build failed after three attempts."
+              exit 1
+            fi
+            echo "Build failed; retrying after a short pause."
+            sleep $((attempt * 20))
+          done
+
+      - name: Verify the base APK remains lightweight
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          apk = Path("app/build/outputs/apk/debug/app-debug.apk")
+          if not apk.is_file() or apk.stat().st_size == 0:
+              raise SystemExit("The unified APK was not created")
+          size = apk.stat().st_size
+          mib = size / (1024 * 1024)
+          print(f"Base APK size: {size:,} bytes ({mib:.2f} MiB)")
+          if size > 20 * 1024 * 1024:
+              raise SystemExit("Base APK exceeds the 20 MiB target; keep Whisper model outside the base APK.")
+          PY
 
       - name: Name the unified test APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/CINEMORA_0.9.11_Purple_Cinema_Android.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/CINEMORA_0.9.12_Purple_Cinema_Android.apk
 
       - name: Verify APK signature and package metadata
         shell: bash
         run: |
           set -euo pipefail
-          apk="app/build/outputs/apk/debug/CINEMORA_0.9.11_Purple_Cinema_Android.apk"
+          apk="app/build/outputs/apk/debug/CINEMORA_0.9.12_Purple_Cinema_Android.apk"
           test -s "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | tee "$RUNNER_TEMP/cinemora-badging.txt"
@@ -96,6 +124,71 @@ jobs:
               raise SystemExit("ML Kit provider class is missing from the base APK DEX files")
           print("Verified: ML Kit provider class is packaged in the base APK DEX files")
           PY
+
+      - name: Download and verify external Whisper base model
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          curl -fL --retry 3 --retry-delay 2 \
+            "https://huggingface.co/ggerganov/whisper.cpp/resolve/0b364b566045a405be7225ee1e415a073e04da77/ggml-base.bin?download=true" \
+            -o release-assets/CINEMORA-Whisper-Base-Model.bin
+          echo "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe  release-assets/CINEMORA-Whisper-Base-Model.bin" | sha256sum -c -
+          python3 - <<'PY'
+          import struct
+          from pathlib import Path
+          p = Path("release-assets/CINEMORA-Whisper-Base-Model.bin")
+          values = struct.unpack("<12i", p.open("rb").read(48))
+          magic, vocab, audio_ctx, audio_state, audio_heads, audio_layers, text_ctx, text_state, text_heads, text_layers, mel_bins, ftype = values
+          if magic != 0x67676d6c or vocab not in range(50000, 60001) or audio_ctx != 1500 or text_ctx != 448 or mel_bins not in (80, 128):
+              raise SystemExit(f"Invalid Whisper GGML header: {values}")
+          print(f"Verified Whisper GGML model: {p.stat().st_size:,} bytes")
+          PY
+
+      - name: Build install set with on-demand speech module
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 2 \
+            https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar \
+            -o bundletool.jar
+          java -jar bundletool.jar build-apks \
+            --bundle=app/build/outputs/bundle/debug/app-debug.aab \
+            --output=release-assets/CINEMORA-Speech-Engine-Install.apks \
+            --local-testing --overwrite
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          apks = Path("release-assets/CINEMORA-Speech-Engine-Install.apks")
+          with zipfile.ZipFile(apks) as package:
+              names = package.namelist()
+              speech_splits = [n for n in names if "speechpack" in n.lower() and n.endswith(".apk")]
+              base_splits = [n for n in names if "base" in n.lower() and n.endswith(".apk")]
+              if not speech_splits or not base_splits:
+                  raise SystemExit("APKS set must contain both base and speechpack APK splits")
+              print("Verified base and speechpack APK splits:")
+              print("\n".join(speech_splits + base_splits))
+          print(f"Speech install set: {apks.stat().st_size:,} bytes")
+          PY
+
+      - name: Upload optional speech engine package
+        uses: actions/upload-artifact@v4
+        with:
+          name: CINEMORA-0.9.12-Speech-Engine-Install-Set
+          path: release-assets/CINEMORA-Speech-Engine-Install.apks
+          if-no-files-found: error
+
+      - name: Upload external Whisper model (separate download)
+        uses: actions/upload-artifact@v4
+        with:
+          name: CINEMORA-Whisper-Base-Model
+          path: release-assets/CINEMORA-Whisper-Base-Model.bin
+          if-no-files-found: error
+
+      - name: Upload App Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: CINEMORA-0.9.12-App-Bundle
+          path: app/build/outputs/bundle/debug/app-debug.aab
+          if-no-files-found: error
 
       - name: Preinstall Android emulator image with retries
         shell: bash
@@ -148,6 +241,6 @@ jobs:
       - name: Upload verified Android 15 APK
         uses: actions/upload-artifact@v4
         with:
-          name: CINEMORA-0.9.11-Purple-Cinema-Android15-Verified-APK
-          path: app/build/outputs/apk/debug/CINEMORA_0.9.11_Purple_Cinema_Android.apk
+          name: CINEMORA-0.9.12-Purple-Cinema-Android15-Verified-APK
+          path: app/build/outputs/apk/debug/CINEMORA_0.9.12_Purple_Cinema_Android.apk
           if-no-files-found: error
