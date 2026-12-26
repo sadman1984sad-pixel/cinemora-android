@@ -90,6 +90,7 @@ The following sources were added after checking their own public descriptions an
 | DUGA | Japan | Adult VOD marketplace with title-by-title purchase and a large catalogue | PPV; Japanese interface and age check; verify each title's duration | https://duga.jp/ |
 | GagaOOLala (main library) | Taiwan-based Asian platform serving multiple territories | Licensed LGBTQ, BL and GL feature films, series, shorts, mystery, romance and horror | Main catalogue is not entirely explicit; AfterDark is separately age-gated | https://www.gagaoolala.com/en/ |
 | Globoplay | Brazil | Brazilian and international films, series and telenovelas; selected titles carry adult ratings | Subscription; region and licensing restrictions apply | https://globoplay.globo.com/catalogo/ |
+| U-NEXT | Japan | Mainstream film and series service with a dedicated R-rated film category including erotic drama, suspense and horror | Subscription / points for selected rentals; Japanese interface and territory restrictions | https://video.unext.jp/browse/genre/MNU0013136/MNU0013197 |
 
 ## Film classification filters
 
