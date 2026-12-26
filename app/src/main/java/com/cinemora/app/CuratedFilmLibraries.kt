@@ -70,10 +70,10 @@ internal data class CuratedFilmLibrary(
 
 internal val curatedFilmLibraries = listOf(
     CuratedFilmLibrary(
-        "bfi", "BFI Player Classics", "https://www.bfiplayerclassics.com/sex",
-        "bfiplayerclassics.com", "اشتراك أو استئجار بحسب المنطقة", "مجاني/مدفوع حسب العرض",
-        "سينما سردية ناضجة وأفلام إثارة وعلاقات، مع ملخصات ومدد عرض واضحة.",
-        false, note = "كتالوج المنطقة يختلف؛ بعض العناوين مجانية وبعضها يحتاج شراء أو اشتراكاً."
+        "bfi", "BFI Player Classics", "https://www.bfiplayerclassics.com/",
+        "bfiplayerclassics.com", "بعض الأفلام مجانية؛ اشتراك أو إيجار بحسب العرض", "مجاني/مدفوع حسب العرض",
+        "مكتبة BFI منتقاة للأفلام الكلاسيكية والمستقلة وأعمال الدراما والكوميديا والسينما النوعية.",
+        false, note = "خدمة BFI Player Classics موجهة أساساً للولايات المتحدة؛ بعض العناوين مجانية والبقية تتطلب اشتراكاً أو استئجاراً، وهذا ليس موقعاً متخصصاً بالإيروتيك."
     ),
     CuratedFilmLibrary(
         "tubi", "Tubi", "https://tubitv.com/category/erotic_thrillers",
@@ -88,7 +88,7 @@ internal val curatedFilmLibraries = listOf(
         false, note = "تتضمن بعض الأعمال عرياً أو موضوعات ناضجة؛ راجع تصنيف كل فيلم."
     ),
     CuratedFilmLibrary(
-        "filmclips", "Film&Clips", "https://www.youtube.com/results?search_query=Film%26Clips+full+movie",
+        "filmclips", "Film&Clips", "https://www.youtube.com/@FilmandClips",
         "youtube.com", "مجاني مع الإعلانات", "مجاني",
         "قناة أفلام رسمية تنشر أفلاماً كاملة بلغات متعددة، إلى جانب المقاطع والإعلانات.",
         false, note = "اختر النتائج الموسومة Full Movie وتحقق من المدة؛ نتائج المقاطع القصيرة لا تدخل المكتبة."
