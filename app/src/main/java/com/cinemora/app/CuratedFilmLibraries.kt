@@ -381,6 +381,14 @@ internal val curatedFilmLibraries = listOf(
         "منصة برازيلية تضم أفلاماً ومسلسلات وأعمالاً أصلية وتيلينوفيلا، بما فيها دراما رومانسية وأعمال محددة بتصنيف 18+.",
         false, format = "أفلام ومسلسلات وتيلينوفيلا",
         note = "الخدمة مرتبطة أساساً بالسوق البرازيلي وتختلف الإتاحة حسب حقوق العرض؛ بعض العناوين فقط ذات تصنيف 18+."
+    ),
+
+    CuratedFilmLibrary(
+        "unext", "U-NEXT", "https://video.unext.jp/browse/genre/MNU0013136/MNU0013197",
+        "unext.jp", "اشتراك ونظام نقاط لاستئجار عناوين", "مدفوع",
+        "منصة يابانية عامة للأفلام والمسلسلات، مع قسم رسمي للأفلام ذات التصنيف R يضم دراما رومانسية إيروتيكية ورعباً وإثارة وأعمالاً ناضجة.",
+        false, format = "أفلام ومسلسلات طويلة",
+        note = "الخدمة وواجهة الموقع يابانيتان؛ تصنيف R يخص عناوين محددة ولا يعني أن كامل المنصة صريحة، كما تختلف الإتاحة حسب حقوق العرض."
     )
 )
 
@@ -400,22 +408,22 @@ internal fun filmCategoriesFor(provider: CuratedFilmLibrary): Set<String> {
     when (provider.id) {
         "passionflix", "dekkoo", "gagaafterdark", "gagaoolala", "lesflicks",
         "peccadillo", "outtv", "heretv", "revry", "vivamax", "filmdoo",
-        "netflix", "tubi", "mubi", "globoplay" -> categories += "رومانسي ودرامي"
+        "netflix", "tubi", "mubi", "globoplay", "unext" -> categories += "رومانسي ودرامي"
     }
     when (provider.id) {
         "passionflix", "netflix", "tubi", "bfi", "mubi", "filmdoo",
-        "dekkoo", "lesflicks", "peccadillo", "here", "heretv", "outtv", "globoplay"
+        "dekkoo", "lesflicks", "peccadillo", "here", "heretv", "outtv", "globoplay", "unext"
         -> categories += "رومانسي ناضج غير صريح"
     }
     when (provider.id) {
         "lust", "pinklabel", "dorcel", "adulttime", "sssh", "elsecinema",
         "erikalust", "pinkeiga", "xillimite", "fourchambers", "fanza",
         "aebn", "nakedsword", "hardwerk", "redemption", "gagaafterdark",
-        "vivamax", "duga"
+        "vivamax", "duga", "unext"
         -> categories += "إيروتيكي قصصي"
     }
     when (provider.id) {
-        "pinkeiga", "redemption", "cultpix" -> categories += "رعب إيروتيكي"
+        "pinkeiga", "redemption", "cultpix", "unext" -> categories += "رعب إيروتيكي"
     }
     when (provider.id) {
         "bfi", "tubi", "mubi", "netflix", "filmdoo", "cultpix", "redemption"
