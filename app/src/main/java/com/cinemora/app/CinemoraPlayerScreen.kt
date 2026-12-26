@@ -984,10 +984,14 @@ fun CinemoraPlayerScreen(
                 contentType == "text/vtt" || extension == "vtt" -> MimeTypes.TEXT_VTT
                 contentType.contains("subrip") || extension == "srt" ||
                     contentType == "text/plain" -> MimeTypes.APPLICATION_SUBRIP
+                extension in setOf("ass", "ssa") || contentType.contains("substation") ->
+                    MimeTypes.TEXT_SSA
+                extension in setOf("ttml", "dfxp") || contentType.contains("ttml") ->
+                    MimeTypes.APPLICATION_TTML
                 else -> null
             }
             if (subtitleMime == null) {
-                subtitleNotice = "صيغة الملف غير مدعومة. اختر ملفاً بامتداد SRT أو VTT."
+                subtitleNotice = "صيغة الملف غير مدعومة. الصيغ المقبولة: SRT وVTT وASS/SSA وTTML."
             } else {
                 pendingSubtitleUri = uri
                 pendingSubtitleMime = subtitleMime
@@ -1017,6 +1021,33 @@ fun CinemoraPlayerScreen(
         while (isActive) {
             playbackSpeechCapture.playbackPositionMs = player.currentPosition
             delay(100L)
+        }
+    }
+
+    LaunchedEffect(player, playbackSpeed, isChannelPlayback) {
+        if (!isChannelPlayback) {
+            runCatching { player.setPlaybackParameters(PlaybackParameters(playbackSpeed)) }
+        }
+    }
+
+    LaunchedEffect(player, sleepTimerMinutes) {
+        if (sleepTimerMinutes <= 0) {
+            sleepTimerRemainingSeconds = 0L
+            return@LaunchedEffect
+        }
+        val deadline = SystemClock.elapsedRealtime() + sleepTimerMinutes * 60_000L
+        while (isActive) {
+            val remaining = ((deadline - SystemClock.elapsedRealtime() + 999L) / 1_000L)
+                .coerceAtLeast(0L)
+            sleepTimerRemainingSeconds = remaining
+            if (remaining <= 0L) break
+            delay(1_000L)
+        }
+        if (isActive && sleepTimerMinutes > 0) {
+            player.pause()
+            sleepTimerMinutes = 0
+            sleepTimerRemainingSeconds = 0L
+            statusMessage = "انتهى مؤقت النوم؛ تم إيقاف التشغيل تلقائياً."
         }
     }
 
@@ -1797,6 +1828,155 @@ fun CinemoraPlayerScreen(
         )
     }
 
+    if (showAdvancedPlayerDialog) {
+        AlertDialog(
+            onDismissRequest = { showAdvancedPlayerDialog = false },
+            title = { Text("أدوات المشغل الاحترافية", color = Color(0xFFC49AFF)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (!isChannelPlayback) {
+                        Text("سرعة التشغيل", color = Color(0xFFE4E0D8), fontWeight = FontWeight.Bold)
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { speed ->
+                                val label = if (speed == 1f) "1×" else speed.toString() + "×"
+                                FilterChip(
+                                    selected = playbackSpeed == speed,
+                                    onClick = {
+                                        playbackSpeed = speed
+                                        playerSettings.edit().putFloat("playback_speed", speed).apply()
+                                        runCatching { player.setPlaybackParameters(PlaybackParameters(speed)) }
+                                    },
+                                    label = { Text(label, fontSize = 10.sp) }
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            "سرعة البث المباشر تُدار تلقائياً للحفاظ على مزامنة القناة.",
+                            color = Color(0xFFA99FBD),
+                            fontSize = 11.sp
+                        )
+                    }
+                    Divider(color = Color(0xFF38264F))
+                    Text("مؤقت النوم", color = Color(0xFFE4E0D8), fontWeight = FontWeight.Bold)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(15, 30, 45, 60, 90).forEach { minutes ->
+                            FilterChip(
+                                selected = sleepTimerMinutes == minutes,
+                                onClick = { sleepTimerMinutes = minutes },
+                                label = { Text(minutes.toString() + " د", fontSize = 10.sp) }
+                            )
+                        }
+                    }
+                    TextButton(
+                        onClick = { sleepTimerMinutes = 0 },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("إلغاء مؤقت النوم", color = Color(0xFFC49AFF)) }
+                    if (sleepTimerRemainingSeconds > 0L) {
+                        Text(
+                            "الوقت المتبقي: " + (sleepTimerRemainingSeconds / 60L).toString() + ":" +
+                                (sleepTimerRemainingSeconds % 60L).toString().padStart(2, '0'),
+                            color = Color(0xFF8AD0A5),
+                            fontSize = 12.sp
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showAdvancedPlayerDialog = false
+                            showPlayerStatsDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("إحصائيات البث والتشخيص") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAdvancedPlayerDialog = false }) { Text("تم") }
+            },
+            containerColor = Color(0xFF151021)
+        )
+    }
+
+    if (showPlayerStatsDialog) {
+        val selectedVideoGroup = player.currentTracks.groups.firstOrNull { group ->
+            group.type == C.TRACK_TYPE_VIDEO &&
+                (0 until group.length).any { trackIndex -> group.isTrackSelected(trackIndex) }
+        }
+        val selectedVideoFormat = selectedVideoGroup?.let { group ->
+            val selectedIndex = (0 until group.length).firstOrNull { group.isTrackSelected(it) } ?: 0
+            group.getTrackFormat(selectedIndex)
+        }
+        val selectedAudioGroup = player.currentTracks.groups.firstOrNull { group ->
+            group.type == C.TRACK_TYPE_AUDIO &&
+                (0 until group.length).any { trackIndex -> group.isTrackSelected(trackIndex) }
+        }
+        val selectedAudioFormat = selectedAudioGroup?.let { group ->
+            val selectedIndex = (0 until group.length).firstOrNull { group.isTrackSelected(it) } ?: 0
+            group.getTrackFormat(selectedIndex)
+        }
+        val bufferAheadSeconds = ((player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)) / 1_000f
+        val stateLabel = when (player.playbackState) {
+            Player.STATE_IDLE -> "انتظار"
+            Player.STATE_BUFFERING -> "تحميل"
+            Player.STATE_READY -> if (player.isPlaying) "يعمل" else "جاهز/متوقف مؤقتاً"
+            Player.STATE_ENDED -> "انتهى"
+            else -> "غير معروف"
+        }
+        AlertDialog(
+            onDismissRequest = { showPlayerStatsDialog = false },
+            title = { Text("إحصائيات المشغل", color = Color(0xFFC49AFF)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("الحالة: " + stateLabel, color = Color(0xFFE4E0D8))
+                    Text(
+                        "الصورة: " + (selectedVideoFormat?.let { format ->
+                            val dimensions = if (format.width > 0 && format.height > 0) {
+                                format.width.toString() + "×" + format.height.toString()
+                            } else "الدقة غير معلومة"
+                            val bitrate = if (format.bitrate > 0) " • " + (format.bitrate / 1_000) + " kbps" else ""
+                            dimensions + bitrate
+                        } ?: "لم يتم اختيار مسار فيديو بعد"),
+                        color = Color(0xFFE4E0D8)
+                    )
+                    Text(
+                        "الترميز: " + (selectedVideoFormat?.codecs ?: selectedVideoFormat?.sampleMimeType ?: "غير متاح"),
+                        color = Color(0xFFE4E0D8)
+                    )
+                    Text(
+                        "الصوت: " + (selectedAudioFormat?.label ?: selectedAudioFormat?.language ?: selectedAudioFormat?.sampleMimeType ?: "غير متاح"),
+                        color = Color(0xFFE4E0D8)
+                    )
+                    Text(
+                        "المخزن المؤقت أمام التشغيل: " + String.format(Locale.ROOT, "%.1f", bufferAheadSeconds) + " ثانية",
+                        color = Color(0xFFE4E0D8)
+                    )
+                    Text("سرعة التشغيل: " + player.playbackParameters.speed + "×", color = Color(0xFFE4E0D8))
+                    Text("نمط الشبكة: " + networkMode, color = Color(0xFFE4E0D8))
+                    Text("محاولات الاستعادة التلقائية: " + automaticRecoveryCount, color = Color(0xFFE4E0D8))
+                    Text(
+                        "الإطارات المفكوكة: " + decodedVideoFrameCount.get(),
+                        color = Color(0xFFA99FBD),
+                        fontSize = 11.sp
+                    )
+                    Text(
+                        "رقم المصدر الحالي: " + (currentSourceIndex + 1),
+                        color = Color(0xFFA99FBD),
+                        fontSize = 11.sp
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPlayerStatsDialog = false }) { Text("إغلاق") }
+            },
+            containerColor = Color(0xFF151021)
+        )
+    }
+
     if (showAudioDialog) {
         val audioGroups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
         AlertDialog(
@@ -2099,6 +2279,9 @@ fun CinemoraPlayerScreen(
                             }
                             TextButton(onClick = { showQualityDialog = true }) {
                                 Text("الجودة", color = Color(0xFFC49AFF))
+                            }
+                            TextButton(onClick = { showAdvancedPlayerDialog = true }) {
+                                Text("PRO", color = Color(0xFFC49AFF))
                             }
                         }
                     }
