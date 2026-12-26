@@ -223,8 +223,8 @@ internal val curatedFilmLibraries = listOf(
         "vixenplus", "Vixen Plus", "https://www.vixenplus.com/",
         "vixenplus.com", "اشتراك متعدد العلامات", "مدفوع",
         "بوابة موحدة لمكتبات علامات Vixen وBlacked وTushy وDeeper وغيرها، مع مشاهد وإصدارات يومية ومحتوى إضافي.",
-        true, format = "مكتبات ومشاهد وسلاسل",
-        note = "محتوى كثير منه حلقات ومشاهد قصيرة، وليس أفلاماً روائية طويلة."
+        true, hasFeatureFilms = false, format = "مكتبات ومشاهد وسلاسل",
+        note = "مصدره الأساسي مشاهد وسلاسل قصيرة وليس مكتبة أفلام روائية طويلة."
     ),
     CuratedFilmLibrary(
         "hardwerk", "HardWerk Studio", "https://hardwerk.studio/",
@@ -426,7 +426,7 @@ internal fun filmCategoriesFor(provider: CuratedFilmLibrary): Set<String> {
         "pinkeiga", "redemption", "cultpix", "unext" -> categories += "رعب إيروتيكي"
     }
     when (provider.id) {
-        "bfi", "tubi", "mubi", "netflix", "filmdoo", "cultpix", "redemption"
+        "bfi", "tubi", "mubi", "netflix", "filmdoo", "cultpix", "redemption", "unext"
         -> categories += "إثارة وجريمة ناضجة"
     }
     if (provider.is18Plus && provider.hasFeatureFilms) categories += "صريح +18"
