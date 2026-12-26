@@ -295,9 +295,123 @@ internal val curatedFilmLibraries = listOf(
         "منصة اشتراكات للمبدعين تتيح منشورات وصوراً وفيديوهات وبثاً مباشراً؛ طبيعة المحتوى تختلف من منشئ إلى آخر.",
         true, hasFeatureFilms = false, format = "منصة منشئين",
         note = "ليست مكتبة أفلام منظمة ولا يضمن التطبيق طبيعة أي حساب؛ يتطلب حساباً وموافقة وشروط المنصة."
-    )
+    ),
 
+    CuratedFilmLibrary(
+        "mubi", "MUBI", "https://mubi.com/",
+        "mubi.com", "اشتراك؛ يختلف حسب البلد", "مدفوع",
+        "منصة سينما دولية منتقاة تعرض أفلاماً مستقلة وكلاسيكية وحديثة، ولديها تصنيف Erotica ضمن أنواع الأفلام.",
+        false, format = "سينما دولية وأفلام روائية",
+        note = "تذكر MUBI أن الخدمة متاحة في أكثر من 195 منطقة، لكن قائمة الأفلام وحقوق العرض تختلف من بلد لآخر؛ تصنيف كل فيلم مستقل."
+    ),
+    CuratedFilmLibrary(
+        "netflix", "Netflix", "https://www.netflix.com/browse/genre/35800",
+        "netflix.com", "اشتراك؛ خطط وأسعار محلية", "مدفوع",
+        "كتالوج دولي يضم أفلاماً رومانسية ودرامية وناضجة وإثارة، مع صفحة مخصصة للأفلام الرومانسية الجريئة.",
+        false, format = "أفلام ومسلسلات طويلة",
+        note = "ليس مصدراً للمحتوى الصريح؛ تتغير العناوين والتصنيفات حسب البلد والوقت."
+    ),
+    CuratedFilmLibrary(
+        "filmdoo", "FilmDoo", "https://www.filmdoo.com/watch-now/",
+        "filmdoo.com", "اكتشاف مجاني واستئجار بعض الأفلام", "مجاني/مدفوع حسب العرض",
+        "سينما مستقلة ودولية من أكثر من 125 دولة، مع تصنيفات الدراما والرومانسية والجريمة والإثارة وLGBTQ والأفلام القصيرة.",
+        false, format = "أفلام طويلة وأفلام قصيرة",
+        note = "افصل بين Full Length Movies وShorts وTrailers؛ لا يعني وجود الفيلم في الدليل أنه مجاني."
+    ),
+    CuratedFilmLibrary(
+        "lesflicks", "Lesflicks", "https://www.lesflicks.com/pages/welcome",
+        "lesflicks.com", "اشتراك أو استئجار عنوان", "مدفوع",
+        "منصة عالمية للأفلام المستقلة التي تتمحور حول شخصيات وقصص النساء المثليات وثنائيات الميول، وتشمل أفلاماً طويلة ووثائقيات وقصيراً ومسلسلات.",
+        false, format = "أفلام طويلة وقصيرة ومسلسلات",
+        note = "تذكر المنصة أن المشاهدة متاحة عالمياً، لكن بعض حقوق الأفلام تختلف بحسب البلد."
+    ),
+    CuratedFilmLibrary(
+        "peccadillo", "Peccadillo Player", "https://player.peccadillo.film/page/watch-worldwide/",
+        "peccadillo.film", "استئجار عناوين حسب الفيلم", "مدفوع",
+        "مكتبة سينما LGBTQ مستقلة من دول متعددة، تشمل أفلاماً روائية طويلة ومجموعات أفلام قصيرة ووثائقيات.",
+        false, format = "أفلام طويلة ومجموعات قصيرة",
+        note = "صفحة المشاهدة العالمية تعرض أسعار الإيجار ومدد الأعمال؛ بعض المجموعات حلقات قصيرة وليست أفلاماً طويلة."
+    ),
+    CuratedFilmLibrary(
+        "outtv", "OUTtv", "https://outtvglobal.com/",
+        "outtvglobal.com", "اشتراك أو إضافة عبر مزود خدمة", "مدفوع",
+        "خدمة تلفزيونية ومنصة بث لأفلام ومسلسلات ووثائقيات LGBTQ وإنتاجات أصلية.",
+        false, format = "أفلام ومسلسلات ووثائقيات",
+        note = "الخدمة متاحة في بلدان محددة، ومحتواها ليس صريحاً بالكامل؛ تحقق من التوفر المحلي."
+    ),
+    CuratedFilmLibrary(
+        "heretv", "Here TV", "https://watch.here.tv/about/",
+        "here.tv", "اشتراك أو قناة عبر منصة وسيطة", "مدفوع",
+        "شبكة ومنصة تعرض أفلاماً ووثائقيات ومسلسلات أصلية تتناول قصص مجتمع LGBTQ، مع مكتبة أفلام روائية.",
+        false, format = "أفلام ومسلسلات ووثائقيات",
+        note = "تذكر الخدمة أنها تقدم محتواها عالمياً؛ طرق الاشتراك والمنصات المتاحة قد تختلف حسب البلد."
+    ),
+    CuratedFilmLibrary(
+        "revry", "Revry", "https://www.revry.tv/",
+        "revry.tv", "مجاني مع إعلانات؛ خيارات إضافية", "مجاني/مدفوع حسب العرض",
+        "شبكة ترفيه LGBTQ عالمية تشمل أفلاماً ومسلسلات ومحتوى أصلياً وقنوات بث مباشر.",
+        false, format = "أفلام ومسلسلات وقنوات",
+        note = "الخدمة تجمع البث المباشر والفيديو حسب الطلب؛ ليس كل ما يظهر في الشبكة فيلماً روائياً."
+    ),
+    CuratedFilmLibrary(
+        "vivamax", "Vivamax / VMX", "https://www.vivamax.net/",
+        "vivamax.net", "اشتراك؛ تختلف الخطة حسب البلد", "مدفوع",
+        "منصة فلبينية للأفلام والمسلسلات المحلية والعالمية، وتضم دراما ورومانسية وأعمالاً موسومة 18+ ضمن كتالوج أوسع.",
+        false, format = "أفلام ومسلسلات",
+        note = "ليست كل مكتبتها للبالغين؛ بعض العناوين مصنفة 18+ وتحتاج PIN. تذكر الخدمة التوفر في أكثر من 80 دولة."
+    ),
+    CuratedFilmLibrary(
+        "duga", "DUGA", "https://duga.jp/",
+        "duga.jp", "شراء كل عنوان على حدة (PPV)", "مدفوع",
+        "بوابة يابانية للفيديو حسب الطلب للبالغين، تضم أعمالاً من شركات إنتاج كبرى ومستقلة ومحتوى متخصصاً.",
+        true, format = "مكتبة فيديو حسب الطلب",
+        note = "موقع ياباني مع تحقق عمر؛ تختلف مدة ونوع كل عنوان، لذلك يجب التأكد من مدة العمل قبل اعتباره فيلماً طويلاً."
+    )
 )
+
+internal val curatedFilmCategoryOptions = listOf(
+    "الكل",
+    "رومانسي ودرامي",
+    "رومانسي ناضج غير صريح",
+    "إيروتيكي قصصي",
+    "رعب إيروتيكي",
+    "إثارة وجريمة ناضجة",
+    "صريح +18",
+    "أفلام قصيرة ومقاطع للبالغين"
+)
+
+internal fun filmCategoriesFor(provider: CuratedFilmLibrary): Set<String> {
+    val categories = linkedSetOf<String>()
+    when (provider.id) {
+        "passionflix", "dekkoo", "gagaafterdark", "gagaoolala", "lesflicks",
+        "peccadillo", "outtv", "heretv", "revry", "vivamax", "filmdoo",
+        "netflix", "tubi", "mubi" -> categories += "رومانسي ودرامي"
+    }
+    when (provider.id) {
+        "passionflix", "netflix", "tubi", "bfi", "mubi", "filmdoo",
+        "dekkoo", "lesflicks", "peccadillo", "here", "heretv", "outtv"
+        -> categories += "رومانسي ناضج غير صريح"
+    }
+    when (provider.id) {
+        "lust", "pinklabel", "dorcel", "adulttime", "sssh", "elsecinema",
+        "erikalust", "pinkeiga", "xillimite", "fourchambers", "fanza",
+        "aebn", "nakedsword", "hardwerk", "redemption", "gagaafterdark",
+        "vivamax", "duga"
+        -> categories += "إيروتيكي قصصي"
+    }
+    when (provider.id) {
+        "pinkeiga", "redemption", "cultpix" -> categories += "رعب إيروتيكي"
+    }
+    when (provider.id) {
+        "bfi", "tubi", "mubi", "netflix", "filmdoo", "cultpix", "redemption"
+        -> categories += "إثارة وجريمة ناضجة"
+    }
+    if (provider.is18Plus && provider.hasFeatureFilms) categories += "صريح +18"
+    if (provider.is18Plus && !provider.hasFeatureFilms) {
+        categories += "أفلام قصيرة ومقاطع للبالغين"
+    }
+    return categories
+}
 
 private val libraryInk = Color(0xFF090610)
 private val libraryPanel = Color(0xFF151021)
@@ -311,6 +425,7 @@ internal fun CuratedFilmLibrariesScreen() {
     var providerSearch by rememberSaveable { mutableStateOf("") }
     var movieSearch by rememberSaveable { mutableStateOf("") }
     var selectedFilter by rememberSaveable { mutableStateOf("غير صريح") }
+    var selectedFilmCategory by rememberSaveable { mutableStateOf("الكل") }
     var show18Plus by rememberSaveable { mutableStateOf(false) }
     var showAgeDialog by remember { mutableStateOf(false) }
     var browserUrl by rememberSaveable { mutableStateOf<String?>(null) }
@@ -329,9 +444,10 @@ internal fun CuratedFilmLibrariesScreen() {
 
     val visibleLibraries = curatedFilmLibraries.filter { provider ->
         (show18Plus || !provider.is18Plus) &&
+            (selectedFilmCategory == "الكل" || selectedFilmCategory in filmCategoriesFor(provider)) &&
             when (selectedFilter) {
                 "غير صريح" -> !provider.is18Plus
-                "صريح +18" -> provider.is18Plus
+                "مواقع +18" -> provider.is18Plus
                 "أفلام طويلة" -> provider.hasFeatureFilms
                 "مقاطع/منصات" -> !provider.hasFeatureFilms
                 "مجاني" -> provider.kind == "مجاني" || provider.kind == "مجاني/مدفوع حسب العرض"
@@ -417,15 +533,36 @@ internal fun CuratedFilmLibrariesScreen() {
             color = libraryMuted, fontSize = 10.sp, lineHeight = 15.sp
         )
 
+        Text("تصنيف الأفلام", color = libraryIvory, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            listOf("غير صريح", "صريح +18", "أفلام طويلة", "مقاطع/منصات", "مجاني", "مدفوع", "الكل").forEach { filter ->
+            curatedFilmCategoryOptions.forEach { category ->
+                FilterChip(
+                    selected = selectedFilmCategory == category,
+                    onClick = {
+                        if ((category == "صريح +18" || category == "أفلام قصيرة ومقاطع للبالغين") && !show18Plus) {
+                            showAgeDialog = true
+                        } else {
+                            selectedFilmCategory = category
+                        }
+                    },
+                    label = { Text(category, maxLines = 1) }
+                )
+            }
+        }
+
+        Text("تصفية المواقع", color = libraryIvory, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            listOf("غير صريح", "مواقع +18", "أفلام طويلة", "مقاطع/منصات", "مجاني", "مدفوع", "الكل").forEach { filter ->
                 FilterChip(
                     selected = selectedFilter == filter,
                     onClick = {
-                        if (filter == "صريح +18" && !show18Plus) {
+                        if (filter == "مواقع +18" && !show18Plus) {
                             showAgeDialog = true
                         } else {
                             selectedFilter = filter
@@ -484,6 +621,13 @@ internal fun CuratedFilmLibrariesScreen() {
                             )
                         }
                         Text(provider.description, color = libraryMuted, fontSize = 12.sp, lineHeight = 18.sp)
+                        val categoryLabels = filmCategoriesFor(provider).filter { it != "الكل" }
+                        if (categoryLabels.isNotEmpty()) {
+                            Text(
+                                "أنواع قد تجدها في المكتبة: " + categoryLabels.joinToString(" • "),
+                                color = libraryGold, fontSize = 10.sp, lineHeight = 15.sp
+                            )
+                        }
                         if (!provider.hasFeatureFilms) {
                             Text(
                                 "نوع المحتوى ليس فيلماً طويلاً؛ اعرضه ضمن فئته فقط",
@@ -539,7 +683,7 @@ internal fun CuratedFilmLibrariesScreen() {
             confirmButton = {
                 TextButton(onClick = {
                     show18Plus = true
-                    selectedFilter = "صريح +18"
+                    selectedFilter = "مواقع +18"
                     showAgeDialog = false
                 }) { Text("أؤكد أنني بالغ") }
             },
