@@ -5042,7 +5042,7 @@ private fun CinemoraHomeScreen(
                 }
                 NavigationBarItem(
                     selected = moreMenuExpanded || selectedShelf in
-                        listOf("القنوات", "اشتراكات IPTV", "إدارة M3U", "قوائم M3U", "محتوى M3U", "القائمة الجديدة", "القسم الخاص", "مكتبتي", "مصادر المشاهدة", "مفضلة M3U"),
+                        listOf("القنوات", "اشتراكات IPTV", "إدارة M3U", "قوائم M3U", "محتوى M3U", "القائمة الجديدة", "القسم الخاص", "مكتبتي", "مصادر المشاهدة", "مكتبات الأفلام", "مفضلة M3U"),
                     onClick = { moreMenuExpanded = true },
                     icon = {
                         Box {
@@ -5058,7 +5058,8 @@ private fun CinemoraHomeScreen(
                                     "قوائم M3U" to "قوائم M3U",
                                     "مفضلة M3U" to "مفضلة M3U",
                                     "وصل حديثاً" to "القائمة الجديدة",
-                                                "مصادر المشاهدة" to "مصادر المشاهدة"
+                                                "مصادر المشاهدة" to "مصادر المشاهدة",
+                                    "مكتبات الأفلام" to "مكتبات الأفلام"
                                 ).forEach { (label, destination) ->
                                     DropdownMenuItem(
                                         text = { Text(label) },
@@ -5603,6 +5604,11 @@ private fun CatalogSection(args: CatalogSectionArgs) {
     var privatePinError by rememberSaveable { mutableStateOf<String?>(null) }
     val pageSize = 20
 
+    if (selectedShelf == "مكتبات الأفلام") {
+        CuratedFilmLibrariesScreen()
+        return
+    }
+
     if (selectedShelf == "مصادر المشاهدة") {
         FreeFilmProvidersScreen(onPlay = onPlay)
         return
@@ -5826,6 +5832,7 @@ private fun CatalogSection(args: CatalogSectionArgs) {
                     when (selectedShelf) {
                         "التتبّع الذكي" -> "التتبّع الذكي وصيّاد الأفلام"
                         "مصادر المشاهدة" -> "مصادر المشاهدة الرسمية"
+                        "مكتبات الأفلام" -> "مكتبات الأفلام العالمية"
                         "القنوات" -> "تلفزيون سينيمورا"
                         "القائمة الجديدة" -> "وصل حديثاً"
                         "إدارة M3U", "قوائم M3U" -> "إدارة قوائم M3U"
