@@ -1,6 +1,7 @@
 package com.cinemora.app
 
 import java.net.URI
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -16,10 +17,12 @@ class CuratedFilmLibrariesTest {
         curatedFilmLibraries.forEach { provider ->
             val uri = URI(provider.url)
             assertEquals("https", uri.scheme)
-            assertNotNull(uri.host)
+            val host = uri.host?.lowercase(Locale.ROOT)
+            val approvedHost = provider.rootHost.trim().trimEnd('.').lowercase(Locale.ROOT)
+            assertNotNull("URL must contain a valid host for " + provider.id + ": " + provider.url, host)
             assertTrue(
-                "URL host must match its approved provider host for " + provider.id,
-                uri.host == provider.rootHost || uri.host.endsWith("." + provider.rootHost)
+                "URL host '" + host + "' must match approved host '" + approvedHost + "' for " + provider.id + ": " + provider.url,
+                host == approvedHost || host!!.endsWith("." + approvedHost)
             )
         }
     }
