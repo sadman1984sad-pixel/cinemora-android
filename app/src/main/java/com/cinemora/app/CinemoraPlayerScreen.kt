@@ -679,17 +679,17 @@ fun CinemoraPlayerScreen(
             isChannelPlayback && networkMode == "weak" ->
                 intArrayOf(45_000, 120_000, 8_000, 18_000, 64 * 1024 * 1024)
             isChannelPlayback && networkMode == "balanced" ->
-                intArrayOf(30_000, 90_000, 5_000, 12_000, 48 * 1024 * 1024)
+                intArrayOf(30_000, 90_000, 5_000, 8_000, 48 * 1024 * 1024)
             isChannelPlayback && networkMode == "data" ->
-                intArrayOf(25_000, 90_000, 5_000, 12_000, 40 * 1024 * 1024)
+                intArrayOf(25_000, 90_000, 4_000, 7_000, 40 * 1024 * 1024)
             isChannelPlayback ->
-                intArrayOf(20_000, 75_000, 3_000, 10_000, 48 * 1024 * 1024)
+                intArrayOf(20_000, 75_000, 3_000, 5_000, 48 * 1024 * 1024)
             networkMode == "weak" ->
-                intArrayOf(45_000, 120_000, 8_000, 18_000, 64 * 1024 * 1024)
+                intArrayOf(45_000, 120_000, 8_000, 15_000, 64 * 1024 * 1024)
             networkMode == "balanced" ->
-                intArrayOf(30_000, 90_000, 5_000, 12_000, 56 * 1024 * 1024)
+                intArrayOf(30_000, 90_000, 5_000, 8_000, 56 * 1024 * 1024)
             networkMode == "data" ->
-                intArrayOf(25_000, 90_000, 5_000, 12_000, 40 * 1024 * 1024)
+                intArrayOf(25_000, 90_000, 4_000, 7_000, 40 * 1024 * 1024)
             else ->
                 intArrayOf(30_000, 90_000, 4_000, 8_000, 64 * 1024 * 1024)
         }
@@ -785,6 +785,14 @@ fun CinemoraPlayerScreen(
     var playbackPositionMs by remember { mutableLongStateOf(0L) }
     var showQualityDialog by remember { mutableStateOf(false) }
     var showAudioDialog by remember { mutableStateOf(false) }
+    var showAdvancedPlayerDialog by remember { mutableStateOf(false) }
+    var showPlayerStatsDialog by remember { mutableStateOf(false) }
+    var playbackSpeed by remember(playerSettings) {
+        mutableFloatStateOf(playerSettings.getFloat("playback_speed", 1f).coerceIn(0.5f, 2f))
+    }
+    var sleepTimerMinutes by remember { mutableIntStateOf(0) }
+    var sleepTimerRemainingSeconds by remember { mutableLongStateOf(0L) }
+    var automaticRecoveryCount by remember { mutableIntStateOf(0) }
     var preferredSubtitleLanguage by remember(context) {
         mutableStateOf(
             context.getSharedPreferences("cinemora_player_settings", android.content.Context.MODE_PRIVATE)
@@ -1076,7 +1084,7 @@ fun CinemoraPlayerScreen(
             val waitBeforeRecovery = when {
                 failed || endedLive -> 1_000L
                 livePlayback -> 2_000L
-                else -> 25_000L
+                else -> 5_000L
             }
             if (now - lastProgressAt < waitBeforeRecovery || now < nextRecoveryAt) continue
 
@@ -1090,23 +1098,23 @@ fun CinemoraPlayerScreen(
             runtimeRecoveryMessage = "انقطع تدفق الإطارات؛ إعادة بناء الاتصال تلقائياً، المحاولة $recoveryAttempts…"
             statusMessage = runtimeRecoveryMessage.orEmpty()
 
-            if (livePlayback) {
-                // Incrementing retryToken rebuilds the MediaSource and HTTP data source,
-                // reapplying M3U headers instead of reusing a stale network session.
-                val sourceCount = urls.filter { it.startsWith("https://") || it.startsWith("http://") }
-                    .distinct().size
-                if (sourceCount > 1) {
-                    preferredSourceIndex = (currentSourceIndex + 1).mod(sourceCount)
-                } else {
-                    preferredSourceIndex = currentSourceIndex.coerceAtLeast(0)
-                }
-                retryToken++
+            // Rotate to another provider URL when available, for both live and VOD.
+            // Recreate the MediaSource so fresh HTTP sessions and playlist headers are applied.
+            val sourceCount = urls.filter {
+                it.startsWith("https://") || it.startsWith("http://")
+            }.distinct().size
+            preferredSourceIndex = if (sourceCount > 1) {
+                (currentSourceIndex + 1).mod(sourceCount)
             } else {
+                currentSourceIndex.coerceAtLeast(0)
+            }
+            if (!livePlayback) {
                 // A failed ExoPlayer item may remain in IDLE/ERROR after seekTo().
                 // Rebuild the MediaSource and prepare it again, then resume at this position.
                 pendingResumePositionMs = resumeAt
-                retryToken++
             }
+            automaticRecoveryCount++
+            retryToken++
             lastPositionMs = resumeAt
             lastFrameCount = decodedVideoFrameCount.get()
             lastProgressAt = now
@@ -1384,9 +1392,11 @@ fun CinemoraPlayerScreen(
             }
             override fun onPlayerError(error: PlaybackException) {
                 isPlaying = false
-                errorMessage = "تعذّر تشغيل هذا الرابط. " + describePlaybackFailure(error)
-                statusMessage = "توقف التشغيل بسبب خطأ في المصدر أو صيغة الفيديو."
-                isBuffering = false
+                errorMessage = "انقطع التشغيل؛ CINEMORA تحاول إعادة الاتصال تلقائياً. " +
+                    describePlaybackFailure(error)
+                statusMessage = "حدث انقطاع؛ جارٍ تجهيز اتصال بديل تلقائياً…"
+                runtimeRecoveryMessage = statusMessage
+                isBuffering = true
             }
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 tracksVersion++
@@ -1451,6 +1461,24 @@ fun CinemoraPlayerScreen(
                 val inferredMimeType = inferPlaybackMimeType(uri)
                 val mediaItem = MediaItem.Builder().setUri(uri).apply {
                     inferredMimeType?.let(::setMimeType)
+                    if (isChannelPlayback) {
+                        // Stay a little behind the live edge so short Wi-Fi drops can be absorbed.
+                        val targetOffsetMs = when (networkMode) {
+                            "weak" -> 12_000L
+                            "balanced" -> 8_000L
+                            "data" -> 9_000L
+                            else -> 6_000L
+                        }
+                        setLiveConfiguration(
+                            MediaItem.LiveConfiguration.Builder()
+                                .setTargetOffsetMs(targetOffsetMs)
+                                .setMinOffsetMs(4_000L)
+                                .setMaxOffsetMs(25_000L)
+                                .setMinPlaybackSpeed(0.97f)
+                                .setMaxPlaybackSpeed(1.03f)
+                                .build()
+                        )
+                    }
                 }.build()
                 val framesBeforePlayback = decodedVideoFrameCount.get()
                 isPlaying = false
