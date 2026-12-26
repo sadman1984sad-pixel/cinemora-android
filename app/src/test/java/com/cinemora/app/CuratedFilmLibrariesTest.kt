@@ -46,7 +46,7 @@ class CuratedFilmLibrariesTest {
     fun shortFormAndCreatorPlatformsAreNotMarkedAsFeatureFilmLibraries() {
         val shortFormIds = setOf(
             "xconfessions", "lustery", "makelovenotporn", "beautifulagony",
-            "sexschool", "crashpad", "queerporn", "onlyfans", "dorceltv", "txxx"
+            "sexschool", "crashpad", "queerporn", "onlyfans", "dorceltv", "txxx", "vixenplus"
         )
         shortFormIds.forEach { id ->
             val provider = curatedFilmLibraries.firstOrNull { it.id == id }
@@ -90,8 +90,11 @@ class CuratedFilmLibrariesTest {
     fun adultCategoriesRemainMarkedAsAdultAndSeparateShortForm() {
         val featureAdult = curatedFilmLibraries.first { it.id == "dorcel" }
         val shortAdult = curatedFilmLibraries.first { it.id == "xconfessions" }
+        val scenePlatform = curatedFilmLibraries.first { it.id == "vixenplus" }
         assertTrue("صريح +18" in filmCategoriesFor(featureAdult))
         assertTrue("أفلام قصيرة ومقاطع للبالغين" in filmCategoriesFor(shortAdult))
+        assertFalse("Scene-focused Vixen Plus must not be a feature-film library", scenePlatform.hasFeatureFilms)
+        assertTrue("أفلام قصيرة ومقاطع للبالغين" in filmCategoriesFor(scenePlatform))
         assertFalse("صريح +18" in filmCategoriesFor(curatedFilmLibraries.first { it.id == "passionflix" }))
     }
 
