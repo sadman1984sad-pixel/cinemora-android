@@ -35,7 +35,7 @@ class CuratedFilmLibrariesTest {
             "xillimite", "fourchambers", "fanza", "aebn", "nakedsword",
             "gagaafterdark", "vixenplus", "hardwerk", "kink", "lustery",
             "mubi", "netflix", "filmdoo", "lesflicks", "peccadillo", "outtv",
-            "heretv", "revry", "vivamax", "duga", "gagaoolala", "globoplay",
+            "heretv", "revry", "vivamax", "duga", "gagaoolala", "globoplay", "unext",
             "makelovenotporn", "beautifulagony", "sexschool", "crashpad",
             "queerporn", "dorceltv", "onlyfans"
         )
@@ -82,6 +82,8 @@ class CuratedFilmLibrariesTest {
             "رومانسي ودرامي" in filmCategoriesFor(curatedFilmLibraries.first { it.id == "globoplay" }))
         assertFalse("Main GagaOOLala catalogue should not be hidden as fully explicit",
             curatedFilmLibraries.first { it.id == "gagaoolala" }.is18Plus)
+        assertFalse("U-NEXT is a general service with selected R-rated titles, not an adult-only provider",
+            curatedFilmLibraries.first { it.id == "unext" }.is18Plus)
     }
 
     @Test
