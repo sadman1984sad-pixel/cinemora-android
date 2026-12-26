@@ -235,7 +235,7 @@ internal fun CuratedFilmLibrariesScreen() {
                 },
                 modifier = Modifier.weight(1f),
                 colors = ButtonDefaults.buttonColors(containerColor = libraryGold, contentColor = libraryInk)
-            ) { Text("بيانات TMDB") }
+            ) { Text("بحث TMDB") }
             OutlinedButton(
                 onClick = {
                     val term = movieSearch.trim()
@@ -437,6 +437,11 @@ private fun CuratedLibraryBrowser(
                             request: WebResourceRequest
                         ): Boolean {
                             val target = request.url
+                            // Allow secure embedded player frames/CDNs used by the provider's own page.
+                            // Top-level navigation remains pinned to the provider and approved metadata sites.
+                            if (!request.isForMainFrame) {
+                                return target.scheme.equals("https", true)
+                            }
                             if (target.scheme.equals("https", true)) {
                                 val host = target.host.orEmpty().lowercase(Locale.ROOT)
                                 val root = rootHost.lowercase(Locale.ROOT)
@@ -473,6 +478,13 @@ private fun CuratedLibraryBrowser(
                     view.tag = url
                     view.loadUrl(url)
                 }
+            },
+            onRelease = { released ->
+                released.stopLoading()
+                released.webChromeClient = null
+                released.webViewClient = WebViewClient()
+                released.destroy()
+                if (webView === released) webView = null
             }
         )
     }
