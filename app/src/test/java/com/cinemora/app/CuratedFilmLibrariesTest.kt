@@ -34,6 +34,8 @@ class CuratedFilmLibrariesTest {
             "passionflix", "dekkoo", "elsecinema", "erikalust", "xconfessions",
             "xillimite", "fourchambers", "fanza", "aebn", "nakedsword",
             "gagaafterdark", "vixenplus", "hardwerk", "kink", "lustery",
+            "mubi", "netflix", "filmdoo", "lesflicks", "peccadillo", "outtv",
+            "heretv", "revry", "vivamax", "duga",
             "makelovenotporn", "beautifulagony", "sexschool", "crashpad",
             "queerporn", "dorceltv", "onlyfans"
         )
@@ -51,6 +53,40 @@ class CuratedFilmLibrariesTest {
             assertNotNull("Missing short-form provider $id", provider)
             assertFalse("$id must not be indexed as a feature-film source", provider!!.hasFeatureFilms)
         }
+    }
+
+    @Test
+    fun allRequestedFilmClassificationFiltersAreAvailable() {
+        assertEquals(
+            listOf(
+                "الكل",
+                "رومانسي ودرامي",
+                "رومانسي ناضج غير صريح",
+                "إيروتيكي قصصي",
+                "رعب إيروتيكي",
+                "إثارة وجريمة ناضجة",
+                "صريح +18",
+                "أفلام قصيرة ومقاطع للبالغين"
+            ),
+            curatedFilmCategoryOptions
+        )
+        assertTrue("Romantic category should include Passionflix",
+            "رومانسي ودرامي" in filmCategoriesFor(curatedFilmLibraries.first { it.id == "passionflix" }))
+        assertTrue("Erotic narrative category should include Lust Cinema",
+            "إيروتيكي قصصي" in filmCategoriesFor(curatedFilmLibraries.first { it.id == "lust" }))
+        assertTrue("Erotic horror category should include Pink Eiga",
+            "رعب إيروتيكي" in filmCategoriesFor(curatedFilmLibraries.first { it.id == "pinkeiga" }))
+        assertTrue("Mature crime/thriller category should include Tubi",
+            "إثارة وجريمة ناضجة" in filmCategoriesFor(curatedFilmLibraries.first { it.id == "tubi" }))
+    }
+
+    @Test
+    fun adultCategoriesRemainMarkedAsAdultAndSeparateShortForm() {
+        val featureAdult = curatedFilmLibraries.first { it.id == "dorcel" }
+        val shortAdult = curatedFilmLibraries.first { it.id == "xconfessions" }
+        assertTrue("صريح +18" in filmCategoriesFor(featureAdult))
+        assertTrue("أفلام قصيرة ومقاطع للبالغين" in filmCategoriesFor(shortAdult))
+        assertFalse("صريح +18" in filmCategoriesFor(curatedFilmLibraries.first { it.id == "passionflix" }))
     }
 
     @Test
