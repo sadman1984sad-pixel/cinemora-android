@@ -6,10 +6,10 @@ The **مكتبات الأفلام** tab is a directory of official provider dest
 
 | Provider | What it contains | Access / notes | Official destination |
 |---|---|---|---|
-| BFI Player Classics | Curated classic and narrative cinema, including mature relationship dramas and thrillers | Region-dependent subscription/rental availability | https://www.bfiplayerclassics.com/sex |
+| BFI Player Classics | BFI-curated classic and independent films, drama, comedy and cult collections | US-focused service; selected free titles, subscription and rentals | https://www.bfiplayerclassics.com/ |
 | Tubi | Ad-supported films, including an erotic-thriller category and mature drama | Free with ads; territory-dependent | https://tubitv.com/category/erotic_thrillers |
 | Cultpix | Classic cult, exploitation and genre features | Subscription; check each title's rating and content | https://www.cultpix.com/ |
-| Film&Clips | Official full-length films in multiple languages alongside trailers and shorts | Free with ads on YouTube; choose verified full-movie uploads | https://www.youtube.com/results?search_query=Film%26Clips+full+movie |
+| Film&Clips | Verified official Minerva Pictures YouTube film network with full movies, shorts, trailers and language-specific channels | Free and legal YouTube channel; use full-movie playlists and check each title's runtime | https://www.youtube.com/@FilmandClips |
 | Passionflix | Romance films and series adapted from novels, with mature relationships and original productions | Subscription; not an explicit-content service | https://www.passionflix.com/ |
 | Dekkoo | LGBTQ+ feature films and series across drama, romance and other genres | Subscription; the catalogue is not exclusively mature or explicit | https://dekkoo.com/ |
 
