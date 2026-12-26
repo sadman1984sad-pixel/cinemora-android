@@ -173,9 +173,9 @@ internal fun CuratedFilmLibrariesScreen() {
                 "الكل" -> true
                 else -> !provider.is18Plus
             } &&
-            (searchText.isBlank() ||
-                provider.name.contains(searchText.trim(), true) ||
-                provider.description.contains(searchText.trim(), true))
+            (providerSearch.isBlank() ||
+                provider.name.contains(providerSearch.trim(), true) ||
+                provider.description.contains(providerSearch.trim(), true))
     }
 
     fun openPage(url: String, title: String, rootHost: String) {
@@ -451,6 +451,7 @@ private fun CuratedLibraryBrowser(
                             pageMessage = "تم إيقاف الاتصال لأن شهادة الموقع غير موثوقة."
                         }
                     }
+                    tag = url
                     loadUrl(url)
                 }
             },
