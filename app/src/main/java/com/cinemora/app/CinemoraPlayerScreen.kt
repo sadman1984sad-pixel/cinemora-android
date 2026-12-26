@@ -679,17 +679,17 @@ fun CinemoraPlayerScreen(
             isChannelPlayback && networkMode == "weak" ->
                 intArrayOf(45_000, 120_000, 8_000, 18_000, 64 * 1024 * 1024)
             isChannelPlayback && networkMode == "balanced" ->
-                intArrayOf(30_000, 90_000, 5_000, 8_000, 48 * 1024 * 1024)
+                intArrayOf(30_000, 90_000, 5_000, 14_000, 48 * 1024 * 1024)
             isChannelPlayback && networkMode == "data" ->
-                intArrayOf(25_000, 90_000, 4_000, 7_000, 40 * 1024 * 1024)
+                intArrayOf(25_000, 90_000, 4_000, 12_000, 40 * 1024 * 1024)
             isChannelPlayback ->
-                intArrayOf(20_000, 75_000, 3_000, 5_000, 48 * 1024 * 1024)
+                intArrayOf(20_000, 75_000, 3_000, 12_000, 48 * 1024 * 1024)
             networkMode == "weak" ->
-                intArrayOf(45_000, 120_000, 8_000, 15_000, 64 * 1024 * 1024)
+                intArrayOf(45_000, 120_000, 8_000, 18_000, 64 * 1024 * 1024)
             networkMode == "balanced" ->
-                intArrayOf(30_000, 90_000, 5_000, 8_000, 56 * 1024 * 1024)
+                intArrayOf(30_000, 90_000, 5_000, 14_000, 56 * 1024 * 1024)
             networkMode == "data" ->
-                intArrayOf(25_000, 90_000, 4_000, 7_000, 40 * 1024 * 1024)
+                intArrayOf(25_000, 90_000, 4_000, 12_000, 40 * 1024 * 1024)
             else ->
                 intArrayOf(30_000, 90_000, 4_000, 8_000, 64 * 1024 * 1024)
         }
