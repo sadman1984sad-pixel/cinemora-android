@@ -792,6 +792,7 @@ fun CinemoraPlayerScreen(
     }
     var sleepTimerMinutes by remember { mutableIntStateOf(0) }
     var sleepTimerRemainingSeconds by remember { mutableLongStateOf(0L) }
+    var statsRefreshTick by remember { mutableIntStateOf(0) }
     var automaticRecoveryCount by remember { mutableIntStateOf(0) }
     var preferredSubtitleLanguage by remember(context) {
         mutableStateOf(
@@ -939,7 +940,7 @@ fun CinemoraPlayerScreen(
         onDispose {
             longPressTask?.let(gestureHandler::removeCallbacks)
             if (fastForwardActive) {
-                runCatching { player.setPlaybackParameters(PlaybackParameters(1f)) }
+                runCatching { player.setPlaybackParameters(PlaybackParameters(playbackSpeed)) }
             }
         }
     }
@@ -1048,6 +1049,13 @@ fun CinemoraPlayerScreen(
             sleepTimerMinutes = 0
             sleepTimerRemainingSeconds = 0L
             statusMessage = "انتهى مؤقت النوم؛ تم إيقاف التشغيل تلقائياً."
+        }
+    }
+
+    LaunchedEffect(showPlayerStatsDialog) {
+        while (isActive && showPlayerStatsDialog) {
+            statsRefreshTick++
+            delay(500L)
         }
     }
 
@@ -1932,6 +1940,9 @@ fun CinemoraPlayerScreen(
             title = { Text("إحصائيات المشغل", color = Color(0xFFC49AFF)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    key(statsRefreshTick) {
+                        Text("التشخيص المباشر • يتحدث تلقائياً", color = Color(0xFF8AD0A5), fontSize = 10.sp)
+                    }
                     Text("الحالة: " + stateLabel, color = Color(0xFFE4E0D8))
                     Text(
                         "الصورة: " + (selectedVideoFormat?.let { format ->
