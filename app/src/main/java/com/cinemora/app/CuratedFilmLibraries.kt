@@ -141,8 +141,7 @@ internal val curatedFilmLibraries = listOf(
         "رابط سبق استخدامه للوصول إلى عنوان فيلم، لكن لم نتحقق من وجود مكتبة منظمة للأفلام الطويلة.",
         true, hasFeatureFilms = false,
         note = "الموقع يحتوي أيضاً على مقاطع قصيرة كثيرة؛ لا تُفهرس نتائجه تلقائياً ولا تُقبل كأفلام إلا بعد التحقق من القصة والمدة والحقوق."
-    )
-
+    ),
     CuratedFilmLibrary(
         "passionflix", "Passionflix", "https://www.passionflix.com/",
         "passionflix.com", "اشتراك", "مدفوع",
@@ -282,6 +281,13 @@ internal val curatedFilmLibraries = listOf(
         "بوابة متخصصة بمحتوى Queer للبالغين؛ تفاصيل الكتالوج قد لا تظهر دون دخول الموقع.",
         true, hasFeatureFilms = false, format = "مكتبة متخصصة قيد التحقق",
         note = "لم تُعتمد كفهرس أفلام طويلة؛ افحص صفحات الموقع وتوفره قبل الاشتراك."
+    ),
+    CuratedFilmLibrary(
+        "dorceltv", "Dorcel TV / Dorcel XXX", "https://www.dorcel.com/group/en/tv-channels/",
+        "dorcel.com", "قنوات تلفزيونية عبر مزودي الخدمة", "حسب المشغل والبلد",
+        "صفحة القنوات الرسمية لمجموعة Dorcel، ومنها Dorcel TV وDorcel XXX؛ هذا مصدر قنوات وليس مكتبة أفلام عند الطلب.",
+        true, hasFeatureFilms = false, format = "قنوات تلفزيونية",
+        note = "التوافر يتوقف على البلد ومزود التلفزيون؛ لا يوفر هذا الرابط بثاً حراً أو رابط IPTV مباشراً."
     ),
     CuratedFilmLibrary(
         "onlyfans", "OnlyFans", "https://onlyfans.com/",
@@ -480,7 +486,7 @@ internal fun CuratedFilmLibrariesScreen() {
                         Text(provider.description, color = libraryMuted, fontSize = 12.sp, lineHeight = 18.sp)
                         if (!provider.hasFeatureFilms) {
                             Text(
-                                "مصدر تجريبي • لا يُفهرس ضمن الأفلام الطويلة قبل التحقق",
+                                "نوع المحتوى ليس فيلماً طويلاً؛ اعرضه ضمن فئته فقط",
                                 color = Color(0xFFFFC078), fontSize = 10.sp, fontWeight = FontWeight.Bold
                             )
                         }
