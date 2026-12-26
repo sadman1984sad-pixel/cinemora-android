@@ -70,3 +70,39 @@ These sources are deliberately kept separate from the feature-film catalogue.
 
 Official descriptions were checked where available. A few destinations intentionally carry a “verify before indexing” note because their catalogues are behind a login, have limited public detail, or combine films with short-form content. A lead called “Anoushka Movies” was not added because a reliable official destination could not be confirmed; no domain was invented for it.
 
+
+
+## Expanded international sources and geographic coverage
+
+The following sources were added after checking their own public descriptions and catalog pages. “Global” means the provider advertises international availability or serves multiple territories; it does **not** mean every title is licensed in every country.
+
+| Provider | Regional focus / scope | Catalogue and format | Access / limitation | Official destination |
+|---|---|---|---|---|
+| MUBI | International; availability stated in 195+ territories | Curated world cinema, independent features and an Erotica category | Subscription; catalogues vary by territory | https://mubi.com/ |
+| Netflix | International service with country-specific catalogues | Mainstream films and series, including a Steamy Romantic Films collection | Subscription; regional licensing changes the selection | https://www.netflix.com/browse/genre/35800 |
+| FilmDoo | International cinema from 125+ countries | Independent feature films, shorts, trailers, romance, drama, crime, thriller, LGBTQ and regional cinema | Discovery is free; selected films are rented; distinguish full-length from shorts | https://www.filmdoo.com/watch-now/ |
+| Lesflicks | UK-based platform with worldwide streaming claims | Independent sapphic feature films, documentaries, shorts and series | Subscription or rental; individual rights vary by country | https://www.lesflicks.com/pages/welcome |
+| Peccadillo Player | Worldwide rental catalogue | Independent LGBTQ cinema, feature films, short-film collections and documentaries | Pay per title; each item lists runtime and rental price | https://player.peccadillo.film/page/watch-worldwide/ |
+| OUTtv | Selected regions in the Americas, Europe and Asia-Pacific | LGBTQ films, series, documentaries and originals; also a channel service | Subscription and channel add-ons; territory limits apply | https://outtvglobal.com/ |
+| Here TV | International gay and LGBTQ cinema service | Feature films, documentaries and original series | Subscription / partner channels; supported devices and regions vary | https://watch.here.tv/about/ |
+| Revry | Global LGBTQ entertainment network | Free/ad-supported movies, series, originals and live programming | Free with ads, with additional access options; not every item is a feature film | https://www.revry.tv/ |
+| Vivamax / VMX | Filipino-origin catalogue; official help page lists supported markets across multiple continents | Filipino films and series across genres; selected titles carry 18+ labels and PIN controls | Subscription; individual 18+ titles are not representative of the whole service | https://www.vivamax.net/ |
+| DUGA | Japan | Adult VOD marketplace with title-by-title purchase and a large catalogue | PPV; Japanese interface and age check; verify each title's duration | https://duga.jp/ |
+
+## Film classification filters
+
+The application now exposes these seven content-oriented filters:
+
+1. **رومانسي ودرامي** — romance and relationship-led drama.
+2. **رومانسي ناضج غير صريح** — mature romantic stories without treating the whole provider as explicit.
+3. **إيروتيكي قصصي** — narrative erotic cinema, separate from ordinary romance.
+4. **رعب إيروتيكي** — horror titles where erotic themes are part of the genre mix.
+5. **إثارة وجريمة ناضجة** — mature crime and thriller catalogues.
+6. **صريح +18** — feature-film destinations classified as adult-only.
+7. **أفلام قصيرة ومقاطع للبالغين** — adult short-form, creator, and episodic destinations, not full-length feature-film libraries.
+
+Provider tags describe genres or formats that may be found within a provider's catalogue. They do **not** classify every film on that service. Per-film classification must be based on that title's own official synopsis, runtime, content rating and metadata. The 18+ self-attestation remains a visibility gate only and is not a legal age-verification mechanism.
+
+## Research and completeness limits
+
+It is not possible to truthfully claim that a directory contains every film website in the world: new services launch, local catalogues are region-locked, domains change, and many catalogues require login before their content can be inspected. CINEMORA therefore adds reviewed official destinations in multiple regions rather than inventing unverified domains. New providers should be added only after checking the official site, content type, access model, age policy, and whether the destination actually offers feature films.
