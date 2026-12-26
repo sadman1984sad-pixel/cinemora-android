@@ -366,6 +366,21 @@ internal val curatedFilmLibraries = listOf(
         "بوابة يابانية للفيديو حسب الطلب للبالغين، تضم أعمالاً من شركات إنتاج كبرى ومستقلة ومحتوى متخصصاً.",
         true, format = "مكتبة فيديو حسب الطلب",
         note = "موقع ياباني مع تحقق عمر؛ تختلف مدة ونوع كل عنوان، لذلك يجب التأكد من مدة العمل قبل اعتباره فيلماً طويلاً."
+    ),
+
+    CuratedFilmLibrary(
+        "gagaoolala", "GagaOOLala", "https://www.gagaoolala.com/en/",
+        "gagaoolala.com", "مجاني لبعض المواد واشتراك GaLa+ للمحتوى المميز", "مجاني/مدفوع حسب العرض",
+        "منصة آسيوية عالمية مرخصة لأفلام ومسلسلات LGBTQ وBL وGL، وتشمل الدراما والرومانسية والغموض والرعب والأفلام الطويلة والقصيرة.",
+        false, format = "أفلام ومسلسلات وأعمال قصيرة",
+        note = "قسم AfterDark للبالغين منفصل ويظل مخفياً خلف تأكيد العمر؛ المكتبة الرئيسية ليست كلها صريحة، والتوفر يختلف بحسب البلد."
+    ),
+    CuratedFilmLibrary(
+        "globoplay", "Globoplay", "https://globoplay.globo.com/catalogo/",
+        "globoplay.globo.com", "اشتراك وخطط محلية", "مدفوع",
+        "منصة برازيلية تضم أفلاماً ومسلسلات وأعمالاً أصلية وتيلينوفيلا، بما فيها دراما رومانسية وأعمال محددة بتصنيف 18+.",
+        false, format = "أفلام ومسلسلات وتيلينوفيلا",
+        note = "الخدمة مرتبطة أساساً بالسوق البرازيلي وتختلف الإتاحة حسب حقوق العرض؛ بعض العناوين فقط ذات تصنيف 18+."
     )
 )
 
@@ -385,11 +400,11 @@ internal fun filmCategoriesFor(provider: CuratedFilmLibrary): Set<String> {
     when (provider.id) {
         "passionflix", "dekkoo", "gagaafterdark", "gagaoolala", "lesflicks",
         "peccadillo", "outtv", "heretv", "revry", "vivamax", "filmdoo",
-        "netflix", "tubi", "mubi" -> categories += "رومانسي ودرامي"
+        "netflix", "tubi", "mubi", "globoplay" -> categories += "رومانسي ودرامي"
     }
     when (provider.id) {
         "passionflix", "netflix", "tubi", "bfi", "mubi", "filmdoo",
-        "dekkoo", "lesflicks", "peccadillo", "here", "heretv", "outtv"
+        "dekkoo", "lesflicks", "peccadillo", "here", "heretv", "outtv", "globoplay"
         -> categories += "رومانسي ناضج غير صريح"
     }
     when (provider.id) {
@@ -426,6 +441,7 @@ internal fun CuratedFilmLibrariesScreen() {
     var movieSearch by rememberSaveable { mutableStateOf("") }
     var selectedFilter by rememberSaveable { mutableStateOf("غير صريح") }
     var selectedFilmCategory by rememberSaveable { mutableStateOf("الكل") }
+    var pendingAdultCategory by rememberSaveable { mutableStateOf<String?>(null) }
     var show18Plus by rememberSaveable { mutableStateOf(false) }
     var showAgeDialog by remember { mutableStateOf(false) }
     var browserUrl by rememberSaveable { mutableStateOf<String?>(null) }
@@ -543,6 +559,7 @@ internal fun CuratedFilmLibrariesScreen() {
                     selected = selectedFilmCategory == category,
                     onClick = {
                         if ((category == "صريح +18" || category == "أفلام قصيرة ومقاطع للبالغين") && !show18Plus) {
+                            pendingAdultCategory = category
                             showAgeDialog = true
                         } else {
                             selectedFilmCategory = category
@@ -553,6 +570,10 @@ internal fun CuratedFilmLibrariesScreen() {
             }
         }
 
+        Text(
+            "وسوم الأنواع تصف ما قد يوجد في مكتبة الموقع، ولا تعني أن كل فيلم فيه يحمل التصنيف نفسه.",
+            color = libraryMuted, fontSize = 10.sp, lineHeight = 15.sp
+        )
         Text("تصفية المواقع", color = libraryIvory, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -563,6 +584,7 @@ internal fun CuratedFilmLibrariesScreen() {
                     selected = selectedFilter == filter,
                     onClick = {
                         if (filter == "مواقع +18" && !show18Plus) {
+                            pendingAdultCategory = null
                             showAgeDialog = true
                         } else {
                             selectedFilter = filter
@@ -581,10 +603,14 @@ internal fun CuratedFilmLibrariesScreen() {
             Text("المكتبات المتاحة: ${visibleLibraries.size}", color = libraryGold, fontWeight = FontWeight.Bold)
             TextButton(onClick = {
                 if (!show18Plus) {
+                    pendingAdultCategory = null
                     showAgeDialog = true
                 } else {
                     show18Plus = false
                     selectedFilter = "غير صريح"
+                    if (selectedFilmCategory == "صريح +18" || selectedFilmCategory == "أفلام قصيرة ومقاطع للبالغين") {
+                        selectedFilmCategory = "الكل"
+                    }
                 }
             }) {
                 Text(if (show18Plus) "إخفاء +18" else "إظهار مكتبات +18 🔒", color = libraryGold)
@@ -673,7 +699,10 @@ internal fun CuratedFilmLibrariesScreen() {
 
     if (showAgeDialog) {
         AlertDialog(
-            onDismissRequest = { showAgeDialog = false },
+            onDismissRequest = {
+                pendingAdultCategory = null
+                showAgeDialog = false
+            },
             title = { Text("مكتبات للبالغين فقط") },
             text = {
                 Text(
@@ -684,11 +713,16 @@ internal fun CuratedFilmLibrariesScreen() {
                 TextButton(onClick = {
                     show18Plus = true
                     selectedFilter = "مواقع +18"
+                    pendingAdultCategory?.let { selectedFilmCategory = it }
+                    pendingAdultCategory = null
                     showAgeDialog = false
                 }) { Text("أؤكد أنني بالغ") }
             },
             dismissButton = {
-                TextButton(onClick = { showAgeDialog = false }) { Text("إلغاء") }
+                TextButton(onClick = {
+                    pendingAdultCategory = null
+                    showAgeDialog = false
+                }) { Text("إلغاء") }
             }
         )
     }
