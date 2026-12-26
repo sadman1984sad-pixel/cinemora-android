@@ -757,6 +757,8 @@ fun CinemoraPlayerScreen(
     var isLiveStream by remember { mutableStateOf(isChannelPlayback) }
     var hasRenderedFirstFrame by remember { mutableStateOf(false) }
     var retryToken by remember { mutableStateOf(0) }
+    // Preserve VOD position across automatic source reconstruction after a network stall/error.
+    var pendingResumePositionMs by remember { mutableStateOf<Long?>(null) }
     var preferredSourceIndex by remember { mutableStateOf(0) }
     var currentSourceIndex by remember { mutableStateOf(0) }
     var expandedVideo by remember(isChannelPlayback) { mutableStateOf(isChannelPlayback) }
@@ -1100,10 +1102,10 @@ fun CinemoraPlayerScreen(
                 }
                 retryToken++
             } else {
-                runCatching { player.seekTo(resumeAt) }
-                    .onFailure { failure ->
-                        errorMessage = "تعذرت استعادة موضع الفيديو: " + (failure.message ?: "خطأ غير معروف")
-                    }
+                // A failed ExoPlayer item may remain in IDLE/ERROR after seekTo().
+                // Rebuild the MediaSource and prepare it again, then resume at this position.
+                pendingResumePositionMs = resumeAt
+                retryToken++
             }
             lastPositionMs = resumeAt
             lastFrameCount = decodedVideoFrameCount.get()
@@ -1488,6 +1490,11 @@ fun CinemoraPlayerScreen(
                     ).createMediaSource(mediaItem)
                 }
                 player.setMediaSource(mediaSource)
+                pendingResumePositionMs?.let { resumePosition ->
+                    if (!isChannelPlayback) {
+                        runCatching { player.seekTo(resumePosition.coerceAtLeast(0L)) }
+                    }
+                }
                 player.prepare()
                 player.playWhenReady = true
 
@@ -1533,6 +1540,7 @@ fun CinemoraPlayerScreen(
                         errorMessage = null
                         isBuffering = false
                         startupValidationComplete = true
+                        if (!livePlayback) pendingResumePositionMs = null
                         statusMessage = if (livePlayback) {
                             "تأكد استمرار تدفق الإطارات؛ القناة تعمل داخل CINEMORA."
                         } else {
