@@ -2801,6 +2801,12 @@ fun CinemoraPlayerScreen(
                                     )
                                 }
                             }
+                            OutlinedButton(
+                                onClick = { showAdvancedPlayerDialog = true },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC49AFF))
+                            ) { Text("أدوات المشغل الاحترافية", maxLines = 1) }
                         }
                         }
                     }
