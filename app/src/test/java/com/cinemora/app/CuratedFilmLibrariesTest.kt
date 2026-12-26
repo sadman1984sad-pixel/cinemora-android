@@ -18,8 +18,8 @@ class CuratedFilmLibrariesTest {
             assertEquals("https", uri.scheme)
             assertNotNull(uri.host)
             assertTrue(
-                "URL host must match its approved provider host for \${provider.id}",
-                uri.host == provider.rootHost || uri.host.endsWith(".\${provider.rootHost}")
+                "URL host must match its approved provider host for " + provider.id,
+                uri.host == provider.rootHost || uri.host.endsWith("." + provider.rootHost)
             )
         }
     }
@@ -34,7 +34,7 @@ class CuratedFilmLibrariesTest {
             "makelovenotporn", "beautifulagony", "sexschool", "crashpad",
             "queerporn", "dorceltv", "onlyfans"
         )
-        assertTrue("Missing provider IDs: \${expected - ids}", ids.containsAll(expected))
+        assertTrue("Missing provider IDs: " + (expected - ids), ids.containsAll(expected))
     }
 
     @Test
