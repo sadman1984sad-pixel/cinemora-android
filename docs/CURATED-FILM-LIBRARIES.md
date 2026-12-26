@@ -88,6 +88,8 @@ The following sources were added after checking their own public descriptions an
 | Revry | Global LGBTQ entertainment network | Free/ad-supported movies, series, originals and live programming | Free with ads, with additional access options; not every item is a feature film | https://www.revry.tv/ |
 | Vivamax / VMX | Filipino-origin catalogue; official help page lists supported markets across multiple continents | Filipino films and series across genres; selected titles carry 18+ labels and PIN controls | Subscription; individual 18+ titles are not representative of the whole service | https://www.vivamax.net/ |
 | DUGA | Japan | Adult VOD marketplace with title-by-title purchase and a large catalogue | PPV; Japanese interface and age check; verify each title's duration | https://duga.jp/ |
+| GagaOOLala (main library) | Taiwan-based Asian platform serving multiple territories | Licensed LGBTQ, BL and GL feature films, series, shorts, mystery, romance and horror | Main catalogue is not entirely explicit; AfterDark is separately age-gated | https://www.gagaoolala.com/en/ |
+| Globoplay | Brazil | Brazilian and international films, series and telenovelas; selected titles carry adult ratings | Subscription; region and licensing restrictions apply | https://globoplay.globo.com/catalogo/ |
 
 ## Film classification filters
 
