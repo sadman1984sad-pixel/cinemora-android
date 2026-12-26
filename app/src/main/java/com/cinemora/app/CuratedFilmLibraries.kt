@@ -12,6 +12,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -133,6 +135,13 @@ private val curatedFilmLibraries = listOf(
         "sssh.com", "اشتراك", "مدفوع",
         "أفلام روائية للبالغين بإنتاج مستقل واهتمام بالحبكة والشخصيات.",
         true, note = "خدمة أعضاء للبالغين؛ قد تتطلب تحقق عمر وحساباً صالحاً."
+    ),
+    CuratedFilmLibrary(
+        "txxx", "TXXX • مصدر تجريبي", "https://txxx.com/",
+        "txxx.com", "مجاني/حسب الموقع", "قيد التحقق",
+        "رابط سبق استخدامه للوصول إلى عنوان فيلم، لكن لم نتحقق من وجود مكتبة منظمة للأفلام الطويلة.",
+        true, hasFeatureFilms = false,
+        note = "الموقع يحتوي أيضاً على مقاطع قصيرة كثيرة؛ لا تُفهرس نتائجه تلقائياً ولا تُقبل كأفلام إلا بعد التحقق من القصة والمدة والحقوق."
     )
 )
 
@@ -249,7 +258,7 @@ internal fun CuratedFilmLibrariesScreen() {
         )
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             listOf("غير صريح", "مجاني", "مدفوع", "الكل").forEach { filter ->
@@ -302,6 +311,12 @@ internal fun CuratedFilmLibrariesScreen() {
                             )
                         }
                         Text(provider.description, color = libraryMuted, fontSize = 12.sp, lineHeight = 18.sp)
+                        if (!provider.hasFeatureFilms) {
+                            Text(
+                                "مصدر تجريبي • لا يُفهرس ضمن الأفلام الطويلة قبل التحقق",
+                                color = Color(0xFFFFC078), fontSize = 10.sp, fontWeight = FontWeight.Bold
+                            )
+                        }
                         Text(
                             "الوصول: ${provider.access}  •  ${provider.kind}",
                             color = libraryGold, fontSize = 10.sp
