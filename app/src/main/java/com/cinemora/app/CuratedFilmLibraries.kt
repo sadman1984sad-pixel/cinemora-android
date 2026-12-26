@@ -24,8 +24,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -196,7 +194,7 @@ internal fun CuratedFilmLibrariesScreen() {
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().background(libraryInk).padding(16.dp),
+        modifier = Modifier.fillMaxWidth().background(libraryInk).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("مكتبات الأفلام", color = libraryIvory, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
@@ -281,11 +279,11 @@ internal fun CuratedFilmLibrariesScreen() {
             }
         }
 
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().weight(1f),
+        Column(
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(visibleLibraries, key = { it.id }) { provider ->
+            visibleLibraries.forEach { provider ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
@@ -392,7 +390,7 @@ private fun CuratedLibraryBrowser(
         if (current?.canGoBack() == true) current.goBack() else onBack()
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(libraryInk)) {
+    Column(modifier = Modifier.fillMaxWidth().background(libraryInk)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -412,7 +410,7 @@ private fun CuratedLibraryBrowser(
         }
         Text(pageMessage, color = libraryMuted, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxWidth().height(620.dp),
             factory = { viewContext ->
                 WebView(viewContext).apply {
                     webView = this
