@@ -145,7 +145,8 @@ private val libraryMuted = Color(0xFFA99FBD)
 @Composable
 internal fun CuratedFilmLibrariesScreen() {
     val context = LocalContext.current
-    var searchText by rememberSaveable { mutableStateOf("") }
+    var providerSearch by rememberSaveable { mutableStateOf("") }
+    var movieSearch by rememberSaveable { mutableStateOf("") }
     var selectedFilter by rememberSaveable { mutableStateOf("غير صريح") }
     var show18Plus by rememberSaveable { mutableStateOf(false) }
     var showAgeDialog by remember { mutableStateOf(false) }
@@ -196,8 +197,8 @@ internal fun CuratedFilmLibrariesScreen() {
         )
 
         OutlinedTextField(
-            value = searchText,
-            onValueChange = { searchText = it },
+            value = providerSearch,
+            onValueChange = { providerSearch = it },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             label = { Text("ابحث عن موقع أو نوع مكتبة") },
@@ -205,8 +206,8 @@ internal fun CuratedFilmLibrariesScreen() {
         )
 
         OutlinedTextField(
-            value = metadataQueryValue(searchText),
-            onValueChange = { searchText = it },
+            value = movieSearch,
+            onValueChange = { movieSearch = it },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             label = { Text("اسم الفيلم للبحث عن معلوماته") },
@@ -216,7 +217,7 @@ internal fun CuratedFilmLibrariesScreen() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             Button(
                 onClick = {
-                    val term = searchText.trim()
+                    val term = movieSearch.trim()
                     if (term.isNotBlank()) {
                         openPage(
                             "https://www.themoviedb.org/search?query=" + URLEncoder.encode(term, "UTF-8"),
@@ -230,7 +231,7 @@ internal fun CuratedFilmLibrariesScreen() {
             ) { Text("بيانات TMDB") }
             OutlinedButton(
                 onClick = {
-                    val term = searchText.trim()
+                    val term = movieSearch.trim()
                     if (term.isNotBlank()) {
                         openPage(
                             "https://www.imdb.com/find/?q=" + URLEncoder.encode(term, "UTF-8"),
@@ -316,14 +317,12 @@ internal fun CuratedFilmLibrariesScreen() {
                             ) { Text("تصفح المكتبة", maxLines = 1) }
                             OutlinedButton(
                                 onClick = {
-                                    openPage(
-                                        "https://www.themoviedb.org/search?query=" + URLEncoder.encode(provider.name, "UTF-8"),
-                                        "معلومات عن ${provider.name}",
-                                        "themoviedb.org"
-                                    )
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(provider.url)))
+                                    }
                                 },
                                 modifier = Modifier.weight(1f)
-                            ) { Text("بيانات الموقع", maxLines = 1) }
+                            ) { Text("فتح خارجياً", maxLines = 1) }
                         }
                     }
                 }
@@ -359,7 +358,6 @@ internal fun CuratedFilmLibrariesScreen() {
     }
 }
 
-private fun metadataQueryValue(current: String): String = current
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
