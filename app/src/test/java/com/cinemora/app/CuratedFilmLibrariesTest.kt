@@ -35,7 +35,7 @@ class CuratedFilmLibrariesTest {
             "xillimite", "fourchambers", "fanza", "aebn", "nakedsword",
             "gagaafterdark", "vixenplus", "hardwerk", "kink", "lustery",
             "mubi", "netflix", "filmdoo", "lesflicks", "peccadillo", "outtv",
-            "heretv", "revry", "vivamax", "duga",
+            "heretv", "revry", "vivamax", "duga", "gagaoolala", "globoplay",
             "makelovenotporn", "beautifulagony", "sexschool", "crashpad",
             "queerporn", "dorceltv", "onlyfans"
         )
@@ -78,6 +78,10 @@ class CuratedFilmLibrariesTest {
             "رعب إيروتيكي" in filmCategoriesFor(curatedFilmLibraries.first { it.id == "pinkeiga" }))
         assertTrue("Mature crime/thriller category should include Tubi",
             "إثارة وجريمة ناضجة" in filmCategoriesFor(curatedFilmLibraries.first { it.id == "tubi" }))
+        assertTrue("Brazilian Globoplay should be in the romantic/drama category",
+            "رومانسي ودرامي" in filmCategoriesFor(curatedFilmLibraries.first { it.id == "globoplay" }))
+        assertFalse("Main GagaOOLala catalogue should not be hidden as fully explicit",
+            curatedFilmLibraries.first { it.id == "gagaoolala" }.is18Plus)
     }
 
     @Test
