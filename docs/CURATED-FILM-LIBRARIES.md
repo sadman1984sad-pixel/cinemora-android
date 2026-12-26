@@ -18,7 +18,7 @@ This catalogue is a provider directory, not a media scraper or a stream-link fee
 | Adult Time | Original adult features and series, plus shorter scenes | Subscription | https://www.adulttime.com/ |
 | Sssh.com | Adult narrative features | Subscription | https://sssh.com/ |
 
-TXXX remains an unverified discovery lead, not a curated full-feature catalogue. It must not be used to auto-import clip results.
+TXXX remains visible only as an experimental discovery lead, not a curated full-feature catalogue. It contains many short clips; it must not be used to auto-import results or label clips as feature films. Every title would need independent runtime, story, cast and rights checks.
 
 ## App behavior
 
